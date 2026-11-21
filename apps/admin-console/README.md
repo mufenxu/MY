@@ -35,6 +35,16 @@ npm run dev
 
 生产模式不会接受免登录配置。密码哈希和会话密钥不得提交到 Git。
 
+## 账号恢复
+
+超级管理员可以在安全页为其他账号签发一次性恢复凭据。没有人能这样做时（唯一的管理员同时丢了验证器和恢复码，或 TOTP 密文已无法解密），在服务器的交互终端里签发：
+
+```powershell
+npm run recover -- <账号>
+```
+
+命令输出一条十分钟内有效、只能用一次的恢复链接。打开后重设密码，该账号原有的 TOTP、恢复码和 Passkey 会被清空，全部会话被吊销，下次登录重新绑定 TOTP。容器部署时的命令见 [docs/operations.md](../../docs/operations.md) 的 Emergency account recovery。
+
 ## 服务清单
 
 服务定义来自工作区根目录的 `platform.config.json`，这里只允许保存公开 URL、健康检查路径和项目元数据。

@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { once } from 'node:events';
 import { createApp } from '../src/app.js';
-import { createPasswordHash } from '../src/auth.js';
-import { createMemoryAuthStore } from '../src/auth-store.js';
+import { createPasswordHash, createSessionRegistry } from '../src/auth.js';
+import { createMemoryAuthStore, createMongoAuthStore } from '../src/auth-store.js';
 import { loadConfig } from '../src/config.js';
+import { createMemoryMongoClient } from './helpers/mongo-collection.js';
 import { createTestDevice } from './helpers/native-device.js';
 
 async function withServer(app, callback) {
@@ -246,5 +247,73 @@ test('mandatory MFA enrollment does not fail when a legacy short password cannot
     assert.equal(session.authenticated, true);
     assert.equal(session.user.totpEnabled, true);
     assert.equal((await authStore.findAccount('admin')).passwordHash, passwordHash);
+  });
+});
+
+test('a TOTP secret the configured key cannot read fails closed at login and at step-up', async (t) => {
+  const password = 'security-test-password';
+  const passwordHash = await createPasswordHash(password, Buffer.alloc(16, 8));
+  const secret = 'JBSWY3DPEHPK3PXP';
+  const originalKey = Buffer.alloc(32, 9).toString('base64url');
+  const replacedKey = Buffer.alloc(32, 10).toString('base64url');
+  const client = createMemoryMongoClient();
+  const bootstrap = { username: 'admin', passwordHash, role: 'super_admin', totpSecret: secret };
+  const original = await createMongoAuthStore({ client, encryptionKey: originalKey, bootstrap });
+  // The same data opened after PLATFORM_AUTH_ENCRYPTION_KEY was replaced in place.
+  const log = t.mock.method(console, 'error', () => {});
+  const replaced = await createMongoAuthStore({ client, encryptionKey: replacedKey, bootstrap });
+  log.mock.restore();
+
+  const sessionRegistry = createSessionRegistry({ secret: 's'.repeat(32) });
+  const appFor = (authStore, authEncryptionKey) => createApp({
+    authStore,
+    sessionRegistry,
+    config: {
+      ...loadConfig({ NODE_ENV: 'development' }),
+      authDisabled: false,
+      requireMfa: true,
+      publicOrigin: 'http://127.0.0.1',
+      adminUsername: 'admin',
+      adminPasswordHash: passwordHash,
+      authEncryptionKey,
+      sessionSecret: 's'.repeat(32),
+      metricsToken: 'm'.repeat(32),
+      webauthnRpId: '127.0.0.1',
+    },
+  });
+  const headers = { 'Content-Type': 'application/json', 'X-Platform-Request': 'console' };
+  const login = async (origin, code) => {
+    const first = await fetch(`${origin}/api/auth/login`, {
+      method: 'POST', headers, body: JSON.stringify({ username: 'admin', password }),
+    });
+    assert.equal(first.status, 202);
+    const { challengeId } = (await first.json()).details;
+    return fetch(`${origin}/api/auth/login/complete`, {
+      method: 'POST', headers, body: JSON.stringify({ challengeId, totp: code }),
+    });
+  };
+
+  let cookie;
+  await withServer(appFor(original, originalKey), async (origin) => {
+    const accepted = await login(origin, totp(secret));
+    assert.equal(accepted.status, 200);
+    cookie = accepted.headers.get('set-cookie').split(';', 1)[0];
+  });
+
+  await withServer(appFor(replaced, replacedKey), async (origin) => {
+    for (const code of [totp(secret, Date.now() + 30_000), '']) {
+      const refused = await login(origin, code);
+      assert.equal(refused.status, 401);
+      assert.equal((await refused.json()).code, 'INVALID_CREDENTIALS');
+      assert.equal(refused.headers.get('set-cookie'), null);
+    }
+    // A session opened before the key changed must not be able to step up with the password alone.
+    const stepUp = await fetch(`${origin}/api/auth/reauth`, {
+      method: 'POST',
+      headers: { ...headers, Cookie: cookie },
+      body: JSON.stringify({ password, totp: totp(secret, Date.now() + 30_000) }),
+    });
+    assert.equal(stepUp.status, 403);
+    assert.equal((await stepUp.json()).code, 'REAUTHENTICATION_FAILED');
   });
 });

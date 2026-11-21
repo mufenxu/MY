@@ -2,6 +2,7 @@ const express = require('express');
 const http = require('http');
 const path = require('path');
 const { WebSocket, WebSocketServer } = require('ws');
+const { passwordLoginEnabled: configuredPasswordLoginEnabled } = require('../config');
 const { AuthManager } = require('../security/auth');
 const { createLimiter } = require('./middleware/rateLimit');
 const {
@@ -41,14 +42,19 @@ function rejectUpgrade(socket, statusCode, message) {
   socket.destroy();
 }
 
-function createApiServer({ settingsStore, mqttService, automationEngine = null }) {
+function createApiServer({
+  settingsStore,
+  mqttService,
+  automationEngine = null,
+  passwordLoginEnabled = configuredPasswordLoginEnabled
+}) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', parseTrustProxy(process.env.TRUST_PROXY));
   const server = http.createServer(app);
   const wsServer = new WebSocketServer({ noServer: true });
   const publicDir = path.join(__dirname, '..', '..', 'public');
-  const authManager = new AuthManager(settingsStore, mqttService.db);
+  const authManager = new AuthManager(settingsStore, mqttService.db, { passwordLoginEnabled });
   const requireSession = authManager.requireSession();
   const requireTelemetryAccess = authManager.requireAccess(['devices:read'], {
     insufficientScopeMessage: '当前凭证没有读取设备数据的权限。'

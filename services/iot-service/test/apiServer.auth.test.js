@@ -8,6 +8,7 @@ const { issueInternalIdentity } = require('@my-platform/platform-auth');
 process.env.LOG_HTTP_REQUESTS = '0';
 
 const { createApiServer } = require('../src/http/apiServer');
+const { AuthManager } = require('../src/security/auth');
 const { hashPassword } = require('../src/security/password');
 
 const TEST_PASSWORD_HASH = hashPassword('secret-password');
@@ -78,7 +79,8 @@ async function startTestServer(options = {}) {
     automationEngine = null,
     mqttConnected = true,
     mqttSubscribed = true,
-    publishControlError = null
+    publishControlError = null,
+    passwordLoginEnabled
   } = options;
   const settingsStore = createSettingsStore();
   const mqttService = new EventEmitter();
@@ -155,7 +157,12 @@ async function startTestServer(options = {}) {
   mqttService.status = { mqttConnected, subscribed: mqttSubscribed };
   mqttService.getDiscoveredTopics = () => [];
 
-  const { closeRealtime, server, wsServer } = createApiServer({ settingsStore, mqttService, automationEngine });
+  const { closeRealtime, server, wsServer } = createApiServer({
+    settingsStore,
+    mqttService,
+    automationEngine,
+    ...(passwordLoginEnabled === undefined ? {} : { passwordLoginEnabled })
+  });
   const port = await listenOnAvailablePort(server);
 
   return {
@@ -473,6 +480,48 @@ test('console session can access console-only endpoints', async (t) => {
 
   assert.equal(configResponse.status, 200);
   assert.equal((await configResponse.json()).config.auth.enabled, true);
+});
+
+test('switching password login off refuses the login and earlier console sessions, but not SSO or API keys', async (t) => {
+  const previousPublicKey = process.env.PLATFORM_INTERNAL_AUTH_PUBLIC_KEY;
+  process.env.PLATFORM_INTERNAL_AUTH_PUBLIC_KEY = TEST_PLATFORM_PUBLIC_KEY;
+  const open = await startTestServer();
+  const closed = await startTestServer({ passwordLoginEnabled: false });
+  t.after(() => {
+    if (previousPublicKey === undefined) delete process.env.PLATFORM_INTERNAL_AUTH_PUBLIC_KEY;
+    else process.env.PLATFORM_INTERNAL_AUTH_PUBLIC_KEY = previousPublicKey;
+    return Promise.all([open, closed].map(({ server }) => new Promise((resolve) => server.close(resolve))));
+  });
+  // 开关关闭之前签发的会话：测试服务器都使用同一份账号和会话密钥。直接签发而不走登录接口，
+  // 因为登录限流按进程共用（每分钟 6 次），多登录一次会挤掉本文件后面的用例。
+  const earlier = new AuthManager(createSettingsStore()).issueSession('admin');
+  const cookie = `mqttapi_session=${earlier.token}`;
+  assert.equal((await fetch(`${open.baseUrl}/api/config`, { headers: { Cookie: cookie } })).status, 200);
+
+  // 被开关拒绝的请求排在限流之前，不占登录额度。
+  const refused = await fetch(`${closed.baseUrl}/api/auth/login`, {
+    body: JSON.stringify({ username: 'admin', password: 'secret-password' }),
+    headers: { 'Content-Type': 'application/json' },
+    method: 'POST'
+  });
+  assert.equal(refused.status, 403);
+  assert.equal(refused.headers.get('set-cookie'), null);
+  const refusedBody = await refused.json();
+  assert.equal(refusedBody.code, 'PASSWORD_LOGIN_DISABLED');
+  assert.equal(refusedBody.ok, false);
+  assert.match(refusedBody.message, /统一管理中心/);
+
+  assert.equal((await fetch(`${closed.baseUrl}/api/config`, { headers: { Cookie: cookie } })).status, 401);
+  const status = await (await fetch(`${closed.baseUrl}/api/auth/status`, { headers: { Cookie: cookie } })).json();
+  assert.equal(status.authenticated, false);
+  assert.equal(status.passwordLoginEnabled, false);
+
+  const viaSso = await fetch(`${closed.baseUrl}/api/devices`, {
+    headers: { 'X-My-Platform-Sso': createPlatformSso('/api/devices') }
+  });
+  assert.equal(viaSso.status, 200);
+  const viaApiKey = await fetch(`${closed.baseUrl}/api/devices`, { headers: { Authorization: 'Bearer sk_read' } });
+  assert.equal(viaApiKey.status, 200);
 });
 
 test('server errors return a safe request-scoped payload and log diagnostics', async (t) => {

@@ -109,11 +109,16 @@ function hasRequiredScopes(availableScopes, requiredScopes) {
 }
 
 class AuthManager {
-  constructor(settingsStore, db = null) {
+  constructor(settingsStore, db = null, { passwordLoginEnabled = true } = {}) {
     this.settingsStore = settingsStore;
     this.db = db;
+    this.passwordLoginEnabled = passwordLoginEnabled !== false;
     this.revokedSessions = new Map();
     this.onSessionRevoked = () => {};
+  }
+
+  isPasswordLoginEnabled() {
+    return this.passwordLoginEnabled;
   }
 
   getConfig() {
@@ -202,7 +207,9 @@ class AuthManager {
     }
 
     const cookies = parseCookies(req.headers.cookie || '');
-    const session = await this.verifyToken(cookies[COOKIE_NAME]);
+    // 会话 Cookie 只能来自账号密码登录。关闭该登录方式后一并不再接受，
+    // 管理页只能从统一管理中心进入；API Key 走的是另一条路径，不受影响。
+    const session = this.passwordLoginEnabled ? await this.verifyToken(cookies[COOKIE_NAME]) : null;
 
     return {
       enabled: true,

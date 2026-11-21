@@ -1,3 +1,5 @@
+const { createErrorPayload } = require('../middleware/requestContext');
+
 function registerAuthRoutes(app, { authManager, loginLimiter }) {
   app.get('/api/auth/status', async (req, res) => {
     const authState = await authManager.getRequestAuth(req);
@@ -6,11 +8,21 @@ function registerAuthRoutes(app, { authManager, loginLimiter }) {
       enabled: authState.enabled,
       authenticated: authState.authenticated,
       username: authState.username,
-      platformSso: Boolean(authState.platformSso)
+      platformSso: Boolean(authState.platformSso),
+      passwordLoginEnabled: authManager.isPasswordLoginEnabled()
     });
   });
 
-  app.post('/api/auth/login', loginLimiter, async (req, res) => {
+  // 放在限流之前：已关闭的入口不做任何事，不该消耗同一 IP 的登录额度。
+  // 整体未启用鉴权时仍走原有分支，由它回答“当前未启用登录鉴权”。
+  const requirePasswordLogin = (req, res, next) => {
+    if (!authManager.isEnabled() || authManager.isPasswordLoginEnabled()) return next();
+    return res.status(403).json(
+      createErrorPayload(req, 403, '已关闭本地密码登录，请从统一管理中心登录。', 'PASSWORD_LOGIN_DISABLED')
+    );
+  };
+
+  app.post('/api/auth/login', requirePasswordLogin, loginLimiter, async (req, res) => {
     const username = String(req.body.username || '');
     const password = String(req.body.password || '');
     const result = await authManager.authenticate(username, password);

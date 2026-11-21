@@ -8,6 +8,7 @@ const validate = require('../middleware/validate');
 const { loginSchema, wechatLoginSchema } = require('../schemas/authSchemas');
 
 const { authLimiter } = require('../middleware/rateLimit');
+const { requirePasswordLogin } = require('../middleware/passwordLogin');
 const {
     clearWebAdminCookies,
     isWebAdminRequest,
@@ -17,7 +18,8 @@ const {
 } = require('../utils/refreshCookie');
 
 router.post('/wechat-login', authLimiter, validate(wechatLoginSchema), wechatLogin);
-router.post('/login', authLimiter, validate(loginSchema), login);
+// 开关放在限流之前：已关闭的入口不做任何事，不该消耗同一 IP 的登录失败额度。
+router.post('/login', requirePasswordLogin, authLimiter, validate(loginSchema), login);
 
 // Refresh Token 刷新 Access Token
 router.post('/refresh', authLimiter, requireWebCsrf, asyncHandler(async (req, res) => {

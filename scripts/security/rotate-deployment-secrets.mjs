@@ -9,9 +9,13 @@ const rotations = new Map([
   ['IOT_ADMIN_PASSWORD', () => crypto.randomBytes(24).toString('base64url')],
   ['PLATFORM_BACKUP_RUNNER_TOKEN', () => crypto.randomBytes(32).toString('base64url')],
   ['PLATFORM_BACKUP_STORAGE_ENCRYPTION_KEY', () => crypto.randomBytes(32).toString('base64url')],
-  ['PLATFORM_AUTH_ENCRYPTION_KEY', () => crypto.randomBytes(32).toString('base64url')],
   ['MONGO_BACKUP_PASSWORD', () => crypto.randomBytes(32).toString('base64url')],
   ['MQTT_PASSWORD', () => crypto.randomBytes(24).toString('base64url')],
+]);
+// Nothing re-encrypts stored data, so replacing one of these keys in place leaves the existing
+// ciphertext unreadable. Refuse instead of writing a value that locks administrators out.
+const nonRotatableKeys = new Map([
+  ['PLATFORM_AUTH_ENCRYPTION_KEY', 'stored TOTP secrets, recovery-code hashes and external-application auto-login passwords depend on it'],
 ]);
 // MQTT credentials must be changed on the broker and every device at the same
 // time, so they are supported explicitly but excluded from the default batch.
@@ -24,6 +28,9 @@ const defaultRotationKeys = [
 const selectedKeys = requestedKeys.length > 0 ? requestedKeys : defaultRotationKeys;
 
 for (const key of selectedKeys) {
+  if (nonRotatableKeys.has(key)) {
+    throw new Error(`Refusing to rotate ${key}: ${nonRotatableKeys.get(key)}.`);
+  }
   if (!rotations.has(key)) {
     throw new Error(`Unsupported secret key: ${key}`);
   }

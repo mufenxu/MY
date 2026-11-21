@@ -152,12 +152,26 @@ Audit records intentionally contain request IDs, actor, source IP, target, outco
 - `PLATFORM_ADMIN_ROLE` defaults to `super_admin`; use `viewer` or `operator` for lower-privilege accounts.
 - `PLATFORM_REQUIRE_MFA` defaults to `true` in production. A bootstrap account without TOTP must enroll it during the first successful password login.
 - `PLATFORM_ADMIN_TOTP_SECRET` remains an optional bootstrap/migration input. Runtime TOTP secrets are encrypted with `PLATFORM_AUTH_ENCRYPTION_KEY`; recovery codes are stored only as keyed hashes.
+- `PLATFORM_AUTH_ENCRYPTION_KEY` cannot be replaced in place: nothing re-encrypts the stored TOTP secrets, recovery-code hashes or external-application auto-login passwords, and `npm run secrets:rotate` refuses it. Carry the key along whenever the `platform_app` database is restored onto another host. An account whose TOTP secret the configured key cannot read is rejected at the second factor (it is never treated as having none) and is named in a startup log line with `logType: auth_totp_secret_unreadable`; restore the original key, have that account sign in with a Passkey and re-bind TOTP from the security page, or use the emergency recovery below.
 - Administrator accounts, active sessions, one-time Passkey challenges, and login-risk counters are stored in the isolated `platform_app` database.
 - Login protection combines account/IP keyed identifiers, exponential backoff, generic credential errors, and optional adaptive Cloudflare Turnstile after the configured failure threshold.
 - Passwords require at least 15 characters, use versioned scrypt parameters, and transparently upgrade legacy hashes after a successful login.
 - The security page supports Passkeys, one-time recovery codes, password changes, least-privilege account roles, and remote session revocation.
 - Viewer sessions cannot mutate `/apps/*` routes and cannot open the managed IoT WebSocket.
 - Backup restore, image build triggers, and security-setting changes require password reauthentication and TOTP.
+- The Core, Exam and IoT consoles still accept their own single-factor administrator password login unless `CORE_ADMIN_PASSWORD_LOGIN_ENABLED`, `EXAM_ADMIN_PASSWORD_LOGIN_ENABLED` or `IOT_ADMIN_PASSWORD_LOGIN_ENABLED` is set to `false` (each defaults to `true`). Before switching one off, open the matching `/apps/core/`, `/apps/exam/` or `/apps/iot/` page through the management portal and confirm it loads: once the switch is off that is the only way in, and an account whose service binding is missing gets `PLATFORM_SSO_ACCOUNT_NOT_MAPPED` there. The switch takes effect after the container is recreated and is undone the same way. Switching the IoT one off also stops accepting console sessions issued earlier; Core and Exam sessions that already exist run out on their own. WeChat and scan logins, mini-program users and API keys are not affected.
+
+### Emergency account recovery
+
+A `super_admin` can issue a one-time recovery grant for another account from the security page. When nobody is left who can do that (the only administrator lost the authenticator together with the recovery codes, or the TOTP secret can no longer be decrypted), issue the grant on the server instead. Run it from an interactive terminal; the link is printed there and nowhere else:
+
+```bash
+docker compose --env-file .env -f infra/docker/compose.yml exec platform-api node /app/apps/admin-console/scripts/hash-password.mjs --recover <username>
+```
+
+- The command prints a link to `/console#recover=…` that works once and expires after ten minutes. Opening it lets the account choose a new password. Completing it clears the account's TOTP secret, recovery codes and Passkeys and revokes all of its sessions, so the next sign-in enrolls TOTP again.
+- The command only issues the grant; it changes nothing until the link is used. It is recorded in the audit log as `security.account_recovery_issued` with actor `local-operator`.
+- It needs the platform database and a complete configuration, and refuses to run without a terminal or for an unknown or disabled account. Outside Docker, run `npm run recover -- <username>` in `apps/admin-console` with the deployment's `.env` in place.
 
 ## Release center
 

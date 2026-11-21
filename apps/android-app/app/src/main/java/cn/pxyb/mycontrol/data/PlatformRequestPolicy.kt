@@ -1,5 +1,8 @@
 package cn.pxyb.mycontrol.data
 
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
+
 internal const val CAMPUS_API_PATH = "/apps/campus/api"
 internal const val CAMPUS_TIMETABLE_PATH = "$CAMPUS_API_PATH/academic/timetable"
 internal const val CAMPUS_GPA_PATH = "$CAMPUS_API_PATH/academic/gpa"
@@ -59,6 +62,20 @@ internal fun shouldInvalidatePlatformSession(status: Int, code: String): Boolean
         "DEVICE_KEY_UNAVAILABLE",
         "DEVICE_RISK_DETECTED",
     )
+
+/**
+ * 刷新访问令牌失败后，是否应当放弃本地会话。
+ *
+ * 只有两类情况才清除：服务端明确判定会话失效（与 [shouldInvalidatePlatformSession] 同一组语义 code），
+ * 或失败出在本机、这份凭据已无法继续使用（响应结构不符、新凭据无法保存）。
+ * 断网、超时、网关重启时的 5xx、限流和协程取消都只是暂时的：保留凭据，下一次请求再刷新。
+ * 若响应丢失而服务端其实已经换发，下一次刷新会被服务端识别为重用并返回 401，届时再清除。
+ */
+internal fun refreshFailureEndsSession(error: Throwable): Boolean = when (error) {
+    is CancellationException, is IOException -> false
+    is ApiException -> shouldInvalidatePlatformSession(error.status, error.code)
+    else -> true
+}
 
 /**
  * 学校账号失效：应弹出短信登录弹窗，**不能**清掉平台会话。

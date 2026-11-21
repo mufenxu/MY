@@ -36,16 +36,19 @@
 
 旧业务域名和原 API 路径继续兼容，便于小程序平滑迁移和快速回滚。独立域名也必须先进入 `platform-api`，禁止绕过网关直连业务容器。
 
+网关按 `PLATFORM_TRUST_PROXY` 解析出客户端地址，转发时用这一个地址覆盖 `X-Forwarded-For`。业务服务因此只需信任一跳（`CORE_TRUST_PROXY`、`EXAM_TRUST_PROXY` 和 IoT 的 `TRUST_PROXY` 保持 `1`，Campus 取最后一项），按 IP 的限流和审计才会落到真实来源上。不要在下游增加信任跳数，也不要让网关改回在原有列表后追加自己看到的对端地址。
+
 ## Authentication model
 
-- 浏览器只保存 `my_platform_session` 中央会话，Cookie 为 `HttpOnly`、`Secure`、`SameSite=Strict`。
-- 中央会话除签名校验外还必须存在于服务端会话表；主动退出会立即撤销当前会话，容器重启后需要重新登录。
+- 浏览器只保存中央会话 Cookie：生产环境名为 `__Host-my_platform_session`，本地开发为 `my_platform_session`；属性为 `HttpOnly`、`SameSite=Strict`，生产环境另加 `Secure`。
+- 中央会话除签名校验外还必须存在于服务端会话表；主动退出会立即撤销当前会话。生产环境的会话表保存在 `platform_app` 数据库，容器重启不会让已登录的会话失效。
 - `/apps/*` 由平台网关统一校验；未登录请求无法到达业务服务。
 - 网关使用 Ed25519 私钥为每个内部请求签发 15 秒有效、绑定目标服务、HTTP 方法、路径和查询参数的身份票据。
 - 私钥位于主容器，Core / Exam 与网关共享进程和信任边界；独立的 Campus、IoT、Notification 容器仅持有公钥。模块的数据权限仍分别校验，但合并后的模块不再具备进程隔离。
 - 网关会删除所有外部传入的内部身份请求头，业务模块再独立验签，防止伪造或跨服务重放。
 - 综合、考试和校园后台会将统一账号映射到各自已有管理员，原权限、数据归属和审计记录保持不变。
 - 原业务登录、JWT、API Key 和小程序用户认证继续保留，仅统一网页管理面的登录。
+- 三个业务后台自带的管理员账号密码登录（Core `/api/auth/login`、Exam `/api/admin/login`、IoT `/api/auth/login`）只有密码一个因素，不经过中央的二次验证和登录风控。它们各有一个部署开关（`CORE_ADMIN_PASSWORD_LOGIN_ENABLED`、`EXAM_ADMIN_PASSWORD_LOGIN_ENABLED`、`IOT_ADMIN_PASSWORD_LOGIN_ENABLED`），默认开启；关闭后该入口返回 `403 PASSWORD_LOGIN_DISABLED`，管理员只能从 `/apps/*` 进入。微信登录、扫码登录、小程序用户认证和 API Key 不受开关影响。
 - `core-api` 与 `platform-api` 调用通知服务时使用短时 HMAC 签名，签名绑定调用方、方法、路径、请求体、时间戳和一次性随机数；通知服务拒绝过期或重放请求。
 - `core-api` 调用 IoT 时使用 Docker DNS 与最小权限 API Key；公网域名不参与服务间调用。
 

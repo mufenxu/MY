@@ -5,6 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import express from 'express';
 import { createApp } from '../../../apps/admin-console/src/app.js';
 import { loadConfig } from '../../../apps/admin-console/src/config.js';
 import { parseCookies } from '../../../apps/admin-console/src/auth.js';
@@ -795,4 +796,78 @@ test('rate-limited responses carry Retry-After and RateLimit headers', () => {
   assert.equal(body.retryAfter, 17);
   assert.equal(body.requestId, 'req-rate-1');
   assert.match(body.message, /[\u4e00-\u9fa5]/);
+});
+
+test('proxied services receive one client address resolved by the gateway trust setting', async () => {
+  // Every business service trusts exactly one proxy hop, as compose.yml configures them.
+  const upstreamApp = express();
+  upstreamApp.set('trust proxy', 1);
+  upstreamApp.use((req, res) => res.json({ ip: req.ip, forwardedFor: req.headers['x-forwarded-for'] || '' }));
+  const upstream = http.createServer(upstreamApp);
+  await new Promise((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+  const target = `http://127.0.0.1:${upstream.address().port}`;
+
+  async function seenByUpstream(trustProxy, forwardedFor) {
+    const router = createPlatformRouter({ portalApp: echoApp('portal'), coreTarget: target, trustProxy });
+    let body;
+    await withServer(router, async (port) => {
+      const headers = forwardedFor === undefined ? {} : { 'X-Forwarded-For': forwardedFor };
+      body = (await request(port, '/api/core/ping', 'admin.example.com', headers)).body;
+    });
+    return body;
+  }
+
+  const gatewayPeer = /^(?:::ffff:)?127\.0\.0\.1$/;
+  try {
+    // One trusted proxy in front (Nginx): two clients stay two addresses, each a single value.
+    assert.deepEqual(await seenByUpstream(1, '203.0.113.10'), { ip: '203.0.113.10', forwardedFor: '203.0.113.10' });
+    assert.deepEqual(await seenByUpstream(1, '198.51.100.20'), { ip: '198.51.100.20', forwardedFor: '198.51.100.20' });
+    // Entries the client prepended are not trusted; only the one the proxy wrote last counts.
+    assert.equal((await seenByUpstream(1, '192.0.2.99, 203.0.113.10')).ip, '203.0.113.10');
+    // No trusted proxy, no header, or a value that is not an address: fall back to the gateway's peer.
+    assert.match((await seenByUpstream(false, '203.0.113.10')).ip, gatewayPeer);
+    assert.match((await seenByUpstream(1, undefined)).ip, gatewayPeer);
+    assert.match((await seenByUpstream(1, 'not-an-address')).ip, gatewayPeer);
+  } finally {
+    upstream.closeAllConnections();
+    await new Promise((resolve) => upstream.close(resolve));
+  }
+});
+
+test('WebSocket upgrades carry the same resolved client address', { timeout: 10_000 }, async () => {
+  let forwardedFor = null;
+  const upstream = http.createServer();
+  upstream.on('upgrade', (req, socket) => {
+    forwardedFor = req.headers['x-forwarded-for'] || '';
+    socket.end('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n');
+  });
+  await new Promise((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+  const router = createPlatformRouter({
+    portalApp: echoApp('portal'),
+    mqttTarget: `http://127.0.0.1:${upstream.address().port}`,
+    trustProxy: 1,
+  });
+  const gateway = http.createServer(router.handler);
+  gateway.on('upgrade', (req, socket, head) => router.handleUpgrade(req, socket, head));
+  await new Promise((resolve) => gateway.listen(0, '127.0.0.1', resolve));
+  try {
+    await new Promise((resolve, reject) => {
+      const req = http.request({
+        host: '127.0.0.1',
+        port: gateway.address().port,
+        path: '/iot/ws',
+        headers: { Host: 'admin.example.com', Connection: 'Upgrade', Upgrade: 'websocket', 'X-Forwarded-For': '203.0.113.10' },
+      });
+      req.on('upgrade', (_res, socket) => { socket.destroy(); resolve(); });
+      req.on('response', (res) => { res.resume(); reject(new Error(`Upgrade was answered with ${res.statusCode}`)); });
+      req.on('error', reject);
+      req.end();
+    });
+    assert.equal(forwardedFor, '203.0.113.10');
+  } finally {
+    router.close();
+    gateway.closeAllConnections();
+    upstream.closeAllConnections();
+    await Promise.all([gateway, upstream].map((server) => new Promise((resolve) => server.close(resolve))));
+  }
 });

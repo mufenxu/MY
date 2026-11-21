@@ -1,3 +1,4 @@
+import { issueAccountRecovery } from "../account-recovery.js";
 import { createPasswordHash, verifyPassword } from "../auth.js";
 
 export function registerSecurityRoutes(app, {
@@ -75,15 +76,11 @@ export function registerSecurityRoutes(app, {
   app.post('/api/security/accounts/:username/recovery', requireConsoleRequest, requireRole('super_admin'), async (req, res, next) => {
     try {
       if (!await confirmSensitiveAuthentication(req, res, 'security.account_recovery_issued')) return undefined;
-      const account = await accounts.findAccount(req.params.username);
-      if (!account?.active) return res.status(404).json({ error: '账号不存在或已停用。', code: 'ACCOUNT_NOT_FOUND' });
-      const recoveryToken = await accounts.saveChallenge({
-        kind: 'account_recovery', username: account.username, ttlMs: 10 * 60_000,
-        challenge: { accountId: account.id, authVersion: account.authVersion || 0 },
-      });
-      await recordAudit(req, { action: 'security.account_recovery_issued', targetType: 'account', targetId: account.username });
+      const grant = await issueAccountRecovery(accounts, req.params.username);
+      if (!grant) return res.status(404).json({ error: '账号不存在或已停用。', code: 'ACCOUNT_NOT_FOUND' });
+      await recordAudit(req, { action: 'security.account_recovery_issued', targetType: 'account', targetId: grant.username });
       res.setHeader('Cache-Control', 'no-store');
-      return res.json({ recoveryToken, username: account.username, expiresAt: new Date(Date.now() + 10 * 60_000).toISOString() });
+      return res.json(grant);
     } catch (error) { return next(error); }
   });
 

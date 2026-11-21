@@ -47,4 +47,24 @@ class PlatformRequestPolicyTest {
         assertTrue(shouldInvalidatePlatformSession(401, "PLATFORM_SESSION_REQUIRED"))
         assertTrue(shouldInvalidatePlatformSession(401, "ACCOUNT_DISABLED"))
     }
+
+    @Test
+    fun transientRefreshFailuresKeepTheSession() {
+        assertFalse(refreshFailureEndsSession(java.io.IOException("网络连接失败，请检查网络后重试。")))
+        assertFalse(refreshFailureEndsSession(java.net.SocketTimeoutException("timeout")))
+        assertFalse(refreshFailureEndsSession(kotlinx.coroutines.CancellationException("页面已离开")))
+        // 发版时网关重启、限流、设备时钟偏差：服务端都没有判定会话失效。
+        assertFalse(refreshFailureEndsSession(ApiException("请求失败（HTTP 502）", 502, "HTTP_ERROR")))
+        assertFalse(refreshFailureEndsSession(ApiException("扫码确认请求过于频繁，请稍后再试。", 429, "QR_LOGIN_RATE_LIMITED")))
+        assertFalse(refreshFailureEndsSession(ApiException("设备时间与服务器不一致，或请求证明已过期。", 403, "DEVICE_PROOF_EXPIRED")))
+    }
+
+    @Test
+    fun definitiveRefreshFailuresEndTheSession() {
+        assertTrue(refreshFailureEndsSession(ApiException("登录会话已失效或设备证明已过期，请重新登录。", 401, "SESSION_REFRESH_INVALID")))
+        assertTrue(refreshFailureEndsSession(ApiException("设备安全密钥已失效，请重新登录。", 401, "DEVICE_KEY_UNAVAILABLE")))
+        // 服务端已经换发、本机却用不了新凭据：旧令牌已作废，只能重新登录。
+        assertTrue(refreshFailureEndsSession(IllegalArgumentException("Failed requirement.")))
+        assertTrue(refreshFailureEndsSession(IllegalStateException("无法安全保存更新后的会话。")))
+    }
 }

@@ -132,6 +132,19 @@ function totpUri({ issuer, username, secret }) {
   return `otpauth://totp/${encodeURIComponent(label)}?${query}`;
 }
 
+// claimDeviceProof rejects a replayed proof through the duplicate-key error, so `id` has to be unique.
+// The collection only holds challenges that expire within minutes: when leftover duplicates block the
+// index build, clearing them costs at most a restarted login.
+async function ensureUniqueChallengeIds(challenges) {
+  try {
+    await challenges.createIndex({ id: 1 }, { unique: true });
+  } catch (error) {
+    if (error?.code !== 11000) throw error;
+    await challenges.deleteMany({});
+    await challenges.createIndex({ id: 1 }, { unique: true });
+  }
+}
+
 export function createMemoryAuthStore({ bootstrap, encryptionKey, issuer = 'MY Platform', legacyBindings = {}, now = () => Date.now() } = {}) {
   const key = decodeKey(encryptionKey);
   const initial = validateBootstrap(bootstrap);
@@ -161,7 +174,8 @@ export function createMemoryAuthStore({ bootstrap, encryptionKey, issuer = 'MY P
   async function consumeSecondFactor(username, { totp = '', recoveryCode = '' } = {}) {
     const account = accountFor(username);
     const secret = decryptSecret(account?.totpSecretEncrypted, key);
-    if (!account || !secret) return { valid: Boolean(account), method: 'none' };
+    // A missing or undecryptable secret is never a satisfied second factor.
+    if (!account || !secret) return { valid: false, method: 'none' };
     const counter = matchTotp(totp, secret, now());
     if (counter !== null && counter > (account.lastTotpCounter ?? -1)) {
       account.lastTotpCounter = counter;
@@ -397,6 +411,7 @@ export async function createMongoAuthStore({
   await Promise.all([
     accounts.createIndex({ username: 1 }, { unique: true }),
     challenges.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
+    ensureUniqueChallengeIds(challenges),
   ]);
   const createdAt = nowDate(now());
   await accounts.updateOne({ username: initial.username }, {
@@ -425,6 +440,20 @@ export async function createMongoAuthStore({
     authVersion: { $ifNull: ['$authVersion', 0] },
     serviceBindings: Object.fromEntries(['core', 'exam', 'campus'].map((service) => [service, normalizeServiceBindings(legacyBindings)[service] || '$username'])),
   } }]);
+
+  // A secret written under a different PLATFORM_AUTH_ENCRYPTION_KEY cannot be read, and that account is
+  // refused at the second factor. Name it once at startup instead of leaving only failed logins.
+  const unreadable = (await accounts.find(
+    { totpSecretEncrypted: { $nin: ['', null] } },
+    { projection: { username: 1, totpSecretEncrypted: 1 } },
+  ).toArray()).filter((account) => !decryptSecret(account.totpSecretEncrypted, key));
+  if (unreadable.length > 0) {
+    console.error(JSON.stringify({
+      logType: 'auth_totp_secret_unreadable',
+      accounts: unreadable.map((account) => account.username),
+      message: '这些账号的 TOTP 密文无法用当前 PLATFORM_AUTH_ENCRYPTION_KEY 解密，动态验证码与恢复码将一律被拒绝。请恢复原密钥；有 Passkey 的账号可以登录后重新绑定；都不可行时在服务器上签发本机恢复链接（见 docs/operations.md 的 Emergency account recovery）。',
+    }));
+  }
 
   async function rawAccount(username) {
     const normalized = normalizeUsername(username);
@@ -506,7 +535,8 @@ export async function createMongoAuthStore({
     async consumeSecondFactor(username, { totp = '', recoveryCode = '' } = {}) {
       const account = await rawAccount(username);
       const secret = decryptSecret(account?.totpSecretEncrypted, key);
-      if (!account || !secret) return { valid: Boolean(account), method: 'none' };
+      // A missing or undecryptable secret is never a satisfied second factor.
+      if (!account || !secret) return { valid: false, method: 'none' };
       const counter = matchTotp(totp, secret, now());
       if (counter !== null) {
         const result = await accounts.updateOne({

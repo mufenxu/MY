@@ -86,5 +86,8 @@ const defaultConfig = {
 module.exports = {
   dataDir,
   configFile,
-  defaultConfig
+  defaultConfig,
+  // 部署级开关，不进入可在控制台里修改的设置：管理页自带的账号密码登录只有一个因素，
+  // 统一管理中心（/apps/iot/）已带二次验证，确认不再从这个入口登录后可设为 false。API Key 不受影响。
+  passwordLoginEnabled: boolFromEnv('AUTH_PASSWORD_LOGIN_ENABLED', true)
 };

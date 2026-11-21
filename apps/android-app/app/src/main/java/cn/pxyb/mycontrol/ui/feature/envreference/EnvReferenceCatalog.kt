@@ -245,6 +245,7 @@ internal val envReferenceGroups: List<EnvGroup> = listOf(
         summary = "登录令牌、微信凭据、CT8 自动化、下单与涂鸦",
         variables = listOf(
             required("CORE_JWT_SECRET", "综合小程序登录签名密钥", "给综合小程序用户登录令牌签名的随机密钥。更换后所有小程序用户需要重新登录。", secret = true),
+            keep("CORE_ADMIN_PASSWORD_LOGIN_ENABLED", "综合后台密码登录", "综合后台自带的账号密码登录只有密码一个因素。确认只从统一管理中心进入后可设为 false；微信登录、扫码登录和小程序不受影响。", example = "true"),
             required("CORE_ENCRYPTION_KEY", "综合业务数据加密密钥", "加密综合业务里敏感数据的密钥，至少 32 位。轮换前必须先迁移已有密文，否则旧数据无法解密。", secret = true),
             required("CORE_WECHAT_APP_ID", "综合小程序 AppID", "综合小程序在微信公众平台后台的 AppID，用于微信登录。"),
             required("CORE_WECHAT_APP_SECRET", "综合小程序 AppSecret", "综合小程序的 AppSecret，从微信公众平台后台获取，用于换取用户身份。", secret = true),
@@ -283,6 +284,7 @@ internal val envReferenceGroups: List<EnvGroup> = listOf(
             keep("EXAM_DEFAULT_ADMIN_USERNAME", "考试后台初始管理员", "首次初始化考试后台时创建的管理员用户名。", example = "admin"),
             keep("EXAM_DEFAULT_ADMIN_DISPLAY_NAME", "考试后台管理员显示名", "考试后台初始管理员的显示名称，可以用中文。", example = "Super Admin"),
             optional("EXAM_DEFAULT_ADMIN_PASSWORD", "考试后台初始密码", "只在首次创建默认管理员时使用的明文密码。已有管理员账号后留空，避免明文长期留在配置里。", secret = true),
+            keep("EXAM_ADMIN_PASSWORD_LOGIN_ENABLED", "考试后台密码登录", "考试后台自带的管理员账号密码登录只有密码一个因素。确认只从统一管理中心进入后可设为 false；微信登录、扫码登录和小程序不受影响。", example = "true"),
             keep("EXAM_SEED_SAMPLE_DATA", "写入示例数据", "是否在初始化时写入考试示例数据。正式环境保持 false。", example = "false"),
             keep("EXAM_MONGODB_SERVER_SELECTION_TIMEOUT_MS", "考试库选主超时", "考试后端连接数据库时等待可用节点的最长毫秒数。", example = "5000"),
             keep("EXAM_MONGODB_SOCKET_TIMEOUT_MS", "考试库读写超时", "考试后端单次数据库读写的网络超时毫秒数。", example = "45000"),
@@ -355,6 +357,7 @@ internal val envReferenceGroups: List<EnvGroup> = listOf(
             keep("IOT_ADMIN_USERNAME", "IoT 管理页用户名", "IoT 管理页面的登录用户名。", example = "admin"),
             required("IOT_ADMIN_PASSWORD", "IoT 管理页密码", "IoT 管理页面的强密码。", secret = true),
             required("IOT_SESSION_SECRET", "IoT 会话签名密钥", "给 IoT 管理页面登录会话签名的随机密钥。", secret = true),
+            keep("IOT_ADMIN_PASSWORD_LOGIN_ENABLED", "IoT 管理页密码登录", "IoT 管理页面自带的账号密码登录只有密码一个因素。确认只从统一管理中心进入后可设为 false，此前签发的管理页会话同时失效；API Key 不受影响。", example = "true"),
             keep("IOT_LOG_HTTP_REQUESTS", "记录 HTTP 请求日志", "是否把每个 HTTP 请求写进 IoT 服务日志：1 开启，0 关闭。排查问题时有用，流量大时可关。", example = "1"),
             keep("DATA_RETENTION_DAYS", "遥测数据保留天数", "IoT 设备上报的遥测历史数据保留多少天，过期自动清理。", example = "30"),
         ),

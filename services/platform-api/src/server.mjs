@@ -10,6 +10,7 @@ import {
 } from './portal-store-lifecycle.mjs';
 import { resolveRuntimePaths } from './runtime-paths.mjs';
 import { writeError } from './http-errors.mjs';
+import { resolveListenAddress } from './listen-address.mjs';
 import { checkExternalServices, resolveServiceMode } from './service-targets.mjs';
 import { createSessionVerifierCache } from './session-cache.mjs';
 import { SESSION_COOKIE_NAME, parseCookies, sessionCookieName } from '../../../apps/admin-console/src/auth.js';
@@ -154,6 +155,8 @@ const router = createPlatformRouter({
   getPlatformSession,
   internalAuthPrivateKey: portalConfig.internalAuthPrivateKey,
   platformPublicOrigin: portalConfig.publicOrigin,
+  // 与门户共用同一份 PLATFORM_TRUST_PROXY：网关转给下游的客户端地址要和门户看到的一致。
+  trustProxy: portalConfig.trustProxy,
   proxyTimeoutMs: process.env.PLATFORM_PROXY_TIMEOUT_MS || 15_000,
   recordProxyMetric: (metric) => {
     portalApp.locals.recordProxyMetric(metric);
@@ -168,7 +171,10 @@ const router = createPlatformRouter({
   serviceVersion: process.env.PLATFORM_RELEASE_REVISION || process.env.GIT_SHA || 'unknown',
 });
 
-const host = process.env.PLATFORM_API_HOST || '0.0.0.0';
+const { host, exposedWithoutAuth } = resolveListenAddress({ authDisabled: portalConfig.authDisabled });
+if (exposedWithoutAuth) {
+  console.warn(`免登录模式正在监听 ${host}：能连到该端口的任何人都拥有超级管理员权限，只应在可信网络中这样做。`);
+}
 const port = Number.parseInt(process.env.PLATFORM_API_PORT || '22100', 10);
 
 const server = http.createServer((req, res) => {

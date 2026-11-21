@@ -55,6 +55,12 @@ function parsePositiveInt(value, fallback) {
     return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
 }
 
+function parseBooleanFlag(value, fallback) {
+    const normalized = String(value ?? '').trim().toLowerCase();
+    if (!normalized) return fallback;
+    return !['0', 'false', 'no', 'off'].includes(normalized);
+}
+
 function parseTrustProxy(value, fallback = 1) {
     if (value === undefined || value === null || value === '') return fallback;
     const normalized = String(value).trim().toLowerCase();
@@ -131,6 +137,9 @@ const config = {
     jwtSecret: examJwtSecret,
     jwtExpiresIn: process.env.ADMIN_JWT_EXPIRES_IN || '12h',
     userJwtExpiresIn: process.env.USER_JWT_EXPIRES_IN || '30d',
+    // 考试后台自带的管理员账号密码登录只有一个因素，而统一管理中心（/apps/exam/）已带二次验证。
+    // 部署方确认不再从这个入口登录后可设为 false；微信登录和扫码登录不受影响。
+    adminPasswordLoginEnabled: parseBooleanFlag(process.env.EXAM_ADMIN_PASSWORD_LOGIN_ENABLED, true),
 
     corsOrigins,
 

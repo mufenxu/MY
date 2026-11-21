@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { Agent, IncomingMessage } from 'node:http';
+import { isIP } from 'node:net';
 import { Readable } from 'node:stream';
 import express from 'express';
 import httpProxy from 'http-proxy';
@@ -117,6 +118,26 @@ function pathWithQuery(pathname, search) {
 function stripExternalIdentityHeaders(req) {
   delete req.headers[PLATFORM_SSO_HEADER];
   for (const header of Object.values(SERVICE_AUTH_HEADERS)) delete req.headers[header];
+}
+
+// PLATFORM_TRUST_PROXY 与 express 的 trust proxy 取值一致（布尔、跳数、地址或网段列表）。
+// 直接复用 express 的编译结果，网关解析出的客户端地址才会和门户的 req.ip 相同。
+function compileTrustProxy(value) {
+  const trust = express().set('trust proxy', value ?? false).get('trust proxy fn');
+  return typeof trust === 'function' ? trust : () => false;
+}
+
+// 从对端地址开始，沿 X-Forwarded-For 由近到远找出第一个不受信任的地址，与 express 的 req.ip 同一算法。
+// 结果不是合法 IP 时退回对端地址，避免把请求头里随手写的内容当成限流键交给下游。
+function resolveClientAddress(req, trust) {
+  const peerAddress = req.socket?.remoteAddress || '';
+  const chain = [
+    peerAddress,
+    ...String(req.headers['x-forwarded-for'] || '').split(',').map((value) => value.trim()).filter(Boolean).reverse(),
+  ];
+  let index = 0;
+  while (index < chain.length - 1 && trust(chain[index], index)) index += 1;
+  return isIP(chain[index]) ? chain[index] : peerAddress;
 }
 
 function rewriteServicePrefix(req, prefix, { apiByDefault = false, preserve = [] } = {}) {
@@ -361,6 +382,7 @@ export function createPlatformRouter({
   getPlatformSession = () => null,
   internalAuthPrivateKey = '',
   platformPublicOrigin = '',
+  trustProxy = false,
   proxyTimeoutMs = 15_000,
   recordProxyMetric = () => {},
   recordDownloadMetric = () => {},
@@ -408,6 +430,11 @@ export function createPlatformRouter({
     agent: upstreamAgent,
     proxyTimeout: upstreamTimeout + 250,
   });
+  // 下游服务都只信任一跳代理（campus 取最后一项）。xfwd 会在 Nginx 写入的地址后面再追加网关看到的
+  // 对端地址，下游拿到的就成了 Nginx 的地址，按 IP 的限流和审计全部落进同一个桶。这里用网关自己
+  // 解析出的单个客户端地址覆盖 X-Forwarded-For；proto、port、host 仍由 xfwd 处理。
+  const trustsProxy = compileTrustProxy(trustProxy);
+  const forwardedHeaders = (req) => ({ 'x-forwarded-for': resolveClientAddress(req, trustsProxy) });
 
   function finishProxyMetric(req, res, error = null) {
     const context = req?.[PROXY_CONTEXT];
@@ -513,6 +540,7 @@ export function createPlatformRouter({
     proxy.web(req, res, {
       target,
       proxyTimeout: timeoutMs + 250,
+      headers: forwardedHeaders(req),
       ...(req.deviceRequestBody ? { buffer: Readable.from([req.deviceRequestBody]) } : {}),
     });
   }
@@ -804,7 +832,7 @@ export function createPlatformRouter({
     const requestUrl = new URL(req.url || '/', 'http://platform.internal');
     if (hostSets.mqtt.has(host)) {
       if (!mqttTarget) return socket.destroy();
-      return proxy.ws(req, socket, head, { target: mqttTarget, proxyTimeout: upstreamTimeout });
+      return proxy.ws(req, socket, head, { target: mqttTarget, proxyTimeout: upstreamTimeout, headers: forwardedHeaders(req) });
     }
     if (requestUrl.pathname === '/apps/iot/ws' || requestUrl.pathname.startsWith('/apps/iot/ws/')) {
       const session = await getPlatformSession(req);
@@ -826,12 +854,12 @@ export function createPlatformRouter({
           new URL(req.url || '/', 'http://platform.internal').search,
         ),
       });
-      return proxy.ws(req, socket, head, { target: mqttTarget, proxyTimeout: upstreamTimeout });
+      return proxy.ws(req, socket, head, { target: mqttTarget, proxyTimeout: upstreamTimeout, headers: forwardedHeaders(req) });
     }
     if (requestUrl.pathname === '/iot/ws' || requestUrl.pathname.startsWith('/iot/ws/')) {
       rewriteServicePrefix(req, '/iot');
       if (!mqttTarget) return socket.destroy();
-      return proxy.ws(req, socket, head, { target: mqttTarget, proxyTimeout: upstreamTimeout });
+      return proxy.ws(req, socket, head, { target: mqttTarget, proxyTimeout: upstreamTimeout, headers: forwardedHeaders(req) });
     }
     return socket.destroy();
   }

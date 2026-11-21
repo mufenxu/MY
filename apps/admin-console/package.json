@@ -13,7 +13,8 @@
     "test": "node --test",
     "lint": "eslint .",
     "check": "npm run lint && npm test && npm run build",
-    "password": "node scripts/hash-password.mjs"
+    "password": "node scripts/hash-password.mjs",
+    "recover": "node scripts/hash-password.mjs --recover"
   },
   "engines": {
     "node": ">=20.0.0"

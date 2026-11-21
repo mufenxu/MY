@@ -12,6 +12,7 @@ import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
@@ -89,21 +90,25 @@ internal class PlatformHttpClient(
         val credentials = current.credentials ?: throw ApiException("请先解锁应用。", 401, "UNAUTHORIZED")
         if (credentials.accessExpiresAtMillis > System.currentTimeMillis() + 60_000) return@withLock current
         try {
-            val response = execute("/api/auth/native/refresh", "POST",
-                JSONObject().put("refreshToken", credentials.refreshToken), authenticated = false,
-                deviceKeyAlias = credentials.deviceKeyAlias, sessionGuard = current)
-            val updated = response.json.getJSONObject("session")
-            require(updated.optBoolean("deviceBound"))
-            val accessExpiresAt = Instant.parse(updated.getString("accessExpiresAt")).toEpochMilli()
-            require(accessExpiresAt > System.currentTimeMillis())
-            val refreshToken = updated.getString("refreshToken")
-            require(refreshToken.isNotBlank() && refreshToken != credentials.refreshToken)
-            sessionStore.rotateCredentials(current, SessionCredentials(
-                requireNotNull(response.cookie), refreshToken, accessExpiresAt, credentials.deviceKeyAlias))
-            sessionStore.captureRequestSession()
+            // 换发一旦发出就要走完并落盘，不能随发起它的页面协程一起取消：
+            // 否则服务端可能已经换发而本机还留着旧令牌，下次刷新会被判定为重用并吊销整个会话。
+            withContext(NonCancellable) {
+                val response = execute("/api/auth/native/refresh", "POST",
+                    JSONObject().put("refreshToken", credentials.refreshToken), authenticated = false,
+                    deviceKeyAlias = credentials.deviceKeyAlias, sessionGuard = current)
+                val updated = response.json.getJSONObject("session")
+                require(updated.optBoolean("deviceBound"))
+                val accessExpiresAt = Instant.parse(updated.getString("accessExpiresAt")).toEpochMilli()
+                require(accessExpiresAt > System.currentTimeMillis())
+                val refreshToken = updated.getString("refreshToken")
+                require(refreshToken.isNotBlank() && refreshToken != credentials.refreshToken)
+                sessionStore.rotateCredentials(current, SessionCredentials(
+                    requireNotNull(response.cookie), refreshToken, accessExpiresAt, credentials.deviceKeyAlias))
+                sessionStore.captureRequestSession()
+            }
         } catch (error: Exception) {
-            // A lost refresh response may already have consumed the token. Never retry that credential.
-            runCatching { invalidateSession(current) }
+            // 断网、超时、网关重启、限流都不代表会话失效：保留凭据，下一次请求再刷新。
+            if (refreshFailureEndsSession(error)) runCatching { invalidateSession(current) }
             throw error
         }
     }
@@ -164,8 +169,35 @@ internal class PlatformHttpClient(
                 PlatformResponse(json, array, null)
             }
         }
+        val cacheable = authenticated && method == "GET" &&
+            (
+                path in CACHEABLE_PATHS ||
+                    path.startsWith(CAMPUS_LIBRARY_SEAT_OVERVIEW_PATH) ||
+                    path.startsWith(CAMPUS_LIBRARY_SEAT_AREAS_PATH) ||
+                    path.startsWith(CAMPUS_LIBRARY_SEAT_SEATS_PATH) ||
+                    path.startsWith(CAMPUS_LIBRARY_SEAT_TIMELINE_PATH) ||
+                    path.startsWith(CAMPUS_LIBRARY_SEAT_RESERVATIONS_PATH) ||
+                    path.startsWith(CAMPUS_LIBRARY_SEAT_BREACHES_PATH) ||
+                    path.startsWith(CAMPUS_LIBRARY_SEAT_DOOR_LOGS_PATH) ||
+                    path.startsWith(CAMPUS_LIBRARY_SEAT_CURRENT_USE_PATH) ||
+                    path.startsWith(CAMPUS_LIBRARY_SEAT_WAITLISTS_PATH) ||
+                    path.startsWith("/apps/iot/api/devices/") && path.endsWith("/insights?range=24h")
+                )
         val session = if (authenticated) {
-            freshSession(currentSession()).takeIf { !it.cookie.isNullOrBlank() }
+            val requested = currentSession()
+            val fresh = try {
+                freshSession(requested)
+            } catch (error: IOException) {
+                // 断网时令牌换不了，但会话还在：和请求本身发不出去时一样，回落到本机快照。
+                return sessionStore.withRequestSession(requested) {
+                    if (!cacheable || batch?.allowCache == false) throw error
+                    val snapshot = snapshotStore.read(path, scope = requested.accountScope) ?: throw error
+                    val (json, array) = decodePlatformJson(snapshot.body)
+                    batch?.recordCache(snapshot.savedAtMillis)
+                    PlatformResponse(json, array, null)
+                }
+            }
+            fresh.takeIf { !it.cookie.isNullOrBlank() }
                 ?: throw ApiException("登录会话已失效，请重新登录。", 401, "UNAUTHORIZED")
         } else sessionGuard
         require(path.startsWith('/') && !path.startsWith("//"))
@@ -192,20 +224,6 @@ internal class PlatformHttpClient(
             .writeTimeout(timeoutSeconds, TimeUnit.SECONDS)
             .callTimeout(timeoutSeconds + 15, TimeUnit.SECONDS)
             .build()
-        val cacheable = authenticated && method == "GET" &&
-            (
-                path in CACHEABLE_PATHS ||
-                    path.startsWith(CAMPUS_LIBRARY_SEAT_OVERVIEW_PATH) ||
-                    path.startsWith(CAMPUS_LIBRARY_SEAT_AREAS_PATH) ||
-                    path.startsWith(CAMPUS_LIBRARY_SEAT_SEATS_PATH) ||
-                    path.startsWith(CAMPUS_LIBRARY_SEAT_TIMELINE_PATH) ||
-                    path.startsWith(CAMPUS_LIBRARY_SEAT_RESERVATIONS_PATH) ||
-                    path.startsWith(CAMPUS_LIBRARY_SEAT_BREACHES_PATH) ||
-                    path.startsWith(CAMPUS_LIBRARY_SEAT_DOOR_LOGS_PATH) ||
-                    path.startsWith(CAMPUS_LIBRARY_SEAT_CURRENT_USE_PATH) ||
-                    path.startsWith(CAMPUS_LIBRARY_SEAT_WAITLISTS_PATH) ||
-                    path.startsWith("/apps/iot/api/devices/") && path.endsWith("/insights?range=24h")
-                )
 
         return suspendCancellableCoroutine { continuation ->
             val call = requestClient.newCall(request.build())
