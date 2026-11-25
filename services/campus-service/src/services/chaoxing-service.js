@@ -199,36 +199,57 @@ export function createChaoxingService({ repository, sensitiveJson, readUpstreamT
     const result = new Map();
     for (const channel of payload.channelList) {
       const content = channel.content;
-      const course = content?.course?.data?.[0];
-      if (!course || !content.id || !course.id) continue;
-      const row = { courseId: id(course.id), classId: id(content.id), name: String(course.name || "未命名课程"), teacher: String(course.teacherfactor || ""), className: String(content.name || "") };
-      result.set(`${row.courseId}:${row.classId}`, row);
+      const classId = content?.id;
+      if (!classId) continue;
+      // 一个频道下可能挂多门课程（合并班、多课程频道），只取 data[0] 会漏课，
+      // 还会拿错 courseId 去查活动列表，上游直接判“非本班学生”。
+      for (const course of content?.course?.data || []) {
+        if (!course?.id) continue;
+        const row = { courseId: id(course.id), classId: id(classId), name: String(course.name || "未命名课程"), teacher: String(course.teacherfactor || ""), className: String(content.name || ""), retired: Number(content.isretire ?? 0) !== 0 };
+        result.set(`${row.courseId}:${row.classId}`, row);
+      }
     }
-    return [...result.values()];
+    // 安卓端默认选第一门课，已结课/已归档的课程活动列表通常是空的，排到最后。
+    return [...result.values()].sort((left, right) => Number(left.retired) - Number(right.retired));
+  }
+
+  function activitiesRequest(jar, course, fid) {
+    return json(jar, apiUrl("/v2/apis/active/student/activelist", {
+      courseId: course.courseId, classId: course.classId, fid, showNotStartedActive: 0, _: Date.now()
+    }));
+  }
+
+  // 学校 SSO 返回的 fid 与活动列表要求的 fid 偶尔不是同一个体系，主值取不到时退回 0 再试一次。
+  async function activitiesPayload(jar, course) {
+    const primaryFid = schoolFid(jar);
+    const primary = await activitiesRequest(jar, course, primaryFid);
+    if (normalizeChaoxingActiveList(primary) || primaryFid === "0") return { payload: primary, fid: primaryFid };
+    const fallback = await activitiesRequest(jar, course, "0");
+    return normalizeChaoxingActiveList(fallback) ? { payload: fallback, fid: "0" } : { payload: primary, fid: primaryFid };
   }
 
   async function activitiesForCourse(jar, course) {
-    const payload = await json(jar, apiUrl("/v2/apis/active/student/activelist", {
-      courseId: course.courseId, classId: course.classId, fid: schoolFid(jar), showNotStartedActive: 0, _: Date.now()
-    }));
+    const { payload, fid } = await activitiesPayload(jar, course);
     const activeList = normalizeChaoxingActiveList(payload);
-    if (!activeList) {
-      const reason = String(payload?.msg || payload?.message || "");
-      if (logger) logger.warn("chaoxing_activities_unexpected_payload", {
-        courseId: course.courseId,
-        classId: course.classId,
-        fid: schoolFid(jar),
-        result: payload?.result ?? null,
-        message: reason.slice(0, 80),
-        dataType: Array.isArray(payload?.data) ? "array" : (payload?.data === null ? "null" : typeof payload?.data),
-        dataKeys: payload?.data && typeof payload.data === "object" ? Object.keys(payload.data).slice(0, 10) : [],
-        topKeys: payload && typeof payload === "object" ? Object.keys(payload).slice(0, 10) : []
-      });
-      // 只有上游明确说会话失效时才判定登录过期，避免把接口改版误当成掉线把用户踢出去。
-      if (/^(?:0|-1)$/.test(String(payload?.result)) && /登录|cookie|session|重新登/i.test(reason)) throw loginRequired();
-      throw fail(502, "学习通活动列表暂不可用。", "CHAOXING_PROTOCOL_CHANGED");
-    }
-    return { course, ext: payload?.data?.ext || payload?.ext || {}, items: activeList.filter(item => [2, 74].includes(Number(item.type))) };
+    if (activeList) return { course, ext: payload?.data?.ext || payload?.ext || {}, items: activeList.filter(item => [2, 74].includes(Number(item.type))) };
+    const result = String(payload?.result ?? "");
+    const reason = String(payload?.errorMsg || payload?.msg || payload?.message || "");
+    if (logger) logger.warn("chaoxing_activities_unexpected_payload", {
+      courseId: course.courseId,
+      classId: course.classId,
+      fid,
+      result: payload?.result ?? null,
+      errorMsg: reason.slice(0, 120),
+      dataType: Array.isArray(payload?.data) ? "array" : (payload?.data === null ? "null" : typeof payload?.data),
+      dataKeys: payload?.data && typeof payload.data === "object" ? Object.keys(payload.data).slice(0, 10) : [],
+      topKeys: payload && typeof payload === "object" ? Object.keys(payload).slice(0, 10) : []
+    });
+    // 只有上游明确说会话失效时才判定登录过期，避免把接口改版误当成掉线把用户踢出去。
+    if (/^(?:0|-1)$/.test(result) && /登录|cookie|session|重新登/i.test(reason)) throw loginRequired();
+    // 单门课程的业务失败（课程归档、非本班学生、参数收紧）不该让整个签到页 502，
+    // 否则用户连课程列表都拿不到；这里退回空列表，真实原因留在日志里。
+    if (/^(?:0|-1)$/.test(result)) return { course, ext: {}, items: [] };
+    throw fail(502, "学习通活动列表暂不可用。", "CHAOXING_PROTOCOL_CHANGED");
   }
 
   async function courseActivities(jar, query) {
