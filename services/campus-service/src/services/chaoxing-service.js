@@ -38,6 +38,29 @@ function apiUrl(path, query = {}) {
   for (const [key, value] of Object.entries(query)) if (value !== undefined && value !== null) url.searchParams.set(key, String(value));
   return url.href;
 }
+// 活动列表必须带登录账号所属学校的 fid。早期写死 0 也能取到数据，学习通收紧校验后
+// 会直接返回空结构，表现为“活动列表暂不可用”。
+function schoolFid(jar) {
+  const value = String(jar?.meta?.profile?.fid ?? "").trim();
+  return /^\d{1,10}$/.test(value) && value !== "0" ? value : "0";
+}
+// 活动列表在无活动时可能把 data 给成空数组、空对象或 null，不同版本还把列表放在
+// data.list / 顶层 activeList 上。只有真正无法识别的结构才交给调用方报错。
+export function normalizeChaoxingActiveList(payload) {
+  if (Array.isArray(payload)) return payload;
+  if (!payload || typeof payload !== "object") return null;
+  const data = payload.data;
+  if (Array.isArray(data?.activeList)) return data.activeList;
+  if (Array.isArray(payload.activeList)) return payload.activeList;
+  if (Array.isArray(data?.list)) return data.list;
+  if (Array.isArray(data)) return data;
+  if (Array.isArray(payload.list)) return payload.list;
+  const emptyish = data === null || data === undefined
+    || (typeof data === "object" && !Array.isArray(data) && Object.keys(data).length === 0);
+  // result=0/-1 是业务失败（多为登录态失效），不能当成“没有活动”。
+  if (emptyish && (payload.result === undefined || String(payload.result) === "1")) return [];
+  return null;
+}
 function milliseconds(value) {
   const number = Number(value);
   return Number.isFinite(number) && number > 0 ? (number < 1e11 ? number * 1000 : number) : null;
@@ -185,9 +208,27 @@ export function createChaoxingService({ repository, sensitiveJson, readUpstreamT
   }
 
   async function activitiesForCourse(jar, course) {
-    const payload = await json(jar, apiUrl("/v2/apis/active/student/activelist", { courseId: course.courseId, classId: course.classId, fid: 0, showNotStartedActive: 0 }));
-    if (!Array.isArray(payload.data?.activeList)) throw fail(502, "学习通活动列表暂不可用。", "CHAOXING_PROTOCOL_CHANGED");
-    return { course, ext: payload.data.ext || {}, items: payload.data.activeList.filter(item => [2, 74].includes(Number(item.type))) };
+    const payload = await json(jar, apiUrl("/v2/apis/active/student/activelist", {
+      courseId: course.courseId, classId: course.classId, fid: schoolFid(jar), showNotStartedActive: 0, _: Date.now()
+    }));
+    const activeList = normalizeChaoxingActiveList(payload);
+    if (!activeList) {
+      const reason = String(payload?.msg || payload?.message || "");
+      if (logger) logger.warn("chaoxing_activities_unexpected_payload", {
+        courseId: course.courseId,
+        classId: course.classId,
+        fid: schoolFid(jar),
+        result: payload?.result ?? null,
+        message: reason.slice(0, 80),
+        dataType: Array.isArray(payload?.data) ? "array" : (payload?.data === null ? "null" : typeof payload?.data),
+        dataKeys: payload?.data && typeof payload.data === "object" ? Object.keys(payload.data).slice(0, 10) : [],
+        topKeys: payload && typeof payload === "object" ? Object.keys(payload).slice(0, 10) : []
+      });
+      // 只有上游明确说会话失效时才判定登录过期，避免把接口改版误当成掉线把用户踢出去。
+      if (/^(?:0|-1)$/.test(String(payload?.result)) && /登录|cookie|session|重新登/i.test(reason)) throw loginRequired();
+      throw fail(502, "学习通活动列表暂不可用。", "CHAOXING_PROTOCOL_CHANGED");
+    }
+    return { course, ext: payload?.data?.ext || payload?.ext || {}, items: activeList.filter(item => [2, 74].includes(Number(item.type))) };
   }
 
   async function courseActivities(jar, query) {
@@ -199,7 +240,9 @@ export function createChaoxingService({ repository, sensitiveJson, readUpstreamT
 
   function activitySummary(activity, course) {
     const type = String(activity.otherId ?? ""), recordStatus = Number(activity.userStatus ?? -1);
-    return { id: id(activity.id), courseId: course.courseId, classId: course.classId, name: String(activity.nameOne || activity.name || TYPE_TEXT[type] || "签到"), type,
+    // 活动主键在不同版本里叫 id / activeId / activePrimaryId，取到哪个用哪个。
+    const activeId = activity.id || activity.activeId || activity.activePrimaryId;
+    return { id: id(activeId), courseId: course.courseId, classId: course.classId, name: String(activity.nameOne || activity.name || TYPE_TEXT[type] || "签到"), type,
       typeText: TYPE_TEXT[type] || "其他签到", active: Number(activity.status) === 1, startTime: milliseconds(activity.startTime), endTime: milliseconds(activity.endTime),
       recordStatus, recordText: STATUS_TEXT[recordStatus] || "待查询", signed: [1, 2, 9].includes(recordStatus) };
   }
