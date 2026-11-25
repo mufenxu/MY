@@ -11,6 +11,22 @@ import { Dashboard } from './Dashboard.jsx';
 
 const PublicStatusView = lazy(() => import('./PlatformControlViews.jsx').then((module) => ({ default: module.PublicStatusView })));
 
+const RETURN_TO_PATTERN = /^(?:\/apps\/(?:core|exam|campus|iot)(?:\/|$)|\/oauth\/(?:authorize|external-launch)(?:\/|\?|$))/;
+
+// returnTo 来自查询串。先按当前源解析再校验白名单：直接匹配原始字符串
+// 会让 /apps/core/../..//evil.com 这类带 .. 的前缀绕过判断。
+function safeReturnTo(value) {
+  if (!value) return '';
+  try {
+    const url = new URL(String(value), window.location.origin);
+    if (url.origin !== window.location.origin) return '';
+    const target = `${url.pathname}${url.search}${url.hash}`;
+    return RETURN_TO_PATTERN.test(target) ? target : '';
+  } catch {
+    return '';
+  }
+}
+
 function AuthenticatedApp() {
   const [session, setSession] = useState(null);
   const [checkingSession, setCheckingSession] = useState(true);
@@ -27,8 +43,8 @@ function AuthenticatedApp() {
   }, [isExternalAuthLogin]);
 
   const finishAuthentication = useCallback((nextSession) => {
-    const returnTo = new URLSearchParams(window.location.search).get('returnTo') || '';
-    if (nextSession?.authenticated && /^(?:\/apps\/(?:core|exam|campus|iot)(?:\/|$)|\/oauth\/(?:authorize|external-launch)(?:\/|\?|$))/.test(returnTo)) {
+    const returnTo = safeReturnTo(new URLSearchParams(window.location.search).get('returnTo'));
+    if (nextSession?.authenticated && returnTo) {
       window.location.replace(returnTo);
       return;
     }

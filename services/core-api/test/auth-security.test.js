@@ -145,7 +145,7 @@ test('web access cookie supports safe reads and enforces CSRF on mutations', asy
     }
 });
 
-test('refresh tokens are hashed at rest and legacy tokens are atomically consumed', async () => {
+test('refresh tokens are hashed at rest and consumed by hash only', async () => {
     const originalCreate = RefreshToken.create;
     const originalFindOneAndUpdate = RefreshToken.findOneAndUpdate;
     const originalFindById = User.findById;
@@ -180,10 +180,11 @@ test('refresh tokens are hashed at rest and legacy tokens are atomically consume
 
         const refreshed = await authService.refreshAccessToken('legacy-plaintext-token');
         assert.ok(refreshed.refreshToken);
+        // 只按哈希匹配：库里的哈希值被当成输入时会再哈希一次，永远不会命中。
         assert.deepEqual(consumeFilter.token.$in, [
-            authService.hashRefreshToken('legacy-plaintext-token'),
-            'legacy-plaintext-token'
+            authService.hashRefreshToken('legacy-plaintext-token')
         ]);
+        assert.ok(!consumeFilter.token.$in.includes('legacy-plaintext-token'));
         assert.ok(consumeFilter.expiresAt.$gt instanceof Date);
     } finally {
         RefreshToken.create = originalCreate;

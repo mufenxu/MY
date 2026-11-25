@@ -13,6 +13,7 @@ const qrCodeStore = new Map();
 
 // Configuration
 const QR_EXPIRE_TIME = 300 * 1000; // 5 minutes
+const TEMP_AUTH_CODE_EXPIRE_TIME = 120 * 1000; // 2 minutes
 const CHECK_INTERVAL = 60 * 1000; // Cleanup interval
 const VALID_WX_ENV_VERSIONS = new Set(['release', 'trial', 'develop']);
 const MAX_QR_STORE_SIZE = 1000; // 内存存储上限，防止 DoS
@@ -23,6 +24,18 @@ const SCAN_LOGIN_APPS = new Map([
 
 function tokenFingerprint(value) {
     return crypto.createHash('sha256').update(String(value || '')).digest('hex').slice(0, 12);
+}
+
+// 二维码内容（qrToken）只有扫码端能看到，不能同时充当轮询凭据：
+// 否则任何看到二维码的人都能抢先取走换票码。轮询另发一枚 pollToken。
+function findByPollToken(pollToken) {
+    if (!pollToken) return null;
+    for (const [key, value] of qrCodeStore.entries()) {
+        if (value.pollToken && value.pollToken === pollToken) {
+            return { key, value };
+        }
+    }
+    return null;
 }
 
 // Resolve which Mini Program version WeChat should open for generated wxacodes.
@@ -83,10 +96,12 @@ exports.createQRCode = async (req, res) => {
         }
 
         const qrToken = crypto.randomBytes(16).toString('hex');
+        const pollToken = crypto.randomBytes(16).toString('hex');
 
         qrCodeStore.set(qrToken, {
             status: 'waiting',
             appId,
+            pollToken,
             createdTime: Date.now(),
             userId: null
         });
@@ -95,6 +110,7 @@ exports.createQRCode = async (req, res) => {
         // For now, we return the token which the frontend can turn into a QR code
         res.json({
             qrToken,
+            pollToken,
             qrCodeUrl: `miniprogram://auth/scan?t=${qrToken}`, // Fictional URL scheme for context
             expireIn: 300
         });
@@ -134,10 +150,12 @@ exports.createWxacode = async (req, res) => {
 
         // 使用 16 字节 = 32 字符 hex，适配微信 scene 参数上限
         const qrToken = crypto.randomBytes(16).toString('hex');
+        const pollToken = crypto.randomBytes(16).toString('hex');
 
         qrCodeStore.set(qrToken, {
             status: 'waiting',
             appId,
+            pollToken,
             createdTime: Date.now(),
             userId: null
         });
@@ -178,6 +196,7 @@ exports.createWxacode = async (req, res) => {
                 // 降级：返回普通二维码数据
                 return res.json({
                     qrToken,
+                    pollToken,
                     qrCodeUrl: `miniprogram://auth/scan?t=${qrToken}`,
                     expireIn: 300,
                     wxEnvVersion: envVersion,
@@ -189,6 +208,7 @@ exports.createWxacode = async (req, res) => {
             const base64 = Buffer.from(wxRes.data).toString('base64');
             res.json({
                 qrToken,
+                pollToken,
                 wxacodeBase64: `data:image/png;base64,${base64}`,
                 expireIn: 300,
                 wxEnvVersion: envVersion
@@ -198,6 +218,7 @@ exports.createWxacode = async (req, res) => {
             // 降级：返回普通二维码数据
             res.json({
                 qrToken,
+                pollToken,
                 qrCodeUrl: `miniprogram://auth/scan?t=${qrToken}`,
                 expireIn: 300,
                 wxacodeError: '小程序码生成失败，请使用小程序内扫码'
@@ -214,14 +235,16 @@ exports.createWxacode = async (req, res) => {
  */
 exports.checkStatus = async (req, res) => {
     try {
-        const { qrToken } = req.query;
-        if (!qrToken) return res.status(400).json({ message: 'Missing qrToken' });
+        const { pollToken } = req.query;
+        if (!pollToken) return res.status(400).json({ message: 'Missing pollToken' });
 
-        const qrData = qrCodeStore.get(qrToken);
+        const found = findByPollToken(pollToken);
 
-        if (!qrData) {
+        if (!found) {
             return res.json({ status: 'expired' });
         }
+
+        const { key: qrToken, value: qrData } = found;
 
         if (isScanLoginSessionExpired(qrData, { now: Date.now(), ttlMs: QR_EXPIRE_TIME })) {
             qrCodeStore.delete(qrToken);
@@ -260,6 +283,10 @@ exports.scanQRCode = async (req, res) => {
         }
 
         const qrData = qrCodeStore.get(qrToken);
+        if (isScanLoginSessionExpired(qrData, { now: Date.now(), ttlMs: QR_EXPIRE_TIME })) {
+            qrCodeStore.delete(qrToken);
+            return res.json({ success: false, message: '二维码已过期或无效' });
+        }
         if (qrData.status !== 'waiting') {
             return res.json({ success: false, message: '二维码已被扫描或确认' });
         }
@@ -293,6 +320,10 @@ exports.confirmLogin = async (req, res) => {
         }
 
         const qrData = qrCodeStore.get(qrToken);
+        if (isScanLoginSessionExpired(qrData, { now: Date.now(), ttlMs: QR_EXPIRE_TIME })) {
+            qrCodeStore.delete(qrToken);
+            return res.json({ success: false, message: '二维码已失效，请重新扫码' });
+        }
         if (qrData.userId !== userId) {
             return res.json({ success: false, message: '操作权限错误' });
         }
@@ -302,6 +333,7 @@ exports.confirmLogin = async (req, res) => {
 
         qrData.status = 'confirmed';
         qrData.tempAuthCode = tempAuthCode;
+        qrData.tempAuthCodeExpiresAt = Date.now() + TEMP_AUTH_CODE_EXPIRE_TIME;
         qrCodeStore.set(qrToken, qrData);
 
         res.json({ success: true });
@@ -362,6 +394,12 @@ exports.exchangeTokenAdmin = async (req, res) => {
         }
 
         if (!foundData) {
+            return res.status(400).json({ message: 'Invalid or expired code' });
+        }
+
+        // 换票码只在确认后的短窗口内有效；二维码本身存活 5 分钟，不能沿用它的期限。
+        if (!foundData.tempAuthCodeExpiresAt || foundData.tempAuthCodeExpiresAt <= Date.now()) {
+            qrCodeStore.delete(foundToken);
             return res.status(400).json({ message: 'Invalid or expired code' });
         }
 

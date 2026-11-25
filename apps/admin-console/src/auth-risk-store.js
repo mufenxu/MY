@@ -44,10 +44,9 @@ function summarize(states, timestamp, policy, challengeConfigured) {
   const account = activeState(states.find((state) => state.kind === 'account'), timestamp, policy);
   const ip = activeState(states.find((state) => state.kind === 'ip'), timestamp, policy);
   const global = activeState(states.find((state) => state.kind === 'global'), timestamp, policy);
-  const blockedUntilMs = Math.max(
-    new Date(account.blockedUntil || 0).getTime() || 0,
-    new Date(ip.blockedUntil || 0).getTime() || 0,
-  );
+  // 硬拦截只认来源 IP。账号维度只驱动人机验证与告警：如果它参与拦截，
+  // 任何人只要知道用户名，就能从自己的 IP 把真实管理员锁在门外。
+  const blockedUntilMs = new Date(ip.blockedUntil || 0).getTime() || 0;
   const suspicious = Math.max(account.failures || 0, ip.failures || 0) >= policy.challengeThreshold
     || (global.failures || 0) >= policy.challengeThreshold * 10;
   return {

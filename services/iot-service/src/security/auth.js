@@ -127,7 +127,9 @@ class AuthManager {
 
   isEnabled() {
     const auth = this.getConfig();
-    return Boolean(auth.enabled && auth.password);
+    // 只看开关：把"缺密码"当成"认证已关闭"会让运行时清空密码直接放行全部请求。
+    // 配置不完整应由启动校验（validateConfig）拒绝，而不是退化成免认证。
+    return Boolean(auth.enabled);
   }
 
   createSignature(payload, secret) {

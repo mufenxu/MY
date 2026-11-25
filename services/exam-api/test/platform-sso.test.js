@@ -48,3 +48,12 @@ test('exam central roles enforce read-only viewer and reserve destructive operat
     assert.equal(platformRoleAllowsRequest('operator', 'POST', '/api/admin/change-password'), false);
     assert.equal(platformRoleAllowsRequest('super_admin', 'DELETE', '/api/manage/users'), true);
 });
+
+test('operator restrictions cannot be bypassed with query strings or casing', () => {
+    assert.equal(platformRoleAllowsRequest('operator', 'POST', '/api/admin/auth/wechat/bind'), false);
+    assert.equal(platformRoleAllowsRequest('operator', 'POST', '/api/admin/auth/wechat/bind?x=1'), false);
+    assert.equal(platformRoleAllowsRequest('operator', 'POST', '/api/admin/auth/wechat/unbind?redirect=/'), false);
+    assert.equal(platformRoleAllowsRequest('operator', 'POST', '/api/admin/auth/wechat/BIND'), false);
+    assert.equal(platformRoleAllowsRequest('operator', 'POST', '/api/admin/Auth/Wechat/Bind?x=1'), false);
+    assert.equal(platformRoleAllowsRequest('operator', 'POST', '/api/admin/change-password?force=1'), false);
+});

@@ -9,7 +9,7 @@
   "ACCOUNT_NOT_FOUND": { "http": 404, "zh": "账号不存在。" },
   "INVALID_PASSWORD": { "http": 401, "zh": "账号或密码不正确。" },
   "PASSWORD_LOGIN_DISABLED": { "http": 403, "zh": "已关闭本地密码登录，请从统一管理中心登录。" },
-  "REAUTHENTICATION_FAILED": { "http": 401, "zh": "二次验证失败，请重试。" },
+  "REAUTHENTICATION_FAILED": { "http": 403, "zh": "二次验证失败，请重试。" },
   "PLATFORM_SESSION_REQUIRED": { "http": 401, "zh": "统一登录会话已失效，请重新登录。" },
   "PLATFORM_CSRF_REJECTED": { "http": 403, "zh": "请求校验失败，请刷新页面后重试。" },
   "PLATFORM_READ_ONLY": { "http": 403, "zh": "系统当前处于只读状态，无法执行写操作。" },

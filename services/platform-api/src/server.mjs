@@ -13,7 +13,7 @@ import { writeError } from './http-errors.mjs';
 import { resolveListenAddress } from './listen-address.mjs';
 import { checkExternalServices, resolveServiceMode } from './service-targets.mjs';
 import { createSessionVerifierCache } from './session-cache.mjs';
-import { SESSION_COOKIE_NAME, parseCookies, sessionCookieName } from '../../../apps/admin-console/src/auth.js';
+import { parseCookies, sessionCookieName } from '../../../apps/admin-console/src/auth.js';
 
 const require = createRequire(import.meta.url);
 const serviceMode = resolveServiceMode();
@@ -133,7 +133,8 @@ const getPlatformSession = async (req) => {
     return { sub: 'local-admin', role: 'super_admin', nonce: 'local-development-session' };
   }
   const cookies = parseCookies(req.headers.cookie);
-  const token = cookies[sessionCookieName(portalConfig.isProduction)] || cookies[SESSION_COOKIE_NAME];
+  // 只认当前环境的唯一名字：迁移期早已结束，不再回退到不带 __Host- 的旧 Cookie。
+  const token = cookies[sessionCookieName(portalConfig.isProduction)];
   const session = await sessionVerifierCache.verify(token);
   // Cache only session metadata. Every request still needs a fresh, body-bound device proof.
   return portalApp.locals.verifyConsoleRequest(req, session, token);

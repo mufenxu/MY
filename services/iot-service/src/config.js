@@ -71,7 +71,8 @@ const defaultConfig = {
     discoveryTopic: process.env.DISCOVERY_TOPIC || '+/+/+'
   },
   auth: {
-    enabled: boolFromEnv('AUTH_ENABLED', false),
+    // 生产环境默认开启：漏配 AUTH_ENABLED 时宁可启动失败，也不要静默放行全部请求。
+    enabled: boolFromEnv('AUTH_ENABLED', process.env.NODE_ENV === 'production'),
     username: process.env.AUTH_USERNAME || 'admin',
     password: process.env.AUTH_PASSWORD || '',
     sessionSecret: process.env.AUTH_SESSION_SECRET || 'change-me-in-production',

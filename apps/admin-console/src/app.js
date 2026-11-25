@@ -344,7 +344,7 @@ export function createApp({
   });
   const notificationManagement = notificationManager || createNotificationManagementClient({
     serviceUrl: config.notificationServiceUrl,
-    apiKey: config.notificationApiKey,
+    apiKey: config.notificationManagementApiKey || config.notificationApiKey,
     fetchImpl,
   });
   const releases = releaseManager || createReleaseService({

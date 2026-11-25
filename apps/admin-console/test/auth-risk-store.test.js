@@ -27,3 +27,25 @@ test('login risk applies adaptive challenge and exponential backoff by account a
   await risk.recordSuccess(input);
   assert.equal((await risk.assess(input)).challengeRequired, false);
 });
+
+test('failures from one IP cannot hard-block the same account from another IP', async () => {
+  let now = Date.UTC(2026, 6, 21, 12, 0, 0);
+  const risk = createMemoryAuthRiskStore({
+    encryptionKey: Buffer.alloc(32, 7).toString('base64url'),
+    challengeConfigured: true,
+    challengeThreshold: 3,
+    maxAttempts: 10,
+    backoffBaseMs: 1000,
+    backoffMaxMs: 15 * 60_000,
+    now: () => now,
+  });
+  const attacker = { username: 'admin', ip: '198.51.100.9' };
+  for (let attempt = 0; attempt < 12; attempt += 1) await risk.recordFailure(attacker);
+
+  const attackerState = await risk.assess(attacker);
+  assert.equal(attackerState.blocked, true, 'the attacking IP is still blocked');
+
+  const ownerState = await risk.assess({ username: 'admin', ip: '203.0.113.7' });
+  assert.equal(ownerState.blocked, false, 'the real admin must not be locked out from another IP');
+  assert.equal(ownerState.challengeRequired, true, 'the account still requires a human challenge');
+});

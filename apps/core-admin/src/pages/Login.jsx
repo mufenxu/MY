@@ -309,7 +309,7 @@ const ScanLogin = ({ navigate }) => {
                 message.warning('登录二维码已超时，请刷新重试');
                 return false;
             }
-            const res = await api.get(`/auth/qrcode/status?qrToken=${token}`, { signal });
+            const res = await api.get(`/auth/qrcode/status?pollToken=${token}`, { signal });
             const { status: nextStatus, tempAuthCode } = res.data;
             if (nextStatus === 'scanned') setStatus('scanned');
             else if (nextStatus === 'confirmed') {
@@ -344,18 +344,18 @@ const ScanLogin = ({ navigate }) => {
                         signal: controller.signal,
                     });
                     if (controller.signal.aborted) return;
-                    if (res.data && res.data.qrToken && res.data.wxacodeBase64) {
+                    if (res.data && res.data.qrToken && res.data.wxacodeBase64 && res.data.pollToken) {
                         setQrToken(res.data.qrToken);
                         setWxacodeImg(res.data.wxacodeBase64);
                         sessionStorage.setItem('active_qr_token', res.data.qrToken);
                         setStatus('waiting');
-                        startPolling(res.data.qrToken);
-                    } else if (res.data && res.data.qrToken) {
+                        startPolling(res.data.pollToken);
+                    } else if (res.data && res.data.qrToken && res.data.pollToken) {
                         // fallback：接口成功但没有 wxacodeBase64，降级展示传统 QRCode
                         setQrToken(res.data.qrToken);
                         sessionStorage.setItem('active_qr_token', res.data.qrToken);
                         setStatus('waiting');
-                        startPolling(res.data.qrToken);
+                        startPolling(res.data.pollToken);
                     } else {
                         setStatus('expired');
                     }
@@ -366,11 +366,11 @@ const ScanLogin = ({ navigate }) => {
                         signal: controller.signal,
                     });
                     if (controller.signal.aborted) return;
-                    if (res.data && res.data.qrToken) {
+                    if (res.data && res.data.qrToken && res.data.pollToken) {
                         setQrToken(res.data.qrToken);
                         sessionStorage.setItem('active_qr_token', res.data.qrToken);
                         setStatus('waiting');
-                        startPolling(res.data.qrToken);
+                        startPolling(res.data.pollToken);
                     } else {
                         setStatus('expired');
                     }
@@ -381,11 +381,11 @@ const ScanLogin = ({ navigate }) => {
                     signal: controller.signal,
                 });
                 if (controller.signal.aborted) return;
-                if (res.data && res.data.qrToken) {
+                if (res.data && res.data.qrToken && res.data.pollToken) {
                     setQrToken(res.data.qrToken);
                     sessionStorage.setItem('active_qr_token', res.data.qrToken);
                     setStatus('waiting');
-                    startPolling(res.data.qrToken);
+                    startPolling(res.data.pollToken);
                 } else {
                     setStatus('expired');
                 }

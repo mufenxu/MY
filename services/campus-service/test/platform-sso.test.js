@@ -47,3 +47,11 @@ test('campus central roles enforce read-only viewer and reserve account administ
   assert.equal(platformRoleAllowsRequest('operator', 'DELETE', '/api/invites/1'), false);
   assert.equal(platformRoleAllowsRequest('super_admin', 'DELETE', '/api/users/1'), true);
 });
+
+test('campus operator restrictions cannot be bypassed with query strings or casing', () => {
+  assert.equal(platformRoleAllowsRequest('operator', 'POST', '/api/users?x=1'), false);
+  assert.equal(platformRoleAllowsRequest('operator', 'POST', '/api/USERS'), false);
+  assert.equal(platformRoleAllowsRequest('operator', 'POST', '/api/Invites/accept'), false);
+  assert.equal(platformRoleAllowsRequest('operator', 'POST', '/api/app-auth/password?next=/'), false);
+  assert.equal(platformRoleAllowsRequest('operator', 'POST', '/api/app-auth/PASSWORD'), false);
+});

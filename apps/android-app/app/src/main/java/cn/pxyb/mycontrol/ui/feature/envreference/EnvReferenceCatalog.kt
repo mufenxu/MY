@@ -307,6 +307,7 @@ internal val envReferenceGroups: List<EnvGroup> = listOf(
             required("WECOM_AGENT_ID", "企业微信应用 ID", "企业微信自建应用的 AgentId，通常是一串数字。通知从这个应用发出。"),
             required("WECOM_SECRET", "企业微信应用密钥", "企业微信自建应用的 Secret，用于获取发消息的访问令牌。", secret = true),
             required("NOTIFY_API_KEY", "通知接口调用密钥", "其他服务或外部项目调用通知接口时必须携带的密钥，使用随机值。", secret = true),
+            optional("NOTIFY_MANAGEMENT_API_KEY", "通知管理接口密钥", "通知服务管理接口的独立密钥，留空时与 NOTIFY_API_KEY 共用同一把。配置后必须同步门户的 PLATFORM_NOTIFICATION_MANAGEMENT_API_KEY。", secret = true),
             required("NOTIFY_HISTORY_ENCRYPTION_KEY", "通知载荷加密密钥", "加密保存可重试消息内容的密钥（32 字节 Base64URL）。必须长期保留，并与数据库备份分开存放。", secret = true),
             keep("NOTIFY_HISTORY_RETENTION_DAYS", "发送记录保留天数", "通知发送台账保留多少天，允许 1–365。", example = "30"),
             keep("NOTIFY_ORCHESTRATION_INTERVAL_MS", "通知任务轮询间隔", "通知编排器每隔多少毫秒检查一次到期的定时通知任务。", example = "15000"),

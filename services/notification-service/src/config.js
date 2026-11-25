@@ -126,6 +126,9 @@ function parseDisabledChannels(value) {
 const config = {
   port: parseInt(process.env.PORT || "3000", 10),
   apiKey: ensureStrongSecret("NOTIFY_API_KEY"),
+  // 管理接口单独一把密钥：未配置时回退到共享密钥以保持现有部署可用；
+  // 配置后即使发送侧密钥泄露，拿到它的一方也无法冒充 admin-console 调管理接口。
+  managementApiKey: String(process.env.NOTIFY_MANAGEMENT_API_KEY || '').trim() || null,
   internalCallers: parseInternalCallers(process.env.NOTIFY_INTERNAL_CALLERS),
   managementCallers: parseManagementCallers(process.env.NOTIFY_MANAGEMENT_CALLERS),
   mongoUri: notificationMongoUri,

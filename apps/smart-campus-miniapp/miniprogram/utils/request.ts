@@ -60,6 +60,9 @@ const PLATFORM_AUTH_ERROR_CODES = new Set([
     'AUTH_TOKEN_MISSING',
     'AUTH_TOKEN_EXPIRED',
     'AUTH_TOKEN_INVALID',
+    // 令牌被服务端主动吊销（改密、复用检测）时也必须重新登录，
+    // 否则本地令牌到期前会一直 401。
+    'AUTH_TOKEN_REVOKED',
 ])
 
 function isPlatformAuthenticationFailure(data: any): boolean {

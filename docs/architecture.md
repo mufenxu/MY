@@ -49,7 +49,7 @@
 - 综合、考试和校园后台会将统一账号映射到各自已有管理员，原权限、数据归属和审计记录保持不变。
 - 原业务登录、JWT、API Key 和小程序用户认证继续保留，仅统一网页管理面的登录。
 - 三个业务后台自带的管理员账号密码登录（Core `/api/auth/login`、Exam `/api/admin/login`、IoT `/api/auth/login`）只有密码一个因素，不经过中央的二次验证和登录风控。它们各有一个部署开关（`CORE_ADMIN_PASSWORD_LOGIN_ENABLED`、`EXAM_ADMIN_PASSWORD_LOGIN_ENABLED`、`IOT_ADMIN_PASSWORD_LOGIN_ENABLED`），默认开启；关闭后该入口返回 `403 PASSWORD_LOGIN_DISABLED`，管理员只能从 `/apps/*` 进入。微信登录、扫码登录、小程序用户认证和 API Key 不受开关影响。
-- `core-api` 与 `platform-api` 调用通知服务时使用短时 HMAC 签名，签名绑定调用方、方法、路径、请求体、时间戳和一次性随机数；通知服务拒绝过期或重放请求。
+- `core-api` 与 `platform-api` 调用通知服务时使用短时 HMAC 签名，签名绑定调用方、方法、路径、请求体、时间戳和一次性随机数；通知服务拒绝过期或重放请求。发送接口与管理接口可分别使用 `NOTIFY_API_KEY` 与 `NOTIFY_MANAGEMENT_API_KEY`；后者留空时管理接口回退到前者，此时任何持有发送密钥的调用方都能以 `admin-console` 名义调用管理接口，启动日志会给出告警。门户侧对应 `PLATFORM_NOTIFICATION_MANAGEMENT_API_KEY`。
 - `core-api` 调用 IoT 时使用 Docker DNS 与最小权限 API Key；公网域名不参与服务间调用。
 
 ## Port allocation

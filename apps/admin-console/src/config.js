@@ -132,9 +132,12 @@ function validBase64UrlKey(value, bytes = 32) {
 export function loadConfig(env = process.env) {
   const nodeEnv = env.NODE_ENV || 'development';
   const isProduction = nodeEnv === 'production';
+  // 只有本地开发与测试默认免登录；staging、preview 等其它非生产环境必须显式认证，
+  // 否则一个没配 PLATFORM_AUTH_DISABLED 的预发环境会直接变成免登录超管。
+  const isLocalDevelopment = nodeEnv === 'development' || nodeEnv === 'test';
   const authDisabled = isProduction
     ? false
-    : parseBoolean(env.PLATFORM_AUTH_DISABLED, true);
+    : parseBoolean(env.PLATFORM_AUTH_DISABLED, isLocalDevelopment);
   const platformApiPort = parseInteger(env.PLATFORM_API_PORT, 22100, { min: 1, max: 65535 });
 
   const config = {
@@ -210,6 +213,12 @@ export function loadConfig(env = process.env) {
     diskUsageThresholdPercent: parseInteger(env.PLATFORM_DISK_USAGE_THRESHOLD_PERCENT, 80, { min: 50, max: 99 }),
     notificationServiceUrl: parseHttpUrl(env.NOTIFICATION_SERVICE_URL),
     notificationApiKey: env.PLATFORM_NOTIFICATION_API_KEY || env.NOTIFY_API_KEY || '',
+    // 管理接口密钥与服务端 NOTIFY_MANAGEMENT_API_KEY 对应；未单独配置时沿用共享密钥。
+    notificationManagementApiKey: env.PLATFORM_NOTIFICATION_MANAGEMENT_API_KEY
+      || env.NOTIFY_MANAGEMENT_API_KEY
+      || env.PLATFORM_NOTIFICATION_API_KEY
+      || env.NOTIFY_API_KEY
+      || '',
     incidentNotificationsEnabled: parseBoolean(env.PLATFORM_INCIDENT_NOTIFICATIONS_ENABLED, true),
     backupRoot: path.resolve(env.PLATFORM_BACKUP_DIR || path.join(workspaceRoot, 'backups')),
     backupOperationsEnabled: parseBoolean(env.PLATFORM_BACKUP_ENABLED, true),

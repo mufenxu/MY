@@ -205,10 +205,10 @@ function createApp({
   const guardAgainstReplay = createReplayGuard();
   const apiRateWindows = new Map();
 
-  function verifySignedRequest(req, allowedCallers) {
+  function verifySignedRequest(req, allowedCallers, secret = config.apiKey) {
     return verifyServiceRequest({
       headers: req.headers,
-      secret: config.apiKey,
+      secret,
       allowedCallers,
       method: req.method,
       pathname: req.originalUrl || req.url,
@@ -246,7 +246,11 @@ function createApp({
   };
 
   const checkManagementAccess = (req, res, next) => {
-    const identity = verifySignedRequest(req, config.managementCallers || ['admin-console']);
+    const identity = verifySignedRequest(
+      req,
+      config.managementCallers || ['admin-console'],
+      config.managementApiKey || config.apiKey,
+    );
     if (!identity) return res.status(401).json({ error: '管理请求签名无效。', code: 'MANAGEMENT_UNAUTHORIZED' });
     req.serviceCaller = identity.caller;
     return next();

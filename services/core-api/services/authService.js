@@ -83,7 +83,9 @@ const refreshAccessToken = async (refreshToken) => {
         throw new AppError('Invalid or expired refresh token', 401);
     }
 
-    const tokenCandidates = [hashRefreshToken(rawToken), rawToken];
+    // 只接受"原文的哈希"。2026-07-18 曾为迁移加上明文候选，但刷新令牌 7 天有效，
+    // 迁移窗口早已结束；保留明文候选等于让库内的哈希值本身变成可直接使用的凭据。
+    const tokenCandidates = [hashRefreshToken(rawToken)];
     // Marking the token used preserves a short-lived tombstone. If the same token
     // appears again, the whole family is treated as compromised.
     const tokenDoc = await RefreshToken.findOneAndUpdate({
@@ -155,7 +157,7 @@ const revokeRefreshToken = async (refreshToken, userId) => {
     if (rawToken.length > 1024) return;
 
     await RefreshToken.deleteOne({
-        token: { $in: [hashRefreshToken(rawToken), rawToken] },
+        token: hashRefreshToken(rawToken),
         userId: String(userId)
     });
 };

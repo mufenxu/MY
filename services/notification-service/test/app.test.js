@@ -434,3 +434,46 @@ test('failed single-user deliveries can be retried without exposing stored paylo
     assert.equal(attempts, 2);
   });
 });
+
+test('dedicated management key stops the shared sending key from reaching management endpoints', async () => {
+  const strictConfig = { ...config, managementApiKey: 'dedicated-management-key-value' };
+  const app = createApp({
+    config: strictConfig,
+    wecomClient: { sendText: async () => ({ errcode: 0 }) },
+  });
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise((resolve) => server.once('listening', resolve));
+  const port = server.address().port;
+  try {
+    const path = '/management/overview';
+    const withSharedKey = await request(port, {
+      path,
+      headers: issueServiceRequest({
+        caller: 'admin-console', secret: config.apiKey, method: 'GET', pathname: path,
+      }),
+    });
+    assert.equal(withSharedKey.status, 401, 'the sending key must not authenticate management calls');
+
+    const withManagementKey = await request(port, {
+      path,
+      headers: issueServiceRequest({
+        caller: 'admin-console', secret: 'dedicated-management-key-value', method: 'GET', pathname: path,
+      }),
+    });
+    assert.equal(withManagementKey.status, 200);
+
+    // 发送接口仍然只认共享密钥，管理密钥不能反过来发消息。
+    const sendPath = '/notify';
+    const sendBody = JSON.stringify({ touser: 'alice', msg_type: 'text', data: { content: 'hi' } });
+    const sendWithManagementKey = await request(port, {
+      path: sendPath,
+      body: { touser: 'alice', msg_type: 'text', data: { content: 'hi' } },
+      headers: issueServiceRequest({
+        caller: 'core-api', secret: 'dedicated-management-key-value', method: 'POST', pathname: sendPath, body: sendBody,
+      }),
+    });
+    assert.equal(sendWithManagementKey.status, 401);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
