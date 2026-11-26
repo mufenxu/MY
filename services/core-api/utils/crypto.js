@@ -6,11 +6,15 @@
 const crypto = require('crypto');
 const CryptoJS = require('crypto-js');
 
-// 加密密钥：优先使用独立的 ENCRYPTION_KEY，降级到 JWT_SECRET 以实现向后兼容
-const RAW_KEY = process.env.ENCRYPTION_KEY || process.env.CORE_JWT_SECRET || process.env.JWT_SECRET;
+// 加密密钥：优先 CORE_ENCRYPTION_KEY（与 .env 同名），兼容旧的 ENCRYPTION_KEY；
+// 最后才降级到 JWT_SECRET，仅为不破坏已有的单机部署。
+const RAW_KEY = process.env.CORE_ENCRYPTION_KEY
+    || process.env.ENCRYPTION_KEY
+    || process.env.CORE_JWT_SECRET
+    || process.env.JWT_SECRET;
 
 if (!RAW_KEY) {
-    throw new Error('FATAL ERROR: ENCRYPTION_KEY or JWT_SECRET must be defined for data encryption.');
+    throw new Error('FATAL ERROR: CORE_ENCRYPTION_KEY or JWT_SECRET must be defined for data encryption.');
 }
 
 // 派生出 32 字节的 AES-256 密钥（通过 sha256 确保长度和格式安全）

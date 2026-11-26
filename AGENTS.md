@@ -37,7 +37,7 @@ MY/
 |   |-- api-contract/           接口契约配置：错误码注册表
 |   `-- pearl-tokens/           珍珠玻璃设计令牌：CSS 变量、通用组件样式与 JS 色板
 |-- automation/ct8-automation/  独立仓库自动化任务的部署模板
-|-- config/                     无密钥的服务注册表与拓扑契约
+|-- config/                     无密钥的服务注册表、拓扑契约与环境变量契约
 |-- docs/                       架构、运维、发布与工程规范
 |-- infra/                      Docker、反向代理与部署配置
 `-- scripts/                    按职责分组的工作区维护与 CI 辅助脚本
@@ -49,7 +49,7 @@ MY/
 
 - **门禁**：提交前 `npm run check` 必须通过。它是根 `package.json` 里 `&&` 串联的全量检查，**第一步是 `check:conventions`**（只读的仓库约定校验器，会断言包名、`private`、`description`、`main` 可解析、`check` 脚本存在且可达、`package.json` 缩进、项目登记一致性）。新增可安装子项目登记到 `config/workspace-projects.json`，由安装、审计与结构检查共同读取，并接入根 `check:*`。
 - **测试**：只用 Node 内置 `node --test` + `node:assert/strict`。不要引入 jest / mocha / vitest。测试**不连真实数据库**，用内存替身。
-- **密钥**：`.env`、`**/project.private.config.json`、任何令牌/私钥**绝不提交**。`config/` 内不得出现密钥。
+- **密钥**：`.env`、`**/project.private.config.json`、任何令牌/私钥**绝不提交**。`config/` 内不得出现密钥。`.env` 装的是线上真实值，**禁止任何脚本/助手批量重写**（重排、改值、自动补键）；只允许 `npm run check:env-local` 只读体检，修改由人备份后手工进行。环境变量的命名与新增流程见 [docs/engineering-standards.md §11](docs/engineering-standards.md)；服务目录**不再**各自保留 `.env.example`，本地单跑看 [docs/env-standalone.md](docs/env-standalone.md)。
 - **包名**：`@my-platform/<目录名>` + `private: true` + 非空 `description`；`main`/`exports` 必须指向真实存在的文件。
 - **缩进**：默认 2 空格。**禁止**为"顺手整齐"批量重排既有文件缩进——它会让 review 与 `git blame` 失效。唯一的 4 空格例外是 `services/core-api/**.js` 与 `services/exam-api/**.js`。
 - **模块系统**：仓内 ESM 与 CJS 并存，**跟随所在目录既有形态**，不要跨服务统一。

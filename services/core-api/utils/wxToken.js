@@ -1,8 +1,8 @@
 const axios = require('axios');
 const logger = require('./logger');
 
-const WX_APP_ID = process.env.WX_APP_ID;
-const WX_APP_SECRET = process.env.WX_APP_SECRET;
+const WX_APP_ID = process.env.CORE_WECHAT_APP_ID || process.env.WX_APP_ID;
+const WX_APP_SECRET = process.env.CORE_WECHAT_APP_SECRET || process.env.WX_APP_SECRET;
 
 // In-memory cache
 let cachedToken = null;

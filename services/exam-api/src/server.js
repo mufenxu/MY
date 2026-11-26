@@ -46,12 +46,12 @@ async function initAdmin() {
         return;
     }
 
-    const username = process.env.DEFAULT_ADMIN_USERNAME || 'admin';
-    const displayName = process.env.DEFAULT_ADMIN_DISPLAY_NAME || 'Super Admin';
-    let plainPassword = process.env.DEFAULT_ADMIN_PASSWORD || '';
+    const username = process.env.EXAM_DEFAULT_ADMIN_USERNAME || process.env.DEFAULT_ADMIN_USERNAME || 'admin';
+    const displayName = process.env.EXAM_DEFAULT_ADMIN_DISPLAY_NAME || process.env.DEFAULT_ADMIN_DISPLAY_NAME || 'Super Admin';
+    let plainPassword = process.env.EXAM_DEFAULT_ADMIN_PASSWORD || process.env.DEFAULT_ADMIN_PASSWORD || '';
 
     if (!plainPassword && config.isProduction) {
-        logger.warn('DEFAULT_ADMIN_PASSWORD is not configured, skipping default admin bootstrap.');
+        logger.warn('EXAM_DEFAULT_ADMIN_PASSWORD is not configured, skipping default admin bootstrap.');
         return;
     }
 
@@ -62,7 +62,7 @@ async function initAdmin() {
 
     if (!isStrongAdminPassword(plainPassword)) {
         throw new Error(
-            `DEFAULT_ADMIN_PASSWORD must be at least ${MIN_ADMIN_PASSWORD_LENGTH} characters and include uppercase, lowercase, number, and symbol.`,
+            `EXAM_DEFAULT_ADMIN_PASSWORD must be at least ${MIN_ADMIN_PASSWORD_LENGTH} characters and include uppercase, lowercase, number, and symbol.`,
         );
     }
 

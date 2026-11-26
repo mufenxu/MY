@@ -50,6 +50,10 @@
 /build-metadata-*.json
 /blackbox-spool.jsonl
 
+# 工作区本地状态：AI 会话记忆、临时调试脚本、预览产物
+# 属于开发机私有数据，不进版本库；scripts/workspace/clean-workspace.mjs 仍会就地清理。
+.workbuddy/
+
 # Editors and operating systems
 .idea/
 .vscode/

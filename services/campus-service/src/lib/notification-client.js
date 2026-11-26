@@ -71,7 +71,7 @@ export function buildCourseReminderDelivery(preference, occurrence, now) {
 
 async function postCampusNotification(pathname, payload, {
   serviceUrl = process.env.NOTIFICATION_SERVICE_URL,
-  apiKey = process.env.CAMPUS_NOTIFICATION_API_KEY || process.env.NOTIFY_API_KEY,
+  apiKey = process.env.NOTIFY_API_KEY || process.env.CAMPUS_NOTIFICATION_API_KEY,
   requestId = randomUUID(),
   fetchImpl = fetch,
   timeoutMs = 8_000

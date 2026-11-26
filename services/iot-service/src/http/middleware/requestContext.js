@@ -64,7 +64,7 @@ function createErrorPayload(req, statusCode, message, code) {
 }
 
 function isHttpLoggingEnabled() {
-  const value = process.env.LOG_HTTP_REQUESTS;
+  const value = process.env.IOT_LOG_HTTP_REQUESTS ?? process.env.LOG_HTTP_REQUESTS;
   if (value == null || value === '') {
     return true;
   }

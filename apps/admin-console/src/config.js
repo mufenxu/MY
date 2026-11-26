@@ -212,12 +212,12 @@ export function loadConfig(env = process.env) {
     proxyAlertMinimumRequests: parseInteger(env.PLATFORM_PROXY_ALERT_MINIMUM_REQUESTS, 50, { min: 5, max: 10000 }),
     diskUsageThresholdPercent: parseInteger(env.PLATFORM_DISK_USAGE_THRESHOLD_PERCENT, 80, { min: 50, max: 99 }),
     notificationServiceUrl: parseHttpUrl(env.NOTIFICATION_SERVICE_URL),
-    notificationApiKey: env.PLATFORM_NOTIFICATION_API_KEY || env.NOTIFY_API_KEY || '',
+    notificationApiKey: env.NOTIFY_API_KEY || env.PLATFORM_NOTIFICATION_API_KEY || '',
     // 管理接口密钥与服务端 NOTIFY_MANAGEMENT_API_KEY 对应；未单独配置时沿用共享密钥。
-    notificationManagementApiKey: env.PLATFORM_NOTIFICATION_MANAGEMENT_API_KEY
-      || env.NOTIFY_MANAGEMENT_API_KEY
-      || env.PLATFORM_NOTIFICATION_API_KEY
+    notificationManagementApiKey: env.NOTIFY_MANAGEMENT_API_KEY
+      || env.PLATFORM_NOTIFICATION_MANAGEMENT_API_KEY
       || env.NOTIFY_API_KEY
+      || env.PLATFORM_NOTIFICATION_API_KEY
       || '',
     incidentNotificationsEnabled: parseBoolean(env.PLATFORM_INCIDENT_NOTIFICATIONS_ENABLED, true),
     backupRoot: path.resolve(env.PLATFORM_BACKUP_DIR || path.join(workspaceRoot, 'backups')),
@@ -297,7 +297,7 @@ export function loadConfig(env = process.env) {
       missing.push('PLATFORM_BACKUP_RUNNER_TOKEN');
     }
     if (config.notificationServiceUrl && (config.notificationApiKey.length < 32 || isTemplatePlaceholder(config.notificationApiKey))) {
-      missing.push('PLATFORM_NOTIFICATION_API_KEY');
+      missing.push('NOTIFY_API_KEY');
     }
     if (config.adminTotpSecret && !/^[A-Z2-7]{16,128}$/.test(config.adminTotpSecret)) {
       missing.push('PLATFORM_ADMIN_TOTP_SECRET');

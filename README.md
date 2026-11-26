@@ -29,7 +29,7 @@ MY/
 |   |-- api-contract/           # API contract config: error-code registry
 |   `-- pearl-tokens/           # pearl-glass design tokens: CSS variables, component styles, JS palette
 |-- automation/ct8-automation/  # deployment templates for external automation
-|-- config/                     # service registry and canonical topology without secrets
+|-- config/                     # service registry, canonical topology, and env-variable contract (no secrets)
 |-- docs/                       # architecture and operations docs
 |-- infra/                      # Docker and reverse proxy config
 `-- scripts/                    # workspace commands grouped by responsibility

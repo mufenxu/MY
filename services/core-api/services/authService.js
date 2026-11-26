@@ -9,8 +9,8 @@ const AppError = require('../utils/AppError');
 const { getExternalHttpOptions, isExternalHttpTimeout } = require('../utils/externalHttp');
 
 // Environment variables
-const WX_APP_ID = process.env.WX_APP_ID;
-const WX_APP_SECRET = process.env.WX_APP_SECRET;
+const WX_APP_ID = process.env.CORE_WECHAT_APP_ID || process.env.WX_APP_ID;
+const WX_APP_SECRET = process.env.CORE_WECHAT_APP_SECRET || process.env.WX_APP_SECRET;
 const JWT_SECRET = process.env.CORE_JWT_SECRET || process.env.JWT_SECRET;
 
 if (!JWT_SECRET) {

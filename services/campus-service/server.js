@@ -2316,7 +2316,7 @@ function publicReminderPreference(row) {
     appRecipientId: String(row?.app_recipient_id || ""),
     leadMinutes: Number(row?.lead_minutes || 15),
     updatedAt: row?.updated_at || null,
-    deliveryConfigured: Boolean(process.env.NOTIFICATION_SERVICE_URL && (process.env.CAMPUS_NOTIFICATION_API_KEY || process.env.NOTIFY_API_KEY))
+    deliveryConfigured: Boolean(process.env.NOTIFICATION_SERVICE_URL && (process.env.NOTIFY_API_KEY || process.env.CAMPUS_NOTIFICATION_API_KEY))
   };
 }
 

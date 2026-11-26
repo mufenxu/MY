@@ -26,6 +26,7 @@ function sha256(value) {
 
 function keyedRequestDigest(value) {
     const secret = process.env.CORE_IDEMPOTENCY_SECRET
+        || process.env.CORE_ENCRYPTION_KEY
         || process.env.ENCRYPTION_KEY
         || process.env.CORE_JWT_SECRET
         || process.env.JWT_SECRET;

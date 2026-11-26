@@ -79,11 +79,11 @@ if (await sha256(archivePath) !== manifest.mongoSha256) {
 
 const mongoHost = process.env.PLATFORM_BACKUP_MONGO_HOST || process.env.MONGO_HOST || 'mongodb';
 const mongoPort = process.env.PLATFORM_BACKUP_MONGO_PORT || process.env.MONGO_PORT || '27017';
-const mongoUsername = process.env.PLATFORM_BACKUP_MONGO_USERNAME || process.env.MONGO_ROOT_USERNAME || '';
-const mongoPassword = process.env.PLATFORM_BACKUP_MONGO_PASSWORD || process.env.MONGO_ROOT_PASSWORD || '';
+const mongoUsername = process.env.MONGO_BACKUP_USERNAME || process.env.PLATFORM_BACKUP_MONGO_USERNAME || process.env.MONGO_ROOT_USERNAME || '';
+const mongoPassword = process.env.MONGO_BACKUP_PASSWORD || process.env.PLATFORM_BACKUP_MONGO_PASSWORD || process.env.MONGO_ROOT_PASSWORD || '';
 const mongoAuthDb = process.env.PLATFORM_BACKUP_MONGO_AUTH_DB || 'admin';
 
-if (!mongoUsername) required('PLATFORM_BACKUP_MONGO_USERNAME');
+if (!mongoUsername) required('MONGO_BACKUP_USERNAME');
 if (!mongoPassword) required('PLATFORM_BACKUP_MONGO_PASSWORD');
 
 const restore = spawn('mongorestore', [

@@ -105,7 +105,7 @@ function buildWxacodeApiErrorMessage(payload) {
     if (payload?.errcode === 41030 || errmsg.includes('invalid page')) {
         return [
             '微信小程序码生成失败：当前小程序版本未找到扫码登录页。',
-            `请确认 WECHAT_APP_ID/WECHAT_APP_SECRET 对应的是当前小程序，且已发布包含 ${config.scanLogin.wxacode.page} 的版本。`,
+            `请确认 EXAM_WECHAT_APP_ID/EXAM_WECHAT_APP_SECRET 对应的是当前小程序，且已发布包含 ${config.scanLogin.wxacode.page} 的版本。`,
             '测试体验版可临时设置 SCAN_LOGIN_WXACODE_CHECK_PATH=false 和 SCAN_LOGIN_WXACODE_ENV_VERSION=trial。',
             details ? `微信返回：${details}` : '',
         ].filter(Boolean).join(' ');
@@ -147,7 +147,7 @@ async function getWechatAccessToken() {
 
     const payload = await fetchJsonWithTimeout(url);
     if (payload.errcode || !payload.access_token) {
-        throw new AppError(payload.errmsg || '获取微信 access_token 失败，请检查 WECHAT_APP_ID/WECHAT_APP_SECRET', 502);
+        throw new AppError(payload.errmsg || '获取微信 access_token 失败，请检查 EXAM_WECHAT_APP_ID/EXAM_WECHAT_APP_SECRET', 502);
     }
 
     wechatAccessTokenCache = {

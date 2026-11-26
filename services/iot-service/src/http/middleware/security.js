@@ -19,7 +19,7 @@ function parseTrustProxy(value) {
 }
 
 function getConfiguredPublicOrigins() {
-  return String(process.env.PUBLIC_ORIGIN || '')
+  return String(process.env.IOT_PUBLIC_ORIGIN || process.env.PUBLIC_ORIGIN || '')
     .split(',')
     .map((value) => value.trim())
     .filter(Boolean)

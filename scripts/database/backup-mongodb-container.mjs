@@ -55,12 +55,12 @@ async function copyUploads() {
 async function main() {
 const mongoHost = process.env.PLATFORM_BACKUP_MONGO_HOST || process.env.MONGO_HOST || 'mongodb';
 const mongoPort = process.env.PLATFORM_BACKUP_MONGO_PORT || process.env.MONGO_PORT || '27017';
-const mongoUsername = process.env.PLATFORM_BACKUP_MONGO_USERNAME || process.env.MONGO_ROOT_USERNAME || '';
-const mongoPassword = process.env.PLATFORM_BACKUP_MONGO_PASSWORD || process.env.MONGO_ROOT_PASSWORD || '';
+const mongoUsername = process.env.MONGO_BACKUP_USERNAME || process.env.PLATFORM_BACKUP_MONGO_USERNAME || process.env.MONGO_ROOT_USERNAME || '';
+const mongoPassword = process.env.MONGO_BACKUP_PASSWORD || process.env.PLATFORM_BACKUP_MONGO_PASSWORD || process.env.MONGO_ROOT_PASSWORD || '';
 const mongoAuthDb = process.env.PLATFORM_BACKUP_MONGO_AUTH_DB || 'admin';
 
-if (!mongoUsername) required('PLATFORM_BACKUP_MONGO_USERNAME');
-if (!mongoPassword) required('PLATFORM_BACKUP_MONGO_PASSWORD');
+if (!mongoUsername) required('MONGO_BACKUP_USERNAME');
+if (!mongoPassword) required('MONGO_BACKUP_PASSWORD');
 
 await mkdir(workDirectory, { recursive: true, mode: 0o700 });
 let completed = false;

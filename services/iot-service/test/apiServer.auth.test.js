@@ -5,7 +5,7 @@ const test = require('node:test');
 const { WebSocket } = require('ws');
 const { issueInternalIdentity } = require('@my-platform/platform-auth');
 
-process.env.LOG_HTTP_REQUESTS = '0';
+process.env.IOT_LOG_HTTP_REQUESTS = '0';
 
 const { createApiServer } = require('../src/http/apiServer');
 const { AuthManager } = require('../src/security/auth');
@@ -525,17 +525,17 @@ test('switching password login off refuses the login and earlier console session
 });
 
 test('server errors return a safe request-scoped payload and log diagnostics', async (t) => {
-  const previousLogHttpRequests = process.env.LOG_HTTP_REQUESTS;
+  const previousLogHttpRequests = process.env.IOT_LOG_HTTP_REQUESTS;
   const originalConsoleLog = console.log;
   const originalConsoleError = console.error;
   const logLines = [];
 
-  process.env.LOG_HTTP_REQUESTS = '1';
+  process.env.IOT_LOG_HTTP_REQUESTS = '1';
   console.log = (line) => logLines.push(String(line));
   console.error = (line) => logLines.push(String(line));
 
   t.after(() => {
-    process.env.LOG_HTTP_REQUESTS = previousLogHttpRequests;
+    process.env.IOT_LOG_HTTP_REQUESTS = previousLogHttpRequests;
     console.log = originalConsoleLog;
     console.error = originalConsoleError;
   });
@@ -645,13 +645,13 @@ test('cookie session writes reject cross-site origins', async (t) => {
 });
 
 test('same-origin session writes pass behind a trusted reverse proxy', async (t) => {
-  const originalTrustProxy = process.env.TRUST_PROXY;
-  process.env.TRUST_PROXY = '1';
+  const originalTrustProxy = process.env.IOT_TRUST_PROXY;
+  process.env.IOT_TRUST_PROXY = '1';
   const { baseUrl, server } = await startTestServer();
   if (originalTrustProxy == null) {
-    delete process.env.TRUST_PROXY;
+    delete process.env.IOT_TRUST_PROXY;
   } else {
-    process.env.TRUST_PROXY = originalTrustProxy;
+    process.env.IOT_TRUST_PROXY = originalTrustProxy;
   }
   t.after(() => new Promise((resolve) => server.close(resolve)));
 
@@ -675,13 +675,13 @@ test('same-origin session writes pass behind a trusted reverse proxy', async (t)
 });
 
 test('same-origin session writes can use a configured public origin', async (t) => {
-  const originalPublicOrigin = process.env.PUBLIC_ORIGIN;
-  process.env.PUBLIC_ORIGIN = 'https://mqttapi.example.com';
+  const originalPublicOrigin = process.env.IOT_PUBLIC_ORIGIN;
+  process.env.IOT_PUBLIC_ORIGIN = 'https://mqttapi.example.com';
   t.after(() => {
     if (originalPublicOrigin == null) {
-      delete process.env.PUBLIC_ORIGIN;
+      delete process.env.IOT_PUBLIC_ORIGIN;
     } else {
-      process.env.PUBLIC_ORIGIN = originalPublicOrigin;
+      process.env.IOT_PUBLIC_ORIGIN = originalPublicOrigin;
     }
   });
 

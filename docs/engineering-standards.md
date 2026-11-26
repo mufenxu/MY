@@ -143,7 +143,7 @@ CI（[ci.yml](../.github/workflows/ci.yml)）在 `main` 推送与 PR 上运行�
 - **日志**：winston（core-api）、pino + pino-pretty（exam-api）、morgan（notification-service）、自实现 JSON logger（campus-service）、`console.*`（iot-service、platform-api）。**不要为了统一而替换既有日志库**——日志格式与现有运维检索、审计链路绑定。
 - **校验**：`joi`（core-api 用 `schemas/`，exam-api 用 `src/validators/`，后者还校验 query/params 并 `stripUnknown`）、`zod`（notification-service）、其余为手写规范化。新增或改动接口时沿用所属服务的既有校验库。
 - **数据层**：`core-api`、`exam-api` 用 mongoose，模型在 `models/` 或 `src/models/`；`notification-service`、`campus-service`、`iot-service` 用原生 `mongodb` 驱动 + 单一仓储模块。
-- **数据库命名**：一个服务一个库，**禁止跨服务直接读对方数据库**。库名：`platform_app`、`core_app`、`exam_app`、`campus_app`、`iot_app`、`notification_app`。env 变量名不统一（`MONGO_URI`、`MONGODB_URI`、`CORE_MONGODB_URI` 风格各异），以各服务 `package.json` 所在目录的 `.env.example` 为准。
+- **数据库命名**：一个服务一个库，**禁止跨服务直接读对方数据库**。库名：`platform_app`、`core_app`、`exam_app`、`campus_app`、`iot_app`、`notification_app`。env 变量名仍有三类历史形态（`MONGO_URI`、`MONGODB_URI`、`CORE_MONGODB_URI`），**一律以仓库根 `.env.example` 为准**，新增变量按 §11 的前缀规则命名；各服务目录不再提供独立的 `.env.example`。
 - **响应形态**：存量端点仍是五种并存（`{success}`、`{code,data,message}`、`{errcode,errmsg}`、`{ok,data}`、裸 JSON + `{error,code}`）。**失败响应（4xx/5xx）已统一**为 `{ ok:false, success:false, code, error, message, details?, requestId }`，由各服务的 `utils/respond.js` 输出；成功体保持原样，不要顺手改。新增端点与"下一次改动该端点"时按 [docs/api-specification.md](api-specification.md) 执行。
 
 ### 服务间通信（安全关键）
@@ -225,13 +225,99 @@ CI（[ci.yml](../.github/workflows/ci.yml)）在 `main` 推送与 PR 上运行�
 
 ## 11. 环境变量与密钥
 
-- `.env` 与任何 `**/.env` **绝不提交**（已在 `.gitignore`）。提交的只有 `.env.example`。
-- `.env.example` 必须与 `scripts/workspace/validate-deployment-env.mjs` 的校验规则保持一致；密钥名变更时同步更新 `scripts/checks/check-ci-env-contract.mjs` 与 CI 缓存/契约。
-- 生产环境校验会拒绝弱会话密钥、公开模板密钥、占位值；`create-ci-env.mjs` 生成的 `.env.ci` 是一次性环境，仅用于 Docker 冒烟测试。
-- 已被自动校验的部分（可依赖）：`validate-deployment-env.mjs` 的 26 个必需项 + 8 个可选项 + 2 个 Base64URL-32 字节密钥 + 跨键取值唯一性；以及 `check-ci-env-contract.mjs` 保证 `compose.yml` 中每个 `${VAR:?}` 都由 `create-ci-env.mjs` 生成。
-- Android App 内置 `.env.example` 的中文对照表（`apps/android-app/.../ui/feature/envreference/EnvReferenceCatalog.kt`，只含变量名、含义与模板默认值，不含真实取值）。`.env.example` 增删或改名变量时同步该文件；`npm run check:env-reference`（已接入根 `check` 与 Android CI）校验两侧变量名一一对应。
-- **未被该规则覆盖的缺口**：约 62 个被 compose 或脚本引用、但**不在 `.env.example`** 中的变量名，其中运维相关的包括 `BACKUP_RETENTION_DAYS`、`PLATFORM_BLACKBOX_*` 系列、`LEGACY_CAMPUS_DB`、`LEGACY_IOT_DATA_DIR`、`PLATFORM_BACKUP_*` 与 `PLATFORM_RESTORE_COMMAND`。它们多数有 compose 内置默认值。**新增这类变量时同步补进 `.env.example`**，否则运维无法从模板发现它。
-- **严禁**把密钥、令牌、真实账号、私钥写入 `config/`、文档、注释或测试固件。
+环境变量分三层。**改任何一层都要按这一节的规则来**：
+
+| 层 | 载体 | 谁读 | 是否可手改 |
+| --- | --- | --- | --- |
+| 运维契约层 | 根 `.env`，模板 `.env.example` | compose 与宿主机脚本 | 是，运维唯一入口 |
+| 容器注入层 | `infra/docker/compose.yml` 的 `environment` | 容器内进程 | 只通过登记表声明 |
+| 代码内部层 | 有默认值的 `process.env.*` 调参 | 单个服务 | 是，但不承诺向后兼容 |
+
+`.env` 与任何 `**/.env` **绝不提交**（已在 `.gitignore`），提交的只有 `.env.example`。**严禁**把密钥、令牌、真实账号、私钥写入 `config/`、文档、注释或测试固件。各服务目录**不再**保留独立的 `.env.example`（它们用的是容器内变量名，抄进部署 `.env` 不生效）；本地单跑的最小变量集见 [env-standalone.md](env-standalone.md)。
+
+### 11.1 命名规则（五条，新增变量必须满足）
+
+1. **一个服务一个前缀**。前缀等于「谁读它」，不是「看起来像谁」。
+2. **容器内的名字等于 `.env` 里的名字**。compose 不做改名；确需改名的必须登记在 `config/env-contract.json` 的 `renames` 并写明理由。
+3. **后缀带语义与单位**，见 11.2。只写 `_TIMEOUT` 不写 `_MS` 视为不合规。
+4. **禁止裸名进 `.env`**。`PORT`、`HOST`、`TRUST_PROXY`、`AUTH_*`、`CORS_ORIGINS`、`ENCRYPTION_KEY`、`DEFAULT_ADMIN_*`、`SEED_SAMPLE_DATA` 一律加前缀；容器内为兼容保留的，由 `renames` 登记。
+5. **布尔只写 `true` / `false`**。禁止 `1`、`0`、`yes`、`on`；时间带 `_MS`/`_SECONDS` 等单位，容量带 `_BYTES`，比例带 `_PERCENT`。
+
+### 11.2 在册前缀与后缀
+
+| 前缀 | 归属 | 备注 |
+| --- | --- | --- |
+| `PLATFORM_` | platform-api（网关/门户/账号/备份/发布/监控/Android） | 允许带域段，如 `PLATFORM_BACKUP_*`、`PLATFORM_RELEASE_*` |
+| `CORE_` | core-api | |
+| `EXAM_` | exam-api | |
+| `CAMPUS_` | campus-service | `HGU_` 为冻结前缀，见 11.4 |
+| `IOT_` | iot-service | |
+| `NOTIFY_` | notification-service | `NOTIFICATION_MONGO*` 并入本前缀 |
+| `MONGO_` | MongoDB 容器 | `MONGODB_` 并入本前缀 |
+| `MQTT_` | MQTT Broker | |
+| `ACR_` / `GH_` / `TZ` / `BACKUP_` | 基础设施与 CI | 不加服务前缀 |
+
+后缀白名单：`_MS` `_SECONDS` `_MINUTES` `_HOURS` `_DAYS` `_BYTES` `_PERCENT` `_ENABLED` `_URL` `_ORIGIN` `_HOSTS` `_PATH` `_SECRET` `_KEY` `_TOKEN` `_PASSWORD` `_HASH` `_THRESHOLD` `_LIMIT` `_MAX_ATTEMPTS` `_COUNT` `_SIZE`。
+
+`_URL` 含协议；`_ORIGIN` 含协议且用于来源校验；`_HOSTS` 不含协议、用于 Host 匹配。三者不可混用。
+
+### 11.3 模板三层与标记
+
+`.env.example` 按「要不要动」分三层。三个标签与安卓对照表的 `EnvFill` **同名同义**，由 `check:env-contract` 双向断言，不允许各写一套：
+
+- `[必填]` ↔ `EnvFill.Required`：部署前必须换成自己的值，保留占位值会启动失败或被 `env:check` 拒绝。
+- `[按需填写]` ↔ `EnvFill.Optional`：不填能启动，但会关闭某项能力（密钥、通道、独立域名、第三方对接）。
+- `[保持默认]` ↔ `EnvFill.Keep`：模板默认值即可用，属于调参与容量（超时、阈值、缓存、保留天数、资源上限）。
+
+标记写在**变量行正上方**，两种形式都可：`# [必填] PLATFORM_PUBLIC_ORIGIN：说明` 或独占一行 `# [必填]`。**禁止写在 `KEY=` 行尾**——那会被当成变量值的一部分，也会破坏 `check:env-reference` 的正则解析。
+
+### 11.4 契约登记表
+
+`config/env-contract.json` 只登记**无法自动推导**的事实。改到下面任何一类，必须同步这个文件；`check:env-contract` 会断言它们与实际状态一致：
+
+| 字段 | 用途 | 当前条数 |
+| --- | --- | --- |
+| `renames` | 容器名 ≠ 宿主名的例外，带 `kind`（`external` 外部镜像契约 / `legacy-host` 宿主名沿用历史 / `derived` 由别的值拼出）与 `reason` | 4 |
+| `aliases` | 代码接受的第二个名字（如 `GITHUB_TOKEN` ↔ `GH_TOKEN`） | 2 |
+| `templateOnly` | 模板里有、compose 不引用（如只用于 `docker login` 的 `ACR_REGISTRY`） | 1 |
+| `composeDefaults` | compose 从宿主机读、但**有意不写进模板**的容量调参（拆分部署与执行器的资源上限） | 15 |
+| `bareNameExceptions` | 不加前缀仍允许进 `.env` 的裸名及理由 | 2 |
+| `frozenPrefixes` | 允许存在、但**新增零容忍**的存量前缀：`HGU_`、`MONGODB_`、`NOTIFICATION_MONGO`、`MX_`、`TUYA_`、`JOKER_` | 6 |
+
+`config/env-internal-baseline.json` 是代码内部层的基线快照：191 个只由代码默认值驱动的 `process.env` 名字。它只防**增量**——新增一个未登记的名字，`check:env-contract` 立刻失败；删名字时直接删行。
+
+### 11.5 校验矩阵（全部已接入 `npm run check`）
+
+| 命令 | 守什么 |
+| --- | --- |
+| `check:env-contract` | ① 每个变量恰好一个三层标记；② 模板无重复键；③ 头部声明的层数与实际一致；④ compose 从宿主机读的每个变量都在模板或豁免表里；⑤ 模板里的每个变量都真的被 compose 引用；⑥ 容器名等于宿主名或已登记 `renames`；⑦ 代码读的每个名字都在模板/别名/基线里；⑧ 基线里没有已经没人读的死名字；⑨ 三层标记与安卓对照表一致 |
+| `check:env-reference` | 模板 ↔ 安卓 `EnvReferenceCatalog.kt` 变量名一一对应 |
+| `check:env-local` | 本地 `.env` 只读体检：重复键、拼写导致的独有键、密钥占位符为错误；必填缺失/为空、布尔写法、地址类型为警告；缺可选键、顺序、标记为提示。没有 `.env` 时静默跳过（CI 属正常） |
+| `check:ci-env-contract` | compose 每个 `${VAR:?}` 都由 `create-ci-env.mjs` 生成 |
+| `npm run env:check` | 密钥强度、占位值、跨键取值唯一性（`validate-deployment-env.mjs`） |
+
+**新增环境变量的正确顺序**：`config/env-contract.json` 登记（若涉及改名/豁免）→ 模板加 `[标记]` 注释与 `KEY=` 行 → compose 注入 → 代码读取 → 安卓对照表 → `npm run check`。
+
+### 11.6 改名与废弃
+
+- 一次只改一层：先让代码同时认新旧名（`process.env.新名 || process.env.旧名`），再让 compose 直通新名，最后删旧名。
+- 旧名只允许以 `新名 || 旧名` 的回退形式存在，并因此出现在 `env-internal-baseline.json` 里；回退到期删除时，同步删掉基线中的那一行（否则基线会留下一具空壳）。
+- 前缀迁移（如 `HGU_` → `CAMPUS_`）会改动线上 `.env`，必须单独发版并在服务器同步，不得与功能改动混在一个提交里。
+
+### 11.7 本地与线上 `.env`（真实值，只读约束）
+
+`.env` 是 `.env.example` 的**实例**，不是第二份模板：键集合、顺序、段标题应与模板一致，差别只在值。它装着线上真实凭据，因此适用比模板更硬的约束。
+
+**四条硬规矩**
+
+- **禁止脚本改写**。仓库不提供 `env:sync` / `--fix`，任何脚本、助手、CI 都不得批量重排、批量改值或自动补键。键值等价不等于部署等价：行序与注释承载了人工判断（哪一行是有意留空、哪一行是临时覆盖），自动重写会把这个信息抹掉，而真实密钥无法从模板重建。
+- **`.env` 独有键必须登记**。只在本机存在、不写进模板的键（调试开关、临时覆盖）登记到 `config/env-contract.json` 的 `localOnly`，否则 `check:env-local` 判为错误——那通常意味着拼写错误或已废弃的旧名。
+- **改前备份，改后体检**。人工修改前先 `cp .env ".env.backup-$(date +%Y%m%d-%H%M%S)"`；改完跑 `npm run check:env-local`。备份文件名已被 `.gitignore` 的 `.env.*` 覆盖，不会误提交。
+- **本地与线上是两份实例**，不互相同步。模板新增键后，本地和每台服务器各自按体检报告的提示人工补；报告只给键名和行号，不打印值。
+
+**排查时的输出纪律**：贴日志、工单、截图、聊天记录一律只给变量名与行号，不给值；确需比对时看 `npm run check:env-local` 的结论，不要 `cat .env`。
+
+**常见误判**：`*_TRUST_PROXY` 不是布尔。它是 Express 的 hop 数或代理表达式，`1` 表示信任一跳；写 `true` 会变成"信任任意代理"，属于安全降级。§11.1 的"布尔只写 true/false"只约束语义为开关的键（`*_ENABLED`、`*_LOG_HTTP_REQUESTS` 等）。
 
 ---
 
@@ -293,7 +379,7 @@ CI（[ci.yml](../.github/workflows/ci.yml)）在 `main` 推送与 PR 上运行�
 14. **ACR 回滚配置触发路径已对齐**：`infra/docker/compose.split.yml` 已同时登记在镜像目标图与 ACR workflow 的 `paths` 中。
 15. **GHCR 发布不受完整栈冒烟约束**：`main` 推送时 `docker-smoke` 被跳过，而 `container-images` 的 `needs` 不含它，因此 GHCR 会发布未经完整栈冒烟的镜像。ACR 路径反而有精确候选冒烟——两套发布链的保证强度不同，见 §5。
 16. **无自动化观测的删除决策逻辑**：`scripts/release/qiniu-android-retention.mjs` 导出决定"哪些 APK 会被删除"的函数，却既无单测也未被根 `package.json` 引用（因此连 `node --check` 都不跑）；`scripts/release/acr-image-probe.mjs` 的删除守卫同样无测试。另有 8 个脚本完全不在 `npm run check` 覆盖内。
-17. **`.env.example` 缺 62 个被引用变量**（详见 §11），其中 `BACKUP_RETENTION_DAYS` 尤其容易误导：代码默认且**硬上限为 14 天**，而文档曾写 30 天（已修正文档）。该变量至今不在模板中。
+17. **`.env.example` 与 compose/脚本的引用面曾不完全重合**（详见 §11）：compose 从宿主机读取但模板未声明的有 `GITHUB_TOKEN`、`GITHUB_REPOSITORY`、`CORE_NOTIFICATION_MAX_ATTEMPTS`、`NOTIFY_MANAGEMENT_CALLERS`（已补进模板）；脚本专用变量 `BACKUP_RETENTION_DAYS`、`PLATFORM_BLACKBOX_TARGETS`、`LEGACY_CAMPUS_DB`、`LEGACY_IOT_DATA_DIR` 仍只在脚本里读，统一登记在 `config/env-contract.json` 的 `internalBaseline`，不再要求逐条写进模板。注意 `BACKUP_RETENTION_DAYS` 代码默认且**硬上限为 14 天**，文档曾写 30 天（已修正）。
 18. **CT8 执行归属已明确**：Core API 调度独立 GitHub 仓库；`automation/ct8-automation/templates/ssh-login.yml` 仅为部署模板，目标仓库维护可执行工作流及 Secrets。本仓服务目录将其登记为 `automation`，不提供常驻服务的健康检查。
 19. **Dependabot 覆盖曾有两处空洞（本轮已修）**：`npm` 条目漏了 `/apps/official-website`；`docker` 条目指向根目录 `/`，而根目录没有任何 Dockerfile 或 compose 文件，导致所有 digest 固定的基础镜像从不更新。现改为列出 `/infra/docker` 与 `/infra/blackbox`。
 20. **`.env.release-smoke` 曾未被 `.gitignore` 覆盖（本轮已修）**：`aliyun-acr.yml` 用 `create-ci-env.mjs` 生成该文件（含随机密钥），但当时 `.gitignore` 只忽略了 `.env` 与 `.env.ci`。现已连同 `release-artifacts.tsv`、`changed-files.txt`、`build-metadata-*.json`、`blackbox-spool.jsonl` 一并忽略。

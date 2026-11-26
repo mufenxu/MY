@@ -50,7 +50,7 @@ function createApiServer({
 }) {
   const app = express();
   app.disable('x-powered-by');
-  app.set('trust proxy', parseTrustProxy(process.env.TRUST_PROXY));
+  app.set('trust proxy', parseTrustProxy(process.env.IOT_TRUST_PROXY ?? process.env.TRUST_PROXY));
   const server = http.createServer(app);
   const wsServer = new WebSocketServer({ noServer: true });
   const publicDir = path.join(__dirname, '..', '..', 'public');

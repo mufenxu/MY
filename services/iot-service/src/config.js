@@ -64,18 +64,19 @@ const defaultConfig = {
     }
   ],
   api: {
-    port: intFromEnv('API_PORT', 22102),
+    port: intFromEnv('IOT_PORT', intFromEnv('API_PORT', 22102)),
     deviceOnlineThreshold: intFromEnv('DEVICE_ONLINE_THRESHOLD', 60000),
     webhookUrl: process.env.WEBHOOK_URL || '',
     webhookEnabled: boolFromEnv('WEBHOOK_ENABLED', false),
     discoveryTopic: process.env.DISCOVERY_TOPIC || '+/+/+'
   },
   auth: {
-    // 生产环境默认开启：漏配 AUTH_ENABLED 时宁可启动失败，也不要静默放行全部请求。
-    enabled: boolFromEnv('AUTH_ENABLED', process.env.NODE_ENV === 'production'),
-    username: process.env.AUTH_USERNAME || 'admin',
-    password: process.env.AUTH_PASSWORD || '',
-    sessionSecret: process.env.AUTH_SESSION_SECRET || 'change-me-in-production',
+    // 生产环境默认开启：漏配 IOT_AUTH_ENABLED 时宁可启动失败，也不要静默放行全部请求。
+    // 旧名 AUTH_* 保留一个版本，兼容既有的单机部署。
+    enabled: boolFromEnv('IOT_AUTH_ENABLED', boolFromEnv('AUTH_ENABLED', process.env.NODE_ENV === 'production')),
+    username: process.env.IOT_ADMIN_USERNAME || process.env.AUTH_USERNAME || 'admin',
+    password: process.env.IOT_ADMIN_PASSWORD || process.env.AUTH_PASSWORD || '',
+    sessionSecret: process.env.IOT_SESSION_SECRET || process.env.AUTH_SESSION_SECRET || 'change-me-in-production',
     sessionTtlHours: intFromEnv('AUTH_SESSION_TTL_HOURS', 24)
   },
   dashboard: {
@@ -90,5 +91,5 @@ module.exports = {
   defaultConfig,
   // 部署级开关，不进入可在控制台里修改的设置：管理页自带的账号密码登录只有一个因素，
   // 统一管理中心（/apps/iot/）已带二次验证，确认不再从这个入口登录后可设为 false。API Key 不受影响。
-  passwordLoginEnabled: boolFromEnv('AUTH_PASSWORD_LOGIN_ENABLED', true)
+  passwordLoginEnabled: boolFromEnv('IOT_ADMIN_PASSWORD_LOGIN_ENABLED', boolFromEnv('AUTH_PASSWORD_LOGIN_ENABLED', true))
 };

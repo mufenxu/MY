@@ -24,7 +24,7 @@ typings/        小程序类型定义
 
 ## 后端环境变量
 
-考试后端位于 `../../services/exam-api/`，环境变量参考该目录的 `.env.example`。
+考试后端位于 `../../services/exam-api/`，环境变量以仓库根目录的 `.env.example` 为准（本地单跑该服务的最小集见 [`docs/env-standalone.md`](../../docs/env-standalone.md)）。
 
 关键变量：
 

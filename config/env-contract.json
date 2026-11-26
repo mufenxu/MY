@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "$comment": "环境变量契约。规则见 docs/engineering-standards.md §11。新增变量前先读那一节；本文件只登记无法从代码和 compose 自动推导的事实。",
+  "renames": {
+    "MONGO_INITDB_ROOT_USERNAME": {
+      "host": "MONGO_ROOT_USERNAME",
+      "kind": "external",
+      "reason": "MongoDB 官方镜像的入口脚本固定读取 MONGO_INITDB_*，改不了。"
+    },
+    "MONGO_INITDB_ROOT_PASSWORD": {
+      "host": "MONGO_ROOT_PASSWORD",
+      "kind": "external",
+      "reason": "同上。"
+    },
+    "PLATFORM_AI_TIMEOUT_MS": {
+      "host": "AI_API_TIMEOUT_MS",
+      "kind": "legacy-host",
+      "reason": "宿主键沿用历史名（模板里已存在多年）；容器内加 PLATFORM_ 前缀，避免与同容器内 exam-api 的 AI_* 混淆。"
+    },
+    "PUBLIC_API_BASE_URL": {
+      "host": "PLATFORM_PUBLIC_ORIGIN",
+      "kind": "derived",
+      "reason": "由公网地址拼出 /api/iot，不是独立配置项。"
+    }
+  },
+  "aliases": {
+    "GITHUB_TOKEN": "GH_TOKEN",
+    "GITHUB_REPOSITORY": "GH_REPOSITORY"
+  },
+  "templateOnly": {
+    "ACR_REGISTRY": "只用于 docker login 与文档记录，不注入容器。"
+  },
+  "localOnly": {},
+  "localOnly$comment": "允许只出现在本机 .env、不写进模板的键（调试开关、临时覆盖）。形如 { \"KEY\": \"理由\" }；未登记的 .env 独有键会被 check:env-local 判为错误，多半是拼写错误或已废弃的旧名。",
+  "composeDefaults": {
+    "BACKUP_RUNNER_CPU_LIMIT": "拆分部署/备份器的容量上限，compose 内置默认值，不进模板。",
+    "BACKUP_RUNNER_MEMORY_LIMIT": "同上。",
+    "BACKUP_RUNNER_PIDS_LIMIT": "同上。",
+    "CAMPUS_PIDS_LIMIT": "同上。",
+    "CORE_CPU_LIMIT": "拆分回退部署的容量上限，compose 内置默认值。",
+    "CORE_MEMORY_LIMIT": "同上。",
+    "CORE_PIDS_LIMIT": "同上。",
+    "EXAM_CPU_LIMIT": "同上。",
+    "EXAM_MEMORY_LIMIT": "同上。",
+    "EXAM_PIDS_LIMIT": "同上。",
+    "IOT_PIDS_LIMIT": "同上。",
+    "MONGODB_PIDS_LIMIT": "同上。",
+    "NOTIFICATION_CPU_LIMIT": "同上。",
+    "NOTIFICATION_MEMORY_LIMIT": "同上。",
+    "NOTIFICATION_PIDS_LIMIT": "同上。"
+  },
+  "bareNameExceptions": {
+    "TZ": "容器标准时区变量，全行业同名，加前缀反而认不出来。",
+    "DATA_RETENTION_DAYS": "只被 IoT 读取；改名会让现有 .env 静默失效，暂列入冻结。"
+  },
+  "frozenPrefixes": {
+    "HGU_": "校园服务的历史品牌前缀。存量保留、新增禁止，新增一律用 CAMPUS_。",
+    "MONGODB_": "并入 MONGO_。存量保留，新增用 MONGO_。",
+    "NOTIFICATION_MONGO": "并入 NOTIFY_MONGO*。存量保留。",
+    "MX_": "外部供应商标识，不是我们的服务名。",
+    "TUYA_": "外部供应商标识。",
+    "JOKER_": "外部供应商标识。"
+  },
+  "tierLabels": ["必填", "按需填写", "保持默认"]
+}

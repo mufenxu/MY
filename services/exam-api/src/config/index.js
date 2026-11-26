@@ -35,17 +35,26 @@ if (examJwtSecret.length < MIN_JWT_SECRET_LENGTH) {
     console.warn(message);
 }
 
+// 环境变量统一使用 EXAM_ 前缀（与根 .env 同名）；旧名保留一个版本，兼容单机部署。
+const examWechatAppId = process.env.EXAM_WECHAT_APP_ID || process.env.WECHAT_APP_ID || '';
+const examWechatAppSecret = process.env.EXAM_WECHAT_APP_SECRET || process.env.WECHAT_APP_SECRET || '';
+const examCorsOriginsRaw = process.env.EXAM_CORS_ORIGINS || process.env.CORS_ORIGINS || '*';
+const examSeedSampleData = process.env.EXAM_SEED_SAMPLE_DATA || process.env.SEED_SAMPLE_DATA || '';
+
 if (isProduction) {
-    const productionRequired = ['WECHAT_APP_ID', 'WECHAT_APP_SECRET'];
-    for (const envVar of productionRequired) {
-        if (!process.env[envVar]) {
+    const productionRequired = [
+        ['EXAM_WECHAT_APP_ID', examWechatAppId],
+        ['EXAM_WECHAT_APP_SECRET', examWechatAppSecret],
+    ];
+    for (const [envVar, value] of productionRequired) {
+        if (!value) {
             console.error(`Missing required production environment variable: ${envVar}`);
             process.exit(1);
         }
     }
 }
 
-const corsOrigins = (process.env.CORS_ORIGINS || '*')
+const corsOrigins = examCorsOriginsRaw
     .split(',')
     .map((origin) => origin.trim())
     .filter(Boolean);
@@ -112,7 +121,7 @@ function parseScanLoginQrCodeMode() {
 }
 
 if (isProduction && (corsOrigins.length === 0 || corsOrigins.includes('*'))) {
-    console.error('CORS_ORIGINS must be explicitly configured in production.');
+    console.error('EXAM_CORS_ORIGINS must be explicitly configured in production.');
     process.exit(1);
 }
 
@@ -144,12 +153,12 @@ const config = {
     corsOrigins,
 
     wechat: {
-        appId: process.env.WECHAT_APP_ID || '',
-        appSecret: process.env.WECHAT_APP_SECRET || '',
+        appId: examWechatAppId,
+        appSecret: examWechatAppSecret,
     },
 
     scanLogin: {
-        enabled: Boolean(process.env.WECHAT_APP_ID && process.env.WECHAT_APP_SECRET),
+        enabled: Boolean(examWechatAppId && examWechatAppSecret),
         apiBase: '/api/public/scan-login',
         qrCodeMode: parseScanLoginQrCodeMode(),
         qrLinkBase: parseOptionalHttpUrl(process.env.SCAN_LOGIN_QR_LINK_BASE, 'SCAN_LOGIN_QR_LINK_BASE'),
@@ -200,8 +209,8 @@ const config = {
     examSubmissionGraceMs: parsePositiveInt(process.env.EXAM_SUBMISSION_GRACE_MS, 30000),
     shutdownTimeoutMs: parsePositiveInt(process.env.EXAM_SHUTDOWN_TIMEOUT_MS, 10000),
     shouldSeedSampleData:
-        process.env.SEED_SAMPLE_DATA === 'true'
-        || (!isProduction && process.env.SEED_SAMPLE_DATA !== 'false'),
+        examSeedSampleData === 'true'
+        || (!isProduction && examSeedSampleData !== 'false'),
 };
 
 module.exports = config;

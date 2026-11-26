@@ -604,7 +604,7 @@ export function createBackgroundSchedulers({
   function startAcademicReminderScheduler() {
     const configured = Boolean(
       process.env.NOTIFICATION_SERVICE_URL
-      && (process.env.CAMPUS_NOTIFICATION_API_KEY || process.env.NOTIFY_API_KEY)
+      && (process.env.NOTIFY_API_KEY || process.env.CAMPUS_NOTIFICATION_API_KEY)
     );
     if (!configured || !Number.isFinite(CAMPUS_REMINDER_INTERVAL_MS) || CAMPUS_REMINDER_INTERVAL_MS <= 0) return;
     academicReminderStartTimer = setTimeout(
@@ -1014,7 +1014,7 @@ export function createBackgroundSchedulers({
   function librarySeatReminderSchedulerEnabled() {
     const notificationConfigured = Boolean(
       process.env.NOTIFICATION_SERVICE_URL
-      && (process.env.CAMPUS_NOTIFICATION_API_KEY || process.env.NOTIFY_API_KEY)
+      && (process.env.NOTIFY_API_KEY || process.env.CAMPUS_NOTIFICATION_API_KEY)
     );
     return notificationConfigured
       && Number.isFinite(LIBRARY_SEAT_REMINDER_INTERVAL_MS)

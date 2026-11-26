@@ -61,7 +61,7 @@ npm run check     # typecheck + node --test + 结构/路由不变量检查
 
 接口基地址在 [`miniprogram/utils/config.ts`](./miniprogram/utils/config.ts)。路由必须复用该文件所属目录的 `ROUTES` 常量（[`miniprogram/utils/constants.ts`](./miniprogram/utils/constants.ts)），**新增页面必须登记**，不要硬编码路径字符串。
 
-后端所需的环境变量见对应服务的 `.env.example`：`services/core-api/.env.example`、`services/campus-service/.env.example`、`services/notification-service/.env.example`。
+后端所需的环境变量以仓库根目录的 `.env.example` 为准；本地只跑某一个服务时，最小变量集见 [`docs/env-standalone.md`](../../docs/env-standalone.md)。各服务目录不再提供独立的 `.env.example`，原因是它们用的是容器内变量名，抄进部署 `.env` 不会生效。
 
 ## 文档索引
 
