@@ -265,6 +265,7 @@ internal val envReferenceGroups: List<EnvGroup> = listOf(
             keep("ORDER_SUBMIT_CONCURRENCY", "下单并发数", "订单先入库再由后台任务异步提交给上游，这里是同时提交的订单数上限，允许 1–10。", example = "3"),
             keep("ORDER_SUBMIT_POLL_INTERVAL_MS", "下单任务轮询间隔", "后台任务每隔多少毫秒检查一次待提交订单，最小 1000。", example = "5000"),
             keep("MX_REQUEST_TIMEOUT_MS", "课程平台查询超时", "同步访问第三方课程平台（查询类）的超时毫秒数，代码强制限制在 14 秒以内。", example = "10000"),
+            keep("MX_QUERY_TIMEOUT_MS", "查课超时", "查课要等上游登录一次学习通，单独给到 25 秒，限制在 1–28 秒；必须小于网关该路径的 30 秒与小程序 35 秒，否则密码错误会先被外层判成超时。", example = "25000"),
             keep("MX_SUBMIT_TIMEOUT_MS", "课程平台下单超时", "后台异步向上游提交订单时的超时毫秒数，不受同步预算约束，限制在 5000–60000。", example = "20000"),
             keep("MX_CLIENT_TRADE_NO_FIELD", "上游订单号字段名", "把我方订单号传给上游时使用的参数名，用于防止重复下单。不同供应商按其接口文档覆盖。", example = "trade_no"),
             keep("JOKER_CLIENT_TRADE_NO_FIELD", "Joker 上游订单号字段名", "Joker 供应商接收我方订单号的参数名。", example = "client_order_no"),
