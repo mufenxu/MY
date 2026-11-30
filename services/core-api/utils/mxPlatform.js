@@ -45,6 +45,53 @@ function notSentError(publicMessage, code, cause) {
     return error;
 }
 
+// 上游（mx / joker）没有稳定的错误码，账号凭据类失败只出现在 msg 文案里。
+// 这里只做「是不是凭据被拒」的归类，不改写原文：原文仍会写进订单备注给用户看。
+// 两个词必须同时出现才算，避免把「该账号下未查询到有效课程」「该账号已存在订单」误判。
+const CREDENTIAL_SUBJECT = /密码|账号|帐号|账户|帐户|登录|登陆/;
+const CREDENTIAL_REJECTION = /错误|不正确|不对|失败|无效|不存在|冻结|锁定|封禁|禁用|停用|异常/;
+
+function upstreamMessageOf(response) {
+    return String(response?.msg || response?.message || response?.error || '').trim();
+}
+
+/**
+ * 上游是否明确拒绝了这组账号密码。
+ *
+ * 学习通对同一账号的连续失败登录有计数，几次就会临时冻结。一旦上游给出
+ * 「密码错误」「账号已被冻结」这类答复，继续拿同一份凭据重试只会加速封号，
+ * 所以这条判断是整条链路的刹车点。
+ */
+function isCredentialRejection(response) {
+    if (!response || typeof response !== 'object' || Array.isArray(response)) return false;
+    const message = upstreamMessageOf(response);
+    if (!message) return false;
+    if (!CREDENTIAL_SUBJECT.test(message) || !CREDENTIAL_REJECTION.test(message)) return false;
+
+    // 已经拿到上游订单号说明这单被受理了，msg 只是附带的提示语。
+    const orderId = response.id ?? response.yid ?? response.oid;
+    if (orderId !== undefined && orderId !== null) {
+        const normalized = String(orderId).trim();
+        if (normalized && normalized !== '0') return false;
+    }
+    return true;
+}
+
+/**
+ * 把「凭据被拒」包装成「确定没受理」的错误：上游明确拒绝，不存在结果未知，
+ * worker 会直接标 Failed，并且可以用 credentialRejected 熔断同账号的剩余订单。
+ */
+function credentialRejectionError(response) {
+    const message = upstreamMessageOf(response) || '上游拒绝了该账号的登录凭据';
+    const error = new Error(message);
+    error.code = 'UPSTREAM_CREDENTIAL_REJECTED';
+    error.outcomeUnknown = false;
+    error.requestSent = true;
+    error.credentialRejected = true;
+    error.publicMessage = message.slice(0, 300);
+    return error;
+}
+
 /**
  * 服务商地址可能填成 https://host、https://host/api.php 或 https://host/apisub.php，
  * 下单、补刷、查进度统一落到 https://host/api.php。
@@ -200,6 +247,12 @@ async function queryCourses(school, user, pass, category) {
     const res = await platformRequest(url, data);
     logger.debug('[Platform Result]', { code: res?.code });
 
+    // 凭据被拒时立即刹车：不要让调用方把它当成「没查到课程」继续重试。
+    if (isCredentialRejection(res)) {
+        logger.warn('[Platform Query] Credential rejected by upstream', { channel, code: res?.code });
+        throw credentialRejectionError(res);
+    }
+
     // 统计：查课次数 +1 (如果当前为 0，则初始化为 31)
     if (res && (res.code == 1 || Array.isArray(res) || res.data)) {
         try {
@@ -325,6 +378,15 @@ async function submitOrder(options) {
         code: res?.code,
         remoteOrderId: res?.id || res?.yid || res?.oid || ''
     });
+
+    // 凭据被拒：上游明确没受理，worker 会据此终止同账号剩余课程。
+    if (isCredentialRejection(res)) {
+        logger.warn('[Platform Submit] Credential rejected by upstream', {
+            tradeNo: options.clientTradeNo || '-',
+            code: res?.code
+        });
+        throw credentialRejectionError(res);
+    }
 
     // 统计：下单数 +1 (如果当前为 0，则初始化为 2)
     if (res && (res.code == 0 || res.code == 1 || res.id)) {
@@ -578,6 +640,7 @@ module.exports = {
     queryProgress,
     queryProgressEnhanced,
     retryOrder,
+    isCredentialRejection,
     getRequestTimeoutMs,
     getSubmitTimeoutMs
 };

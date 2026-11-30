@@ -214,22 +214,136 @@ test("returns listening when no free seat is found in range", async () => {
   assert.equal(result.status, "listening");
 });
 
-test("returns listening without area requests when nothing is free", async () => {
-  let areaCalls = 0;
+test("still checks seats when the area reports zero free seats", async () => {
+  const seatQueries = [];
   const client = {
-    listAreas: async () => {
-      areaCalls += 1;
-      return { areas: [{ id: "room-a", name: "二层电子阅览区", seatFree: 0 }] };
+    listAreas: async () => ({
+      areas: [{ id: "room-a", name: "二层电子阅览区", seatFree: 0 }]
+    }),
+    getSeats: async (input) => {
+      seatQueries.push(input.roomId);
+      return [
+        { id: "seat-12", label: "12", isFree: true },
+        { id: "seat-8", label: "8", isFree: false }
+      ];
     },
-    getSeats: async () => {
-      throw new Error("should not query seats");
-    },
-    submitReservation: async () => {
-      throw new Error("should not submit");
-    }
+    submitReservation: async (input) => ({ makeId: `mk-${input.seatId}` })
   };
   const now = beijingNow("2026-09-03", 540);
   const result = await scanLibrarySeatWaitlist({ task: baseTask, client, now });
-  assert.equal(result.status, "listening");
-  assert.equal(areaCalls, 1);
+  assert.equal(result.status, "success");
+  assert.equal(result.seat.seatLabel, "12");
+  assert.deepEqual(seatQueries, ["room-a"]);
+});
+
+test("only scans rooms on the task floor", async () => {
+  const seatQueries = [];
+  const client = {
+    listAreas: async () => ({
+      areas: [
+        { id: "room-first", name: "一层", floorId: "floor-1", seatFree: 9 },
+        { id: "room-second", name: "二层", floorId: "floor-2", seatFree: 0 }
+      ]
+    }),
+    getSeats: async (input) => {
+      seatQueries.push(input.roomId);
+      return [{ id: "seat-5", label: "5", isFree: true }];
+    },
+    submitReservation: async () => ({ makeId: "mk-5" })
+  };
+  const now = beijingNow("2026-09-03", 540);
+  const result = await scanLibrarySeatWaitlist({
+    task: { ...baseTask, floorId: "floor-2" },
+    client,
+    now
+  });
+  assert.equal(result.status, "success");
+  assert.deepEqual(seatQueries, ["room-second"]);
+});
+
+test("falls back to the whole venue when the floor filter returns nothing", async () => {
+  const seatQueries = [];
+  const client = {
+    listAreas: async (input) => (input.floorId
+      ? { areas: [] }
+      : {
+        areas: [
+          { id: "room-a", name: "一层", floorId: "floor-1", seatFree: 4 },
+          { id: "room-b", name: "二层", floorId: "floor-2", seatFree: 0 }
+        ]
+      }),
+    getSeats: async (input) => {
+      seatQueries.push(input.roomId);
+      return [{ id: "seat-6", label: "6", isFree: true }];
+    },
+    submitReservation: async () => ({ makeId: "mk-6" })
+  };
+  const now = beijingNow("2026-09-03", 540);
+  const result = await scanLibrarySeatWaitlist({
+    task: { ...baseTask, floorId: "floor-2" },
+    client,
+    now
+  });
+  assert.equal(result.status, "success");
+  assert.deepEqual(seatQueries, ["room-b"]);
+});
+
+test("reports success when the school rejects but the slot is already booked", async () => {
+  const client = {
+    listAreas: async () => ({ areas: [{ id: "room-a", name: "二层电子阅览区", seatFree: 0 }] }),
+    getSeats: async () => [{ id: "seat-9", label: "9", isFree: true }],
+    submitReservation: async () => {
+      const error = new Error("您在该时段已有预约");
+      error.status = 409;
+      throw error;
+    },
+    getMyReservations: async () => [{
+      seatId: "seat-9",
+      seatLabel: "9",
+      roomName: "二层电子阅览区",
+      date: "2026-09-03",
+      startTime: "10:00",
+      endTime: "12:00",
+      status: "RESERVE"
+    }]
+  };
+  const now = beijingNow("2026-09-03", 540);
+  const result = await scanLibrarySeatWaitlist({ task: baseTask, client, now });
+  assert.equal(result.status, "success");
+  assert.equal(result.seat.seatLabel, "9");
+  assert.match(result.message, /已存在有效预约/);
+});
+
+test("stops the task when the school rejects for quota or credit reasons", async () => {
+  const client = {
+    listAreas: async () => ({ areas: [{ id: "room-a", name: "二层电子阅览区", seatFree: 0 }] }),
+    getSeats: async () => [{ id: "seat-9", label: "9", isFree: true }],
+    submitReservation: async () => {
+      const error = new Error("今日预约次数已达上限");
+      error.status = 409;
+      throw error;
+    },
+    getMyReservations: async () => []
+  };
+  const now = beijingNow("2026-09-03", 540);
+  const result = await scanLibrarySeatWaitlist({ task: baseTask, client, now });
+  assert.equal(result.status, "failed");
+  assert.match(result.message, /次数已达上限/);
+});
+
+test("keeps listening when the school has not opened the slot yet", async () => {
+  const client = {
+    listAreas: async () => ({ areas: [{ id: "room-a", name: "二层电子阅览区", seatFree: 3 }] }),
+    getSeats: async () => [{ id: "seat-9", label: "9", isFree: true }],
+    submitReservation: async () => {
+      const error = new Error("该时段暂未开放预约");
+      error.status = 409;
+      throw error;
+    },
+    getMyReservations: async () => []
+  };
+  const now = beijingNow("2026-09-03", 540);
+  const result = await scanLibrarySeatWaitlist({ task: baseTask, client, now });
+  assert.equal(result.status, "waiting");
+  assert.match(result.message, /尚未开放/);
 });

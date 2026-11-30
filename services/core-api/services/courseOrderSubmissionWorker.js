@@ -1,12 +1,16 @@
 const CourseOrder = require('../models/CourseOrder');
 const CourseCategory = require('../models/CourseCategory');
 const mxPlatform = require('../utils/mxPlatform');
+const credentialCooldown = require('../utils/credentialCooldown');
 const { decrypt } = require('../utils/crypto');
 const logger = require('../utils/logger');
 
 const DEFAULT_CONCURRENCY = 3;
 const DEFAULT_POLL_INTERVAL_MS = 5000;
 const STALE_SUBMISSION_MS = 2 * 60 * 1000;
+// 一次下单会按课程拆成多条订单，它们共用同一组账号密码。第一条被上游判定
+// 凭据错误之后，剩下的每一条都只是在给学习通累加失败登录次数。
+const CREDENTIAL_BLOCKED_REMARKS = '该账号已被上游判定账号凭据错误，这门课未再提交；请核对密码后重新下单';
 
 let timer = null;
 let drainPromise = null;
@@ -26,14 +30,34 @@ function configuredPollInterval() {
         : DEFAULT_POLL_INTERVAL_MS;
 }
 
-async function runWithConcurrency(items, limit, handler) {
+/**
+ * 同一账号的订单必须串行。
+ *
+ * 上游每接一单都要拿账号密码登录一次学习通，并发提交同一账号会被判成异常登录；
+ * 密码错的时候并发更是直接把失败次数翻倍。组间仍然并发，不同账号互不影响。
+ */
+function groupByAccount(candidates) {
+    const groups = new Map();
+    for (const candidate of candidates) {
+        const key = String(candidate.account || '').trim().toLowerCase();
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(candidate);
+    }
+    return [...groups.values()];
+}
+
+async function runAccountGroups(groups, limit, handler) {
     let cursor = 0;
     const workers = Array.from(
-        { length: Math.min(limit, items.length) },
+        { length: Math.max(1, Math.min(limit, groups.length)) },
         async () => {
-            while (cursor < items.length) {
-                const index = cursor++;
-                await handler(items[index]);
+            while (cursor < groups.length) {
+                const group = groups[cursor++];
+                for (const candidate of group) {
+                    const outcome = await handler(candidate);
+                    // 凭据被拒后这个账号剩余课程一律不再发请求，即使批量更新失败也停。
+                    if (outcome === 'credential_rejected') break;
+                }
             }
         }
     );
@@ -69,6 +93,29 @@ async function loadCategory(order) {
     return CourseCategory.findOne({ noun: order.platformId });
 }
 
+/**
+ * 账号处于凭据冷却期时，把这个账号所有待提交订单一次性收口。
+ *
+ * 这些订单从未发到上游（本账号的前一次提交已经被明确拒绝），所以直接标 Failed
+ * 是安全的：不会出现「上游其实受理了」的未知结果。只改 Pending，绝不碰已经
+ * Submitting 或已有上游订单号的单子。
+ */
+async function failPendingForAccount(account, remarks) {
+    if (!account) return 0;
+    const result = await CourseOrder.updateMany(
+        { account, status: 'Pending' },
+        {
+            $set: {
+                status: 'Failed',
+                statusText: '未受理',
+                remarks,
+                updateTime: Date.now()
+            }
+        }
+    );
+    return Number(result?.modifiedCount) || 0;
+}
+
 function upstreamMessage(response) {
     return String(response?.msg || response?.message || '').trim().slice(0, 200);
 }
@@ -87,7 +134,7 @@ async function processClaimedOrder(order) {
             statusText: '配置错误',
             remarks: '订单对应的课程平台配置不存在'
         });
-        return;
+        return 'failed';
     }
 
     let plainPassword;
@@ -102,7 +149,24 @@ async function processClaimedOrder(order) {
             statusText: '未受理',
             remarks: '订单凭据无法解密，未提交到上游；请重新下单'
         });
-        return;
+        return 'failed';
+    }
+
+    // 账号还在凭据冷却期内：这条订单连上游都不打，直接收口。
+    // 队列里可能有别的批次在同一账号下排队，所以按账号收口，不只按 batchId。
+    const cooldown = credentialCooldown.read(order.account, plainPassword);
+    if (cooldown) {
+        const reason = `该账号近期被上游拒绝登录（${cooldown.message || '账号或密码错误'}），为免冻结未再提交；请核对密码后重新下单`;
+        await markOrder(order._id, 'Failed', {
+            statusText: '未受理',
+            remarks: reason.slice(0, 500)
+        });
+        const stopped = await failPendingForAccount(order.account, reason.slice(0, 500));
+        logger.warn('[CourseOrderWorker] Account is cooling down, orders were not submitted', {
+            orderId: String(order._id),
+            stopped
+        });
+        return 'credential_rejected';
     }
 
     try {
@@ -129,7 +193,7 @@ async function processClaimedOrder(order) {
                 statusText: '进行中',
                 remarks: '第三方已受理'
             });
-            return;
+            return 'accepted';
         }
 
         if (!hasCode || Number(response.code) >= 0) {
@@ -143,32 +207,54 @@ async function processClaimedOrder(order) {
                     ? `${reason}，上游提示：${hint}；请先核对上游是否已有此单，勿直接重复提交`
                     : '上游响应无法确认是否受理，或未返回有效订单号；请先核对，勿直接重复提交'
             });
-            return;
+            return 'unknown';
         }
 
         await markOrder(order._id, 'Failed', {
             statusText: '未受理',
             remarks: String(response?.msg || response?.message || '第三方明确拒绝订单').slice(0, 500)
         });
+        return 'rejected';
     } catch (error) {
         const outcomeUnknown = error.outcomeUnknown !== false;
         logger.error(`[CourseOrderWorker] Submission ${outcomeUnknown ? 'outcome unknown' : 'not accepted'} for ${order.tradeNo}`, {
             message: error.message,
             code: error.code
         });
+        if (error.credentialRejected === true) {
+            const reason = String(error.publicMessage || error.message || '上游拒绝该账号的登录凭据').slice(0, 500);
+            await markOrder(order._id, 'Failed', {
+                statusText: '未受理',
+                remarks: reason
+            });
+            // 写冷却：这个账号在冷却窗口内不再向学习通发起任何登录，
+            // 包括队列里其他批次的待提交订单。
+            credentialCooldown.markRejected(order.account, plainPassword, reason);
+            const stopped = await failPendingForAccount(
+                order.account,
+                `${CREDENTIAL_BLOCKED_REMARKS}（上游提示：${reason.slice(0, 120)}）`
+            );
+            logger.warn('[CourseOrderWorker] Credential rejection stopped the rest of the batch', {
+                orderId: String(order._id),
+                batchId: order.batchId || '',
+                stopped
+            });
+            return 'credential_rejected';
+        }
         if (!outcomeUnknown) {
             const reason = String(error.publicMessage || error.message || '第三方明确拒绝订单').slice(0, 500);
             await markOrder(order._id, 'Failed', {
                 statusText: '未受理',
                 remarks: error.requestSent === false ? `未提交到上游：${reason}` : reason
             });
-            return;
+            return 'failed';
         }
         const reason = unknownOutcomeReason(error);
         await markOrder(order._id, 'ReconcilePending', {
             statusText: '待核对',
             remarks: `提交结果未知${reason ? `（${reason}）` : ''}，系统不会自动重投；请等待人工或上游核对`
         });
+        return 'unknown';
     }
 }
 
@@ -192,9 +278,8 @@ async function claimAndProcess(orderId) {
         },
         { new: true }
     );
-    if (!order) return false;
-    await processClaimedOrder(order);
-    return true;
+    if (!order) return 'skipped';
+    return processClaimedOrder(order);
 }
 
 async function drainOnce() {
@@ -204,12 +289,15 @@ async function drainOnce() {
         submissionKey: { $type: 'string' },
         batchId: { $type: 'string', $ne: '' }
     })
-        .select('_id')
+        .select('_id account')
         .sort({ createTime: 1 })
         .limit(50)
         .lean();
-    await runWithConcurrency(candidates, configuredConcurrency(), (candidate) =>
-        claimAndProcess(candidate._id)
+    if (candidates.length === 0) return 0;
+    await runAccountGroups(
+        groupByAccount(candidates),
+        configuredConcurrency(),
+        (candidate) => claimAndProcess(candidate._id)
     );
     return candidates.length;
 }
@@ -291,6 +379,8 @@ async function stop() {
 
 module.exports = {
     claimAndProcess,
+    // 只给单测用：验证同账号串行与凭据熔断，生产入口是 kick()/start()。
+    drainOnce,
     kick,
     processClaimedOrder,
     recoverLegacyPendingOrders,

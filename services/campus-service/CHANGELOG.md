@@ -42,6 +42,7 @@
 
 ### Reliability
 
+- Stop the library-seat waitlist from sitting on “所选范围暂无释放座位” while seats are bookable: it no longer treats the area-level `seatFree` aggregate as a gate (that number can read 0 while the seat-level endpoint still reports `FREE`), it sorts rooms by `seatFree` and scans up to twelve of them with `refresh: true`, and it retries the area query without `floorId` when the school returns nothing for that floor. Rejections are now classified instead of all being retried as “someone took it”: an existing reservation for the window is reported as success, a quota/credit refusal stops the task with the reason, and an unopened booking window keeps waiting.
 - Keep the library-seat auto task trying for ten minutes instead of one: a submission that times out is checked against 我的预约 and resubmitted once the school confirms nothing was booked, the prewarm stage retries inside the window instead of failing the run, and the attempt budget scales with the window — so a school outage at 21:55 no longer means giving up while the queue is still moving.
 - Keep the discussion-room reschedule private unless the user ticks 公开本次申请: the form used to send `open: true` unconditionally, turning a private booking public on every reschedule.
 - Stay on the page when the unified-platform logout request fails instead of redirecting home with the platform session still valid.

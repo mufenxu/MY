@@ -46,6 +46,8 @@
   "UPSTREAM_FAILED": { "http": 502, "zh": "上游服务暂时不可用，请稍后重试。" },
   "UPSTREAM_UNAVAILABLE": { "http": 502, "zh": "上游服务暂时不可用，请稍后重试。" },
   "UPSTREAM_TIMEOUT": { "http": 504, "zh": "上游服务响应超时，请稍后重试。" },
+  "UPSTREAM_CREDENTIAL_REJECTED": { "http": 400, "zh": "上游平台拒绝了这组账号密码，请核对后再试。" },
+  "UPSTREAM_CREDENTIAL_COOLDOWN": { "http": 429, "zh": "该账号刚被上游拒绝过登录，为免冻结已暂停提交，请核对密码后稍后再试。" },
   "UPSTREAM_NOT_CONFIGURED": { "http": 503, "zh": "内部服务未配置。" },
   "SERVICE_UNAVAILABLE": { "http": 503, "zh": "服务暂时不可用，请稍后重试。" },
   "NOT_READY": { "http": 503, "zh": "服务尚未就绪，请稍后重试。" },

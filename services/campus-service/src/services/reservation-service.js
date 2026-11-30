@@ -1248,6 +1248,23 @@ export function createReservationService({
       await repository.finishLibrarySeatWaitlist(user.id, task.id, result, nowValue);
       return result;
     }
+    // 学校明确拒绝（次数上限 / 信用 / 已有其它预约）时停止任务并告知原因，
+    // 否则每 20 秒重试一次永远不会成功的请求，用户只会看到“一直候补中”。
+    if (scanResult.status === "failed") {
+      const result = {
+        status: "failed",
+        message: scanResult.message || "候补已停止。",
+        areaName: null,
+        seatId: null,
+        seatLabel: null
+      };
+      await repository.finishLibrarySeatWaitlist(user.id, task.id, result, nowValue);
+      logger.info("audit_library_seat_waitlist_failed", { actorUserId: user.id, taskId: task.id });
+      await notifyLibrarySeatWaitlist(user, task, result).catch((error) => {
+        logger.warn("library_seat_waitlist_notify_failed", { taskId: task.id, error: error?.message });
+      });
+      return result;
+    }
     await repository.updateLibrarySeatWaitlist(user.id, task.id, {
       status: "listening",
       last_message: scanResult.message || null,

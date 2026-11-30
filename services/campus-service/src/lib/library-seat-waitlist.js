@@ -199,11 +199,56 @@ function areaList(payload) {
   return Array.isArray(payload?.areas) ? payload.areas : [];
 }
 
+function minuteOfTime(text) {
+  const match = String(text || "").match(/(?:^|\s)(\d{1,2}):(\d{2})/);
+  return match ? Number(match[1]) * 60 + Number(match[2]) : null;
+}
+
+/** 学校「已预约/次数上限/信用」这类拒绝重试永远不会成功，要及时停机而不是空转。 */
+function fatalRejection(error) {
+  if (error?.code === "LIBRARY_SEAT_RATE_LIMITED") return false;
+  return /预约次数|次数已达|已达.{0,4}上限|超出.{0,4}上限|信用|违约|黑名单|已被限制|暂停预约/.test(
+    stringValue(error?.message)
+  );
+}
+
+/** 学校尚未放号，属于正常等待，不是失败。 */
+function notOpenYet(error) {
+  if (error?.code === "LIBRARY_SEAT_NOT_OPEN") return true;
+  return /未开放|尚未开放|暂未开放|未到.{0,6}(?:预约|开放)时间|不在.{0,6}预约时间/.test(stringValue(error?.message));
+}
+
+/**
+ * 找「我的预约」里与该时段相关的记录。
+ * 学校拒单很可能只是因为上一次提交其实已经成功（响应超时/重复提交），必须先对账。
+ */
+function matchReservation(rows, task) {
+  const sameDate = (value) => String(value || "").slice(0, 10) === String(task.date || "");
+  const active = (Array.isArray(rows) ? rows : []).filter((row) => row
+    && sameDate(row.date)
+    && ["RESERVE", "CHECK_IN", "LEAVE"].includes(String(row.status || "").toUpperCase()));
+  const windowOf = (row) => ({ start: minuteOfTime(row.startTime), end: minuteOfTime(row.endTime) });
+  const usable = active.filter((row) => {
+    const { start, end } = windowOf(row);
+    return start !== null && end !== null;
+  });
+  const covering = usable.find((row) => {
+    const { start, end } = windowOf(row);
+    return start <= task.startMinute && end >= task.endMinute;
+  });
+  if (covering) return { kind: "covering", row: covering };
+  const overlapping = usable.find((row) => {
+    const { start, end } = windowOf(row);
+    return start < task.endMinute && end > task.startMinute;
+  });
+  return overlapping ? { kind: "overlap", row: overlapping } : null;
+}
+
 export async function scanLibrarySeatWaitlist({
   task,
   client,
   now = new Date(),
-  maxAreasPerScan = 5,
+  maxAreasPerScan = 12,
   maxAttemptsPerScan = 3
 } = {}) {
   const plan = librarySeatWaitlistRunPlan(task, now);
@@ -218,17 +263,51 @@ export async function scanLibrarySeatWaitlist({
     currentPage: 1,
     pageSize: 50
   });
-  const candidates = areaList(areasPayload)
-    .filter((area) => Number(area?.seatFree) > 0)
+  let allAreas = areaList(areasPayload).filter((area) => area && area.id);
+  if (!allAreas.length && task.floorId) {
+    // 学校对 floorId 的处理并不稳定，楼层参数查空时退回到整馆再按 floorId 客户端过滤。
+    const fallbackPayload = await client.listAreas({
+      venueId: task.venueId,
+      date: task.date,
+      startMinute: task.startMinute,
+      endMinute: task.endMinute,
+      currentPage: 1,
+      pageSize: 50
+    });
+    allAreas = areaList(fallbackPayload).filter((area) => area && area.id);
+  }
+  // 学校返回的 seatFree 是整区聚合值，实测会出现「整层 seatFree 全是 0、但座位级接口仍是 FREE」，
+  // 所以它只能用来排序，不能用来决定「要不要查座位」，否则永远停在“暂无释放座位”。
+  const floorAreas = task.floorId
+    ? allAreas.filter((area) => String(area.floorId || "") === String(task.floorId))
+    : [];
+  const candidates = (floorAreas.length ? floorAreas : allAreas)
+    .slice()
+    .sort((a, b) => Number(b.seatFree) - Number(a.seatFree))
     .slice(0, Math.max(1, Math.trunc(maxAreasPerScan) || 1));
 
   if (!candidates.length) {
-    return { status: "listening", message: "所选范围暂无释放座位，继续监听。" };
+    return { status: "listening", message: "所选楼层暂无可查询的阅览区，继续监听。" };
   }
 
   let attempts = 0;
   let lastConflictMessage = null;
+  let scannedSeats = false;
+  let reservationChecked = false;
+  let reservationMatch = null;
   const attemptLimit = Math.max(1, Math.trunc(maxAttemptsPerScan) || 1);
+  const lookupReservation = async () => {
+    if (reservationChecked) return reservationMatch;
+    reservationChecked = true;
+    if (typeof client.getMyReservations !== "function") return null;
+    try {
+      reservationMatch = matchReservation(await client.getMyReservations(), task);
+    } catch {
+      reservationMatch = null;
+    }
+    return reservationMatch;
+  };
+
   for (const area of candidates) {
     if (attempts >= attemptLimit) break;
     const seats = await client.getSeats({
@@ -236,8 +315,10 @@ export async function scanLibrarySeatWaitlist({
       date: task.date,
       startMinute: task.startMinute,
       endMinute: task.endMinute,
-      amPm: 0
+      amPm: 0,
+      refresh: true
     });
+    scannedSeats = true;
     const freeSeat = pickLibrarySeatWaitlistFreeSeat(
       seats,
       task.minLabel,
@@ -263,17 +344,46 @@ export async function scanLibrarySeatWaitlist({
         }
       };
     } catch (error) {
+      if (error?.status !== 409) throw error;
       attempts += 1;
-      if (error?.status === 409) {
-        lastConflictMessage = error.message || "所选座位刚被他人预约，继续监听其他座位。";
-        continue;
+      lastConflictMessage = error.message || "所选座位刚被他人预约，继续监听其他座位。";
+      // 学校拒单不等于没约到：先核对「我的预约」，避免重复提交把自己卡在监听中。
+      const existing = await lookupReservation();
+      if (existing?.kind === "covering") {
+        return {
+          status: "success",
+          message: "该时段已存在有效预约，无需重复提交。",
+          seat: {
+            areaId: area.id,
+            areaName: stringValue(existing.row.roomName, stringValue(area.name, "阅览区")),
+            seatId: stringValue(existing.row.seatId),
+            seatLabel: stringValue(existing.row.seatLabel, stringValue(freeSeat.label, freeSeat.id))
+          }
+        };
       }
-      throw error;
+      if (existing?.kind === "overlap") {
+        const start = stringValue(existing.row.startTime);
+        const end = stringValue(existing.row.endTime);
+        return {
+          status: "failed",
+          message: `该时段已有其它预约（${start} - ${end}），候补已停止，请到「我的预约」确认。`
+        };
+      }
+      if (notOpenYet(error)) {
+        return { status: "waiting", message: "学校尚未开放该时段预约，继续等待放号。" };
+      }
+      if (fatalRejection(error)) {
+        return { status: "failed", message: `候补已停止：${lastConflictMessage}` };
+      }
+      continue;
     }
+  }
+  if (!scannedSeats) {
+    return { status: "listening", message: "所选范围暂无可查询的座位，继续监听。" };
   }
   return {
     status: "listening",
-    message: lastConflictMessage || "所选范围暂无可预约座位，继续监听。"
+    message: lastConflictMessage || "所选号段暂无空位，继续监听。"
   };
 }
 

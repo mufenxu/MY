@@ -4,6 +4,7 @@ const CourseOrderBatch = require('../models/CourseOrderBatch');
 const CourseCategory = require('../models/CourseCategory');
 const PlatformConfig = require('../models/PlatformConfig');
 const mxPlatform = require('../utils/mxPlatform');
+const credentialCooldown = require('../utils/credentialCooldown');
 const logger = require('../utils/logger');
 const { encrypt, decrypt } = require('../utils/crypto');
 const { escapeRegex } = require('../utils/helpers');
@@ -14,6 +15,29 @@ const { fail } = require('../utils/respond');
 // 全局记录正在进行的查课账号（同分类同账号防止并发多次向第三方发起请求）
 const activeQueries = new Set();
 
+/**
+ * 账号刚被上游判定凭据错误时，直接拒绝下一次查课/提交，不再打上游。
+ *
+ * 这不是普通的频率限制：学习通对同一账号连续失败登录有计数，继续试会把账号
+ * 真的冻结。所以文案里必须给出可执行的下一步，而不是笼统的「稍后再试」。
+ */
+function rejectIfCoolingDown(res, user, pass) {
+    const cooldown = credentialCooldown.read(user, pass);
+    if (!cooldown) return false;
+
+    const minutes = Math.max(1, Math.ceil(cooldown.remainingMs / 60000));
+    const detail = cooldown.message ? `上游提示：${cooldown.message}。` : '';
+    const scopeHint = cooldown.scope === 'account'
+        ? '该账号短时间内失败次数过多'
+        : '这组账号密码刚被上游拒绝';
+    fail(res, {
+        status: 429,
+        code: 'UPSTREAM_CREDENTIAL_COOLDOWN',
+        message: `${detail}${scopeHint}，为免被平台冻结，${minutes} 分钟内不再向学习通提交登录；请核对密码，或先到学习通官网/APP 解冻。`,
+        retryAfter: Math.ceil(cooldown.remainingMs / 1000)
+    });
+    return true;
+}
 
 // 生成安全的订单号（crypto 随机，防碰撞）
 function generateTradeNo() {
@@ -96,6 +120,7 @@ exports.queryCourseList = async (req, res) => {
         if (!user || !pass || !categoryId) {
             return res.status(400).json({ code: 400, message: '缺少账号、密码或者平台信息' });
         }
+        if (rejectIfCoolingDown(res, user, pass)) return;
 
         const category = await CourseCategory.findById(categoryId);
         if (!category) {
@@ -154,6 +179,8 @@ exports.queryCourseList = async (req, res) => {
                      data: normalizedData,
                      _raw: mxResult
                  });
+                 // 能查到课程就证明这组凭据有效，解除之前因误判/改密留下的冷却。
+                 credentialCooldown.clear(user, pass);
             } else {
                  const errorMsg = mxResult?.msg || mxResult?.message || '该账号下未查询到有效课程';
                  return fail(res, { status: 400, code: 'INVALID_PARAMETER', message: errorMsg });
@@ -163,6 +190,22 @@ exports.queryCourseList = async (req, res) => {
             activeQueries.delete(queryKey);
         }
     } catch (error) {
+        if (error.code === 'UPSTREAM_CREDENTIAL_REJECTED') {
+            // 上游明确拒绝凭据：写冷却，后续请求不再打到上游。
+            credentialCooldown.markRejected(
+                req.body.user,
+                req.body.pass,
+                error.publicMessage || error.message
+            );
+            logger.warn('[QueryCourse] Upstream rejected the credential', {
+                account: String(req.body.user || '').slice(0, 64)
+            });
+            return fail(res, {
+                status: 400,
+                code: 'UPSTREAM_CREDENTIAL_REJECTED',
+                message: `${error.publicMessage || '账号或密码错误'}。请核对密码后再试；连续输错会导致学习通账号被临时冻结。`
+            });
+        }
         logger.error(`[QueryCourse] ${error.message}`, { stack: error.stack });
         res.status(500).json({ code: 500, message: '服务器内部错误，请稍后重试' });
     }
@@ -182,6 +225,8 @@ exports.submitOrder = async (req, res) => {
         if (courseList.length > 20) {
             return res.status(400).json({ code: 400, message: '单次最多提交20门课程' });
         }
+        // 查课阶段刚被上游判定凭据错误时，这里直接拦住：入队只会让 worker 再打一遍上游。
+        if (rejectIfCoolingDown(res, user, pass)) return;
 
         const category = await CourseCategory.findById(categoryId);
         if (!category) {
