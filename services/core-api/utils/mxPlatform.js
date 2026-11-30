@@ -2,9 +2,20 @@ const axios = require('axios');
 const PlatformConfig = require('../models/PlatformConfig');
 const logger = require('./logger');
 
+// 通用同步上游请求：网关默认 15 秒预算，留在 10 秒以内，保证业务服务先于网关
+// 给出可读的错误。
 function getRequestTimeoutMs() {
     const parsed = Number.parseInt(process.env.MX_REQUEST_TIMEOUT_MS || '10000', 10);
     return Number.isFinite(parsed) ? Math.min(Math.max(parsed, 1000), 14000) : 10000;
+}
+
+// 查课专用：上游要先登录一次学习通再拉课程，实测经常 10~20 秒。默认 10 秒会让
+// 「密码错误」这种明确答复还没回来就先超时，用户只能看到「网络请求失败」并反复点击。
+// 这条路径在网关里单独放宽到 30 秒（router.mjs 的 CORE_SLOW_PATH_TIMEOUT_MS），
+// 小程序请求超时 35 秒，这里取 25 秒，逐层放大、每层都留 5 秒余量。
+function getQueryTimeoutMs() {
+    const parsed = Number.parseInt(process.env.MX_QUERY_TIMEOUT_MS || '25000', 10);
+    return Number.isFinite(parsed) ? Math.min(Math.max(parsed, 1000), 28000) : 25000;
 }
 
 // 下单由后台任务异步执行，不占用网关的同步请求预算，所以单独给更长的超时（默认恢复为
@@ -49,7 +60,7 @@ function notSentError(publicMessage, code, cause) {
 // 这里只做「是不是凭据被拒」的归类，不改写原文：原文仍会写进订单备注给用户看。
 // 两个词必须同时出现才算，避免把「该账号下未查询到有效课程」「该账号已存在订单」误判。
 const CREDENTIAL_SUBJECT = /密码|账号|帐号|账户|帐户|登录|登陆/;
-const CREDENTIAL_REJECTION = /错误|不正确|不对|失败|无效|不存在|冻结|锁定|封禁|禁用|停用|异常/;
+const CREDENTIAL_REJECTION = /错误|不正确|不对|有误|有错|失败|无效|不存在|冻结|锁定|封禁|禁用|停用|异常/;
 
 function upstreamMessageOf(response) {
     return String(response?.msg || response?.message || response?.error || '').trim();
@@ -244,7 +255,7 @@ async function queryCourses(school, user, pass, category) {
     }
 
     logger.info(`[Platform Query] Channel: ${channel}, URL: ${url}, User: ${user}`);
-    const res = await platformRequest(url, data);
+    const res = await platformRequest(url, data, { timeoutMs: getQueryTimeoutMs() });
     logger.debug('[Platform Result]', { code: res?.code });
 
     // 凭据被拒时立即刹车：不要让调用方把它当成「没查到课程」继续重试。
@@ -642,5 +653,6 @@ module.exports = {
     retryOrder,
     isCredentialRejection,
     getRequestTimeoutMs,
+    getQueryTimeoutMs,
     getSubmitTimeoutMs
 };

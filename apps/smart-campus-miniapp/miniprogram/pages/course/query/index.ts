@@ -9,6 +9,12 @@ const ORDER_IDEMPOTENCY_STORAGE_KEY = 'course_order_idempotency_v1'
 const CREDENTIAL_LOCK_MS = 60 * 1000
 // 查课超时大多发生在上游登录学习通的过程中，不是本地网络问题，同样不能鼓励重试。
 const UPSTREAM_SLOW_LOCK_MS = 30 * 1000
+// 必须明显大于后端打上游的超时（MX_QUERY_TIMEOUT_MS，默认 25 秒）和网关给这条
+// 路径的 30 秒预算，否则上游刚给出「密码错误」的答复，小程序已经先超时，
+// 用户只会看到「网络请求失败」。
+const QUERY_TIMEOUT_MS = 35 * 1000
+// 上游登录通常在 8 秒内回不来，过这个点给一句解释，避免用户以为页面卡死。
+const QUERY_SLOW_HINT_MS = 8 * 1000
 
 function hashSubmissionPayload(value: unknown): string {
   const text = JSON.stringify(value)
@@ -55,6 +61,7 @@ Page({
   queriedRevision: -1,
   // 本地重试闸门：到点之前不允许再点「立即查询」，避免把上游的失败登录刷成封号。
   queryCooldownUntil: 0,
+  queryHintTimer: 0 as any,
   data: {
     platforms: [] as any[],
     platformIndex: null as number | null,
@@ -66,6 +73,7 @@ Page({
     pass: '',
 
     querying: false,
+    querySlow: false,
     submitting: false,
     queried: false,
 
@@ -76,6 +84,10 @@ Page({
   onLoad() {
     logger.debug('Course Query Page Loaded', undefined, 'CourseQuery')
     this.fetchPlatforms()
+  },
+
+  onUnload() {
+    this.clearQueryHint()
   },
 
   async fetchPlatforms() {
@@ -141,6 +153,22 @@ Page({
     this.setData({ [field]: value })
   },
 
+  startQueryHint() {
+    this.clearQueryHint()
+    this.queryHintTimer = setTimeout(() => {
+      this.queryHintTimer = 0
+      if (this.data.querying) this.setData({ querySlow: true })
+    }, QUERY_SLOW_HINT_MS)
+  },
+
+  clearQueryHint() {
+    if (this.queryHintTimer) {
+      clearTimeout(this.queryHintTimer)
+      this.queryHintTimer = 0
+    }
+    if (this.data.querySlow) this.setData({ querySlow: false })
+  },
+
   async onQuery() {
     if (this.data.querying || this.data.submitting) return
 
@@ -169,6 +197,7 @@ Page({
     this.invalidateQuery()
     const revision = this.formRevision
     this.setData({ querying: true })
+    this.startQueryHint()
 
     try {
       const res = await request<any>('/course-order/query', 'POST', {
@@ -176,7 +205,12 @@ Page({
         school,
         user,
         pass
-      }, false, { showRateLimitModal: false });
+      }, false, {
+        showRateLimitModal: false,
+        // 页面自己会弹窗说明原因，关掉 request 层的通用「请求超时」toast。
+        showNetworkToast: false,
+        timeout: QUERY_TIMEOUT_MS
+      });
 
       // 表单变化后返回的旧查课结果不能再用于当前账号或平台下单。
       if (revision !== this.formRevision) return
@@ -230,22 +264,36 @@ Page({
         return
       }
 
-      if (/超时|timeout|timed out/i.test(message)) {
-        this.queryCooldownUntil = Date.now() + UPSTREAM_SLOW_LOCK_MS
+      // 同一账号上一次查询还没结束：后端会用 429 拦住，别提示成网络故障。
+      if (errorCode === '429') {
         wx.showModal({
-          title: '上游响应较慢',
-          content: '学习通登录通常需要 10~20 秒。请不要连续点击「立即查询」，重复提交会被判定为异常登录。请 30 秒后再试。',
+          title: '查询正在进行',
+          content: message || '上一次查询还没有结束，请等结果，不要重复点击。',
           showCancel: false
         })
         return
       }
 
+      // wx.request 的超时文案是 `request:fail fail:time out`（中间带空格），
+      // 后端透传的是 `... timed out`，两种都要认，否则会落到最笼统的「网络请求失败」。
+      if (errorCode === 'UPSTREAM_TIMEOUT' || /超时|time\s*out|timed\s*out/i.test(message)) {
+        this.queryCooldownUntil = Date.now() + UPSTREAM_SLOW_LOCK_MS
+        wx.showModal({
+          title: '登录上游超时',
+          content: '上游登录学习通通常需要 10~20 秒，这次没在时限内返回。查询可能仍在上游进行，反复点击会被判定为异常登录。请 30 秒后再试；若多次超时，先确认密码是否输错。',
+          showCancel: false
+        })
+        return
+      }
+
+      const networkFailure = !errorCode && /request:fail/i.test(message)
       wx.showModal({
-        title: '网络请求失败',
+        title: networkFailure ? '网络连接失败' : '查询失败',
         content: message || '请检查网络或稍后再试',
         showCancel: false
       })
     } finally {
+      this.clearQueryHint()
       this.setData({ querying: false })
     }
   },

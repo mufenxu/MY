@@ -37,6 +37,15 @@ const PLATFORM_SERVICE_NAME = 'platform-api';
 // 之前这串路径直接写死在 proxyRequest 里，改路径就会静默退回默认 15 秒。
 const LONG_RUNNING_PATHS = new Set(['/api/user/ai/question-analysis']);
 
+// 同步查课要等上游登录一次学习通，实测经常 10~20 秒。默认 15 秒会在业务服务
+// 拿到「密码错误」这类明确答复之前先把请求判成 504，用户看到的是"上游超时"而不是
+// 真正的原因。只放宽这一条路径，不动全局预算。
+// 两个键分别是：路由前缀重写后的路径，以及按 core 独立域名直连时未重写的路径。
+const CORE_SLOW_PATH_TIMEOUT_MS = new Map([
+  ['/api/course-order/query', 30_000],
+  ['/api/core/course-order/query', 30_000],
+]);
+
 /**
  * 网关的服务分发表。
  *
@@ -507,6 +516,12 @@ export function createPlatformRouter({
     }
     if (!route && service === 'exam' && method === 'POST' && LONG_RUNNING_PATHS.has(pathname)) {
       return examAiTimeout;
+    }
+    const slowCoreTimeout = service === 'core' && method === 'POST'
+      ? CORE_SLOW_PATH_TIMEOUT_MS.get(pathname)
+      : null;
+    if (slowCoreTimeout) {
+      return Math.min(Math.max(slowCoreTimeout, PROXY_TIMEOUT_MIN_MS), PROXY_TIMEOUT_MAX_MS);
     }
     return upstreamTimeout;
   }

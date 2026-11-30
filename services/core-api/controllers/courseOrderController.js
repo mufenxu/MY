@@ -206,6 +206,21 @@ exports.queryCourseList = async (req, res) => {
                 message: `${error.publicMessage || '账号或密码错误'}。请核对密码后再试；连续输错会导致学习通账号被临时冻结。`
             });
         }
+        // 上游登录学习通超时：这不是客户端网络故障，也不能当成「账号密码没错」。
+        // 直接把 504 和「不要连续点击」的理由说清楚，避免用户靠重试把账号试进冻结。
+        if (error.code === 'UPSTREAM_TIMEOUT'
+            || error.code === 'ECONNABORTED'
+            || error.code === 'ETIMEDOUT') {
+            logger.warn('[QueryCourse] Upstream login timed out', {
+                account: String(req.body.user || '').slice(0, 64),
+                code: error.code
+            });
+            return fail(res, {
+                status: 504,
+                code: 'UPSTREAM_TIMEOUT',
+                message: '上游登录学习通超时，暂时拿不到课程列表。这次查询可能仍在上游进行，请不要连续点击；等 1 分钟后再试。'
+            });
+        }
         logger.error(`[QueryCourse] ${error.message}`, { stack: error.stack });
         res.status(500).json({ code: 500, message: '服务器内部错误，请稍后重试' });
     }

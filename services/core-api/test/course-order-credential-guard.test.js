@@ -77,7 +77,8 @@ test('凭据类上游文案被识别，课程与订单类提示不被误判', ()
         { code: -1, msg: '账号密码错误，账号已被冻结' },
         { code: -1, msg: '该账号已被锁定，请稍后再试' },
         { code: -1, msg: '登录失败，请检查账号密码' },
-        { code: 0, msg: '密码不正确' }
+        { code: 0, msg: '密码不正确' },
+        { code: 0, msg: '您输入的学习通密码有误' }
     ];
     for (const response of rejections) {
         assert.equal(mxPlatform.isCredentialRejection(response), true, response.msg);

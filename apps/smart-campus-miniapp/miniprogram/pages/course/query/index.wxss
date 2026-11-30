@@ -217,6 +217,15 @@ page {
   opacity: 0.85;
 }
 
+/* 上游登录学习通常在 10 秒以上，超过 8 秒给一句解释，避免用户以为页面卡死 */
+.query-hint {
+  margin-top: 16rpx;
+  font-size: 24rpx;
+  line-height: 1.5;
+  color: var(--text-sub);
+  text-align: center;
+}
+
 /* Result Section */
 .result-section {
   opacity: 0;

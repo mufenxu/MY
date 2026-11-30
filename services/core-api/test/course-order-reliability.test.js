@@ -252,3 +252,20 @@ test('upstream timeout remains below the synchronous gateway budget by default',
         else process.env.MX_REQUEST_TIMEOUT_MS = previous;
     }
 });
+
+// 查课要等上游登录学习通，预算必须「上游 25 秒 < 网关 30 秒 < 小程序 35 秒」逐层放大，
+// 否则上游返回的「密码错误」还没到，外层就先把它变成超时，用户只会反复重试。
+test('course query timeout leaves room for the upstream login before the gateway budget', () => {
+    const previous = process.env.MX_QUERY_TIMEOUT_MS;
+    try {
+        delete process.env.MX_QUERY_TIMEOUT_MS;
+        assert.equal(mxPlatform.getQueryTimeoutMs(), 25000);
+        process.env.MX_QUERY_TIMEOUT_MS = '99999';
+        assert.equal(mxPlatform.getQueryTimeoutMs(), 28000);
+        process.env.MX_QUERY_TIMEOUT_MS = '1';
+        assert.equal(mxPlatform.getQueryTimeoutMs(), 1000);
+    } finally {
+        if (previous === undefined) delete process.env.MX_QUERY_TIMEOUT_MS;
+        else process.env.MX_QUERY_TIMEOUT_MS = previous;
+    }
+});

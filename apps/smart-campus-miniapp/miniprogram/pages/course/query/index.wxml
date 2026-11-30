@@ -47,6 +47,10 @@
       <text wx:if="{{!querying}}">立即查询</text>
       <text wx:else>查询中...</text>
     </button>
+
+    <view class="query-hint" wx:if="{{querying && querySlow}}">
+      正在登录学习通，通常需要 10~20 秒，请勿重复点击
+    </view>
   </view>
 
   <!-- 查询结果 -->
