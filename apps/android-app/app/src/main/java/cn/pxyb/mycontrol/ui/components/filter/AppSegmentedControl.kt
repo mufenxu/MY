@@ -39,7 +39,13 @@ import androidx.compose.ui.unit.dp
 import cn.pxyb.mycontrol.ui.theme.AppHaptics
 import cn.pxyb.mycontrol.ui.theme.MotionTokens
 
-/** 页内单选采用独立胶囊，宽屏保持紧凑，文字和数量可按可用宽度换行。 */
+/**
+ * 页内单选采用独立胶囊，宽屏保持紧凑，文字和数量可按可用宽度换行。
+ *
+ * 只用于「同一层级、原地切换内容」的视图切换（Role.Tab / selectableGroup 语义）。
+ * 不要拿它当页面跳转入口：已选中项的点按会被下方 `if (!active)` 静默忽略，
+ * 一旦串联到导航，第一项就会变成点了没有任何反应的死按钮。
+ */
 @Composable
 fun <T> AppSegmentedControl(
     options: List<T>,
