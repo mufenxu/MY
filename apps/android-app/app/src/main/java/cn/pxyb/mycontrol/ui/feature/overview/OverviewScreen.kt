@@ -46,6 +46,7 @@ import cn.pxyb.mycontrol.data.ExternalApplication
 import cn.pxyb.mycontrol.data.ApiException
 import cn.pxyb.mycontrol.data.ExternalApplicationLaunch
 import cn.pxyb.mycontrol.data.HomeQuickAction
+import cn.pxyb.mycontrol.data.TodoTask
 import cn.pxyb.mycontrol.ui.components.dialog.AppConfirmDialog
 import cn.pxyb.mycontrol.ui.components.display.AppActionRow
 import cn.pxyb.mycontrol.ui.components.feedback.AppFeedbackBanner
@@ -94,6 +95,8 @@ fun OverviewScreen(
     onOpenWaterValve: () -> Unit = {},
     onOpenAccountManagement: () -> Unit = {},
     onOpenMediaDownload: () -> Unit = {},
+    onOpenTodo: (TodoTask) -> Unit,
+    onSetTodoCompleted: (String, Boolean, () -> Unit) -> Unit,
     onUpdateQuickActions: (List<HomeQuickAction>, Set<HomeQuickAction>) -> Unit,
     requestExternalApplicationLaunch: suspend (String) -> ExternalApplicationLaunch,
     focusedApplicationId: String? = null,
@@ -274,7 +277,7 @@ fun OverviewScreen(
             item(key = "overview-workspace") {
                 AppSectionColumns(
                     leadingWeight = 1.6f,
-                    leading = { HomeScheduleCard(state, onOpenWorkspace) },
+                    leading = { HomeScheduleCard(state, onOpenWorkspace, onOpenTodo, onSetTodoCompleted) },
                     trailing = quickActions,
                 )
             }

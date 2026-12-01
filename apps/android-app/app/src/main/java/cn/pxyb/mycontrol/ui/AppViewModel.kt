@@ -86,6 +86,8 @@ import cn.pxyb.mycontrol.ui.feature.search.GlobalSearchItem
 import cn.pxyb.mycontrol.ui.feature.search.SearchDestination
 import cn.pxyb.mycontrol.ui.feature.search.toGlobalSearchUiState
 import cn.pxyb.mycontrol.ui.feature.todos.TodoController
+import cn.pxyb.mycontrol.ui.feature.tools.RelayFeedback
+import cn.pxyb.mycontrol.ui.feature.tools.RelayFeedbackStateHolder
 import cn.pxyb.mycontrol.ui.feature.tools.toToolsUiState
 import cn.pxyb.mycontrol.ui.feature.updates.AppUpdateStateHolder
 import cn.pxyb.mycontrol.ui.feature.workspace.toTodayUiState
@@ -102,6 +104,7 @@ import cn.pxyb.mycontrol.update.AppUpdateManager
 import cn.pxyb.mycontrol.widget.CourseWidgetProvider
 import cn.pxyb.mycontrol.widget.MyControlWidgetProvider
 import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -124,6 +127,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 enum class QrScanDestination { Login, Authenticator, WaterValve, Unsupported }
 
@@ -223,7 +227,8 @@ class AppViewModel(
     val entryState = deriveState(AppUiState::toEntryUiState)
     val overviewState = deriveState(campusData.state) { state, campus -> state.toOverviewUiState(campus) }
     val operationsState = deriveState(campusData.state) { state, campus -> state.toOperationsUiState(campus) }
-    val toolsState = deriveState(AppUiState::toToolsUiState)
+    private val relayFeedback = RelayFeedbackStateHolder(viewModelScope, ::forceReauthentication)
+    val toolsState = deriveState(relayFeedback.state, AppUiState::toToolsUiState)
     val projectsState = deriveState(AppUiState::toProjectsUiState)
     val profileState = deriveState(AppUiState::toProfileUiState)
     val dailyNewsState = deriveState(AppUiState::toDailyNewsUiState)
@@ -962,6 +967,7 @@ class AppViewModel(
     }
 
     private fun cancelAccountRequests() {
+        relayFeedback.reset()
         searchTargetMutable.value = null
         activeWorkspaceSection = null
         networkRecoveryJob?.cancel()
@@ -2136,10 +2142,42 @@ class AppViewModel(
         deviceId: String,
         relayId: String,
         enabled: Boolean,
-    ) = runAction("relay:$deviceId:$relayId", "继电器指令已发送。") {
-        api.iot.controlIotRelay(deviceId, relayId, enabled)
-        mutableState.update { it.copy(iot = api.iot.dashboard()) }
-        publishWidget()
+    ) {
+        val action = "relay:$deviceId:$relayId"
+        actions.run(action) {
+            relayFeedback.set(action, null)
+            val requestedAt = api.iot.controlIotRelay(deviceId, relayId, enabled)
+            relayFeedback.set(action, RelayFeedback.Waiting)
+            try {
+                val expected = if (enabled) "ON" else "OFF"
+                val reportedDevices = requestedAt?.let { sentAt ->
+                    withTimeoutOrNull(8_000) {
+                        var devices = api.iot.readDevices()
+                        while (devices.none { device ->
+                            device.id == deviceId && device.relays[relayId] == expected &&
+                                (device.relayReportedAt[relayId] ?: 0L) > sentAt
+                        }) {
+                            delay(1_000)
+                            devices = api.iot.readDevices()
+                        }
+                        devices
+                    }
+                }
+                if (reportedDevices != null) {
+                    mutableState.update { it.copy(iot = it.iot?.copy(devices = reportedDevices)) }
+                    relayFeedback.set(action, null)
+                    publishWidget()
+                }
+            } catch (error: IOException) {
+                // 指令已提交，读取设备状态失败时保留“状态未确认”。
+            } catch (error: ApiException) {
+                if (cn.pxyb.mycontrol.data.shouldInvalidatePlatformSession(error.status, error.code)) throw error
+            } finally {
+                if (relayFeedback.state.value[action] == RelayFeedback.Waiting) {
+                    relayFeedback.set(action, RelayFeedback.Unconfirmed)
+                }
+            }
+        }
     }
 
     fun revokeSession(nonce: String, confirmation: suspend () -> Boolean) = accountSecurity.revokeSession(nonce, confirmation)

@@ -179,13 +179,15 @@ fun ToolsScreen(
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             ToolSectionTitle("设备与开关", "常用灯光与插座", ColorTokens.Amber.foreground)
             targets.forEach { target ->
+                val action = "relay:${target.deviceId}:${target.relayId}"
                 ModernRelayCard(
                     target = target,
                     device = iot?.devices?.firstOrNull { it.id == target.deviceId },
                     mqttConnected = iot?.mqttConnected == true,
                     canOperate = canOperate,
-                    busy = "relay:${target.deviceId}:${target.relayId}" in state.busyActions,
-                    enabled = !state.busyActions.blocksAction("relay:${target.deviceId}:${target.relayId}"),
+                    busy = action in state.busyActions,
+                    feedback = state.relayFeedback[action],
+                    enabled = !state.busyActions.blocksAction(action),
                     onControlRelay = onControlRelay,
                 )
             }
@@ -665,6 +667,7 @@ private fun ModernRelayCard(
     mqttConnected: Boolean,
     canOperate: Boolean,
     busy: Boolean,
+    feedback: RelayFeedback?,
     enabled: Boolean,
     onControlRelay: (String, String, Boolean) -> Unit,
 ) {
@@ -767,7 +770,12 @@ private fun ModernRelayCard(
                             )
                     )
                     Text(
-                        text = if (isOn) "已开启 (ON)" else "已关闭 (OFF)",
+                        text = when {
+                            !isKnown -> "暂无设备状态"
+                            feedback != null -> if (isOn) "上次上报：开启" else "上次上报：关闭"
+                            isOn -> "已开启 (ON)"
+                            else -> "已关闭 (OFF)"
+                        },
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         color = if (isOn) target.activeAccent else MaterialTheme.colorScheme.onSurface,
                     )
@@ -783,11 +791,13 @@ private fun ModernRelayCard(
                             color = target.activeAccent,
                         )
                         Text(
-                            "发送中...",
+                            if (feedback == RelayFeedback.Waiting) "等待设备上报" else "发送中...",
                             style = MaterialTheme.typography.labelSmall,
                             color = target.activeAccent,
                         )
                     }
+                } else if (feedback == RelayFeedback.Unconfirmed) {
+                    AppStatusBadge("warning", label = "状态未确认")
                 } else {
                     AppStatusBadge(
                         status = if (isOn) "online" else "healthy",

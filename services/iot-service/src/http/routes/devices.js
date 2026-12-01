@@ -75,6 +75,7 @@ function registerDeviceRoutes(app, {
         return res.status(400).json({ error: '必须提供 status 参数 (ON 或 OFF)。' });
       }
 
+      const requestedAt = Date.now();
       const publishResult = await mqttService.publishControl(deviceId, relayId, status);
       const commandId = crypto.randomUUID();
       const brokerAcknowledged = Number(publishResult?.qos) > 0;
@@ -83,6 +84,7 @@ function registerDeviceRoutes(app, {
         state: 'queued',
         brokerAcknowledged,
         deviceConfirmed: false,
+        requestedAt,
         acceptedAt: publishResult?.queuedAt || Date.now(),
         message: brokerAcknowledged
           ? 'Broker 已确认控制指令，正在等待设备遥测确认。'

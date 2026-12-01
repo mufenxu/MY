@@ -291,6 +291,7 @@ data class DeviceInfo(
     val humidity: Double?,
     val lastActive: Long?,
     val relays: Map<String, String?> = emptyMap(),
+    val relayReportedAt: Map<String, Long> = emptyMap(),
 )
 
 @Immutable

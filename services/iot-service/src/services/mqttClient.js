@@ -93,6 +93,7 @@ class MqttService extends EventEmitter {
         temp: prevDev.temp !== undefined ? prevDev.temp : null,
         hum: prevDev.hum !== undefined ? prevDev.hum : null,
         relays: {},
+        relayReportedAt: {},
         lastActive: prevDev.lastActive || null
       };
 
@@ -102,6 +103,10 @@ class MqttService extends EventEmitter {
             (prevDev.relays && prevDev.relays[relay.id] !== undefined) 
               ? prevDev.relays[relay.id] 
               : null;
+          const reportedAt = prevDev.relayReportedAt?.[relay.id];
+          if (reportedAt != null) {
+            currentLatestDevices[device.id].relayReportedAt[relay.id] = reportedAt;
+          }
         });
       }
     });
@@ -321,12 +326,12 @@ class MqttService extends EventEmitter {
       this.emit('status', this.getStatus());
     });
 
-    client.on('message', (topic, messageBuffer) => {
+    client.on('message', (topic, messageBuffer, packet) => {
       if (!this.isCurrent(version)) {
         return;
       }
 
-      this.handleMessage(topic, messageBuffer.toString());
+      this.handleMessage(topic, messageBuffer.toString(), packet?.retain === true);
     });
   }
 
@@ -356,7 +361,7 @@ class MqttService extends EventEmitter {
     this.sensorPersistTimers[deviceId] = timer;
   }
 
-  async handleMessage(topic, message) {
+  async handleMessage(topic, message, retained = false) {
     const now = Date.now();
     const config = this.settingsStore.getConfig();
     const result = processIncomingMessage({
@@ -368,7 +373,8 @@ class MqttService extends EventEmitter {
       latest: this.latest,
       discoveredTopics: this.discoveredTopics,
       discoveryTopic: config.api?.discoveryTopic?.trim(),
-      lastControlTriggeredBy: this.lastControlTriggeredBy
+      lastControlTriggeredBy: this.lastControlTriggeredBy,
+      retained
     });
 
     result.deviceStatusUpdates.forEach(({ deviceId, status }) => {

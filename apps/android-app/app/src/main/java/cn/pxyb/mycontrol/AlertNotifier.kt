@@ -268,6 +268,17 @@ class AlertNotifier(context: Context) {
         }
     }
 
+    internal fun postTestScheduleNotification(): Boolean {
+        ensureChannel()
+        return notify(
+            notificationId = TEST_SCHEDULE_ID,
+            title = "本机提醒测试",
+            body = "这是一条测试通知，用于检查「日程与提醒」通知类别。",
+            intent = DeepLinks.openIntent(appContext, destination = "today"),
+            channelId = CHANNEL_SCHEDULE,
+        )
+    }
+
     fun notifyScheduledPersonal(alert: AppAlertRecord) {
         val existing = personalStore.readAlerts()
         if (existing.any { it.id == alert.id }) return
@@ -564,6 +575,7 @@ class AlertNotifier(context: Context) {
         const val INCIDENT_BASE = 41000
         const val TASK_BASE = 42000
         const val PERSONAL_BASE = 43000
+        const val TEST_SCHEDULE_ID = 40101
     }
 }
 

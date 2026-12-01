@@ -28,34 +28,7 @@ class IotRepository internal constructor(private val http: PlatformHttpClient) {
         val runsRequest = async { if (includeAutomations) http.execute("/apps/iot/api/automations/runs?limit=20").jsonArray else JSONArray() }
         val status = statusRequest.await()
         val devicesJson = devicesRequest.await()
-        val now = System.currentTimeMillis()
-        val devices = devicesJson.keys().asSequence().mapNotNull { id ->
-            devicesJson.optJSONObject(id)?.let { item ->
-                val lastActive = item.optLongOrNull("lastActive")
-                val onlineStatus = item.nullableString("onlineStatus")
-                val relays = item.optJSONObject("relays")?.let { relayJson ->
-                    relayJson.keys().asSequence().associateWith { relayId ->
-                        relayJson.nullableString(relayId)?.uppercase()
-                    }
-                } ?: emptyMap()
-                val relayOnline = relays.isNotEmpty() && relays.values.any { it != null }
-                val online = when {
-                    item.has("online") -> item.optBoolean("online")
-                    onlineStatus?.equals("online", ignoreCase = true) == true -> true
-                    relayOnline -> true
-                    else -> lastActive != null && now - lastActive < 180_000
-                }
-                DeviceInfo(
-                    id = id,
-                    name = item.optString("name", item.optString("deviceName", id)),
-                    online = online,
-                    temperature = item.optDoubleOrNull("temperature") ?: item.optDoubleOrNull("temp"),
-                    humidity = item.optDoubleOrNull("humidity") ?: item.optDoubleOrNull("hum"),
-                    lastActive = lastActive,
-                    relays = relays,
-                )
-            }
-        }.toList()
+        val devices = parseDevices(devicesJson)
         onDevices(IotData(
             mqttConnected = status.optBoolean("mqttConnected"),
             deviceOnline = status.optBoolean("deviceOnline"),
@@ -227,14 +200,52 @@ class IotRepository internal constructor(private val http: PlatformHttpClient) {
         Unit
     }
 
-    suspend fun controlIotRelay(deviceId: String, relayId: String, enabled: Boolean): Unit = withContext(Dispatchers.IO) {
+    suspend fun controlIotRelay(deviceId: String, relayId: String, enabled: Boolean): Long? = withContext(Dispatchers.IO) {
         http.execute(
             "/apps/iot/api/devices/${encodePath(deviceId)}/relays/${encodePath(relayId)}/control",
             "POST",
             JSONObject().put("status", if (enabled) "ON" else "OFF"),
             timeoutSeconds = 15,
-        )
-        Unit
+        ).json.optLongOrNull("requestedAt")
+    }
+
+    suspend fun readDevices(): List<DeviceInfo> =
+        parseDevices(http.execute("/apps/iot/api/devices", timeoutSeconds = 3).json)
+
+    private fun parseDevices(devicesJson: JSONObject): List<DeviceInfo> {
+        val now = System.currentTimeMillis()
+        return devicesJson.keys().asSequence().mapNotNull { id ->
+            devicesJson.optJSONObject(id)?.let { item ->
+                val lastActive = item.optLongOrNull("lastActive")
+                val onlineStatus = item.nullableString("onlineStatus")
+                val relays = item.optJSONObject("relays")?.let { relayJson ->
+                    relayJson.keys().asSequence().associateWith { relayId ->
+                        relayJson.nullableString(relayId)?.uppercase()
+                    }
+                } ?: emptyMap()
+                val relayOnline = relays.isNotEmpty() && relays.values.any { it != null }
+                val online = when {
+                    item.has("online") -> item.optBoolean("online")
+                    onlineStatus?.equals("online", ignoreCase = true) == true -> true
+                    relayOnline -> true
+                    else -> lastActive != null && now - lastActive < 180_000
+                }
+                DeviceInfo(
+                    id = id,
+                    name = item.optString("name", item.optString("deviceName", id)),
+                    online = online,
+                    temperature = item.optDoubleOrNull("temperature") ?: item.optDoubleOrNull("temp"),
+                    humidity = item.optDoubleOrNull("humidity") ?: item.optDoubleOrNull("hum"),
+                    lastActive = lastActive,
+                    relays = relays,
+                    relayReportedAt = item.optJSONObject("relayReportedAt")?.let { reportedAt ->
+                        relays.keys.mapNotNull { relayId ->
+                            reportedAt.optLongOrNull(relayId)?.let { relayId to it }
+                        }.toMap()
+                    }.orEmpty(),
+                )
+            }
+        }.toList()
     }
 
     private fun sceneBody(name: String, actions: List<IotSceneAction>): JSONObject = JSONObject()

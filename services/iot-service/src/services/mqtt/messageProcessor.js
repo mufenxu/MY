@@ -136,7 +136,7 @@ function consumeMatchingControlMarker(markers, key, status, now) {
   return String(marker.triggeredBy || 'manual');
 }
 
-function applyRelayMessage(deviceId, device, relayId, message, lastControlTriggeredBy, now) {
+function applyRelayMessage(deviceId, device, relayId, message, lastControlTriggeredBy, now, retained) {
   const effects = createEffects();
   const previousStatus = device.relays[relayId];
   const status = message.trim().toUpperCase();
@@ -148,6 +148,12 @@ function applyRelayMessage(deviceId, device, relayId, message, lastControlTrigge
     now
   );
   device.relays[relayId] = status;
+  device.relayReportedAt ??= {};
+  if (retained || (status !== 'ON' && status !== 'OFF')) {
+    delete device.relayReportedAt[relayId];
+  } else {
+    device.relayReportedAt[relayId] = now;
+  }
 
   if (previousStatus !== status) {
     effects.changed = true;
@@ -157,7 +163,7 @@ function applyRelayMessage(deviceId, device, relayId, message, lastControlTrigge
   return effects;
 }
 
-function processTargetMessage({ latest, target, message, now, lastControlTriggeredBy }) {
+function processTargetMessage({ latest, target, message, now, lastControlTriggeredBy, retained }) {
   const effects = createEffects();
   const { deviceId, type, relayId } = target;
   const device = latest.devices[deviceId];
@@ -185,7 +191,8 @@ function processTargetMessage({ latest, target, message, now, lastControlTrigger
       relayId,
       message,
       lastControlTriggeredBy,
-      now
+      now,
+      retained
     ));
   }
 
@@ -201,7 +208,8 @@ function processIncomingMessage({
   latest,
   discoveredTopics,
   discoveryTopic,
-  lastControlTriggeredBy
+  lastControlTriggeredBy,
+  retained = false
 }) {
   const effects = createEffects();
   updateTopicStats(status, topic, message, now);
@@ -222,7 +230,8 @@ function processIncomingMessage({
       target,
       message,
       now,
-      lastControlTriggeredBy
+      lastControlTriggeredBy,
+      retained
     }));
   });
 

@@ -108,6 +108,7 @@ import cn.pxyb.mycontrol.ui.feature.profile.AppSettingsDialog
 import cn.pxyb.mycontrol.ui.feature.profile.ProfileScreen
 import cn.pxyb.mycontrol.ui.feature.scenes.ScenesScreen
 import cn.pxyb.mycontrol.ui.feature.search.GlobalSearchScreen
+import cn.pxyb.mycontrol.ui.feature.search.todoSearchItem
 import cn.pxyb.mycontrol.ui.feature.tools.ToolsScreen
 import cn.pxyb.mycontrol.ui.theme.MotionTokens
 import kotlin.math.abs
@@ -557,6 +558,8 @@ internal fun AuthenticatedShell(
                         },
                         onOpenAccountManagement = viewModel::openAccountManagement,
                         onOpenMediaDownload = { navigateToSubScreen(AppRoute.MediaDownload) },
+                        onOpenTodo = { task -> viewModel.openGlobalSearchResult(todoSearchItem(task)) },
+                        onSetTodoCompleted = viewModel.todos::setCompleted,
                         onUpdateQuickActions = viewModel::updateHomeQuickActions,
                         requestExternalApplicationLaunch = viewModel::createExternalApplicationLaunch,
                     )
@@ -730,6 +733,7 @@ internal fun AuthenticatedShell(
                         onBack = navigateBackFromSubScreen,
                         onRequestNotifications = onRequestNotifications,
                         onSave = viewModel::saveNotificationPreferences,
+                        username = profileState.user?.username,
                     )
                 }
                 managementRoutes(routeContext)

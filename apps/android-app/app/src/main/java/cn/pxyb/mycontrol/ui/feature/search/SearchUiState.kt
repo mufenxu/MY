@@ -5,6 +5,7 @@ import cn.pxyb.mycontrol.data.CampusWaterValve
 import cn.pxyb.mycontrol.data.DailyNews
 import cn.pxyb.mycontrol.data.ExternalApplication
 import cn.pxyb.mycontrol.data.GoogleAccountRecord
+import cn.pxyb.mycontrol.data.TodoTask
 import cn.pxyb.mycontrol.ui.AppUiState
 import cn.pxyb.mycontrol.ui.DataSection
 import cn.pxyb.mycontrol.ui.feature.campus.CampusDataUiState
@@ -23,6 +24,15 @@ data class GlobalSearchItem(
     val destination: SearchDestination,
     val focusId: String? = null,
     val featureRoute: String? = null,
+)
+
+internal fun todoSearchItem(task: TodoTask) = GlobalSearchItem(
+    id = "todo:${task.id}",
+    title = task.title,
+    detail = listOf(task.priority, task.courseRef?.name.orEmpty()).filter(String::isNotBlank).joinToString(" · "),
+    category = "个人待办",
+    destination = SearchDestination.Todos,
+    focusId = task.id,
 )
 
 @Immutable
@@ -153,18 +163,7 @@ internal fun AppUiState.toGlobalSearchUiState(
                 ),
             )
         }
-        todoSnapshot.tasks.forEach { task ->
-            add(
-                GlobalSearchItem(
-                    id = "todo:${task.id}",
-                    title = task.title,
-                    detail = listOf(task.priority, task.courseRef?.name.orEmpty()).filter(String::isNotBlank).joinToString(" · "),
-                    category = "个人待办",
-                    destination = SearchDestination.Todos,
-                    focusId = task.id,
-                ),
-            )
-        }
+        todoSnapshot.tasks.forEach { task -> add(todoSearchItem(task)) }
         campus.resourceExpiries.forEach { resource ->
             add(
                 GlobalSearchItem(

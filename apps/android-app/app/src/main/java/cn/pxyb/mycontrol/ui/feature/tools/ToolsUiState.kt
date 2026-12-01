@@ -9,7 +9,21 @@ import cn.pxyb.mycontrol.ui.AppUiState
 import cn.pxyb.mycontrol.ui.DataSection
 import cn.pxyb.mycontrol.ui.isRefreshing
 import cn.pxyb.mycontrol.ui.sectionError
+import cn.pxyb.mycontrol.ui.state.FeatureStateHolder
 import cn.pxyb.mycontrol.ui.state.actionResources
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.update
+
+enum class RelayFeedback { Waiting, Unconfirmed }
+
+internal class RelayFeedbackStateHolder(scope: CoroutineScope, onSessionExpired: (String) -> Unit) :
+    FeatureStateHolder<Map<String, RelayFeedback>>(scope, emptyMap(), onSessionExpired) {
+    override fun clearPendingState(current: Map<String, RelayFeedback>) = emptyMap<String, RelayFeedback>()
+
+    fun set(action: String, feedback: RelayFeedback?) {
+        mutableState.update { if (feedback == null) it - action else it + (action to feedback) }
+    }
+}
 
 @Immutable
 data class ToolsUiState(
@@ -21,15 +35,17 @@ data class ToolsUiState(
     val iot: IotData?,
     val unreadAlerts: Int,
     val cachedAtMillis: Long? = null,
+    val relayFeedback: Map<String, RelayFeedback> = emptyMap(),
 )
 
-internal fun AppUiState.toToolsUiState() = ToolsUiState(
+internal fun AppUiState.toToolsUiState(relayFeedback: Map<String, RelayFeedback>) = ToolsUiState(
     refreshing = isRefreshing(DataSection.Iot),
     sectionError = sectionError(DataSection.Iot),
     busyActions = actions.running.filter { "iot" in actionResources(it) }.toSet(),
     user = user,
     overview = overview,
     iot = iot,
+    relayFeedback = relayFeedback,
     unreadAlerts = alerts.activeUnreadCount(),
     cachedAtMillis = sectionLoadStates[DataSection.Iot]?.takeIf { it.fromCache }?.cachedAtMillis,
 )

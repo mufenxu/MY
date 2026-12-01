@@ -23,7 +23,7 @@ import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Checklist
-import androidx.compose.material.icons.outlined.RadioButtonUnchecked
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -49,10 +49,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cn.pxyb.mycontrol.assistant.buildPersonalAssistantSnapshot
+import cn.pxyb.mycontrol.data.TodoTask
 import cn.pxyb.mycontrol.ui.components.display.AppDivider
 import cn.pxyb.mycontrol.ui.components.display.AppActionRow
 import cn.pxyb.mycontrol.ui.components.feedback.AppFeedbackBanner
 import cn.pxyb.mycontrol.ui.components.filter.AppSegmentedControl
+import cn.pxyb.mycontrol.ui.components.layout.AppHeaderIconButton
 import cn.pxyb.mycontrol.ui.components.layout.AppPanel
 import cn.pxyb.mycontrol.ui.navigation.WorkspaceDestination
 import cn.pxyb.mycontrol.ui.theme.isAppInDarkTheme
@@ -61,7 +63,13 @@ import kotlinx.coroutines.delay
 import cn.pxyb.mycontrol.ui.components.feedback.AppCircularProgressIndicator
 
 @Composable
-internal fun HomeScheduleCard(state: OverviewUiState, onOpenWorkspace: (WorkspaceDestination) -> Unit) {
+internal fun HomeScheduleCard(
+    state: OverviewUiState,
+    onOpenWorkspace: (WorkspaceDestination) -> Unit,
+    onOpenTodo: (TodoTask) -> Unit,
+    onSetTodoCompleted: (String, Boolean, () -> Unit) -> Unit,
+) {
+    var completedTodo by remember { mutableStateOf<Pair<TodoTask, Long>?>(null) }
     var nowMillis by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -73,8 +81,9 @@ internal fun HomeScheduleCard(state: OverviewUiState, onOpenWorkspace: (Workspac
         buildPersonalAssistantSnapshot(nowMillis = nowMillis, timetable = state.timetable)
     }
     val course = state.timetable?.courses?.firstOrNull { "course:${it.id}" == snapshot.nextAction.id }
-    val pendingTodos = remember(state.todoSnapshot.tasks) {
-        state.todoSnapshot.tasks.filterNot { it.completed }.sortedBy { it.dueAt ?: Long.MAX_VALUE }
+    val completedTodoId = completedTodo?.first?.id
+    val pendingTodos = remember(state.todoSnapshot.tasks, completedTodoId) {
+        state.todoSnapshot.tasks.filterNot { it.completed || it.id == completedTodoId }.sortedBy { it.dueAt ?: Long.MAX_VALUE }
     }
     val colors = MaterialTheme.colorScheme
     val accent = if (isAppInDarkTheme()) colors.primary else cn.pxyb.mycontrol.ui.theme.HomeFocusBlue
@@ -146,30 +155,62 @@ internal fun HomeScheduleCard(state: OverviewUiState, onOpenWorkspace: (Workspac
         OverviewSectionTitle("待办", icon = Icons.Outlined.Checklist, trailing = {
             HomeTextAction("查看全部", onClick = { onOpenWorkspace(WorkspaceDestination.Todos) })
         })
-        AppPanel(onClick = { onOpenWorkspace(WorkspaceDestination.Todos) }) {
+        AppPanel {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
                 if (pendingTodos.isEmpty()) {
                     Text("暂无待办，记录下一件要完成的事", Modifier.padding(vertical = 16.dp),
                         style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                 } else pendingTodos.take(2).forEachIndexed { index, todo ->
                     if (index > 0) AppDivider()
-                    Row(Modifier.fillMaxWidth().padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Icon(Icons.Outlined.RadioButtonUnchecked, null, tint = colors.outline, modifier = Modifier.size(20.dp))
-                        Text(todo.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        val dueToday = todo.dueAt?.let {
-                            java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).toLocalDate() ==
-                                java.time.Instant.ofEpochMilli(nowMillis).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
-                        } == true
-                        if (dueToday) Text("今天到期", style = MaterialTheme.typography.labelSmall,
-                            color = cn.pxyb.mycontrol.ui.theme.ColorTokens.Amber.foreground,
-                            modifier = Modifier.clip(RoundedCornerShape(16.dp))
-                                .background(cn.pxyb.mycontrol.ui.theme.ColorTokens.Amber.container)
-                                .padding(horizontal = 8.dp, vertical = 4.dp))
+                    val overdue = todo.dueAt?.let { it < nowMillis } == true
+                    val dueToday = todo.dueAt?.let {
+                        java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).toLocalDate() ==
+                            java.time.Instant.ofEpochMilli(nowMillis).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+                    } == true
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
+                                .clickable(role = Role.Button) { onOpenTodo(todo) }
+                                .padding(vertical = 12.dp),
+                        ) {
+                            Text(todo.title, style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            when {
+                                overdue -> Text("已逾期", color = colors.error, style = MaterialTheme.typography.labelSmall)
+                                dueToday -> Text("今天到期", color = cn.pxyb.mycontrol.ui.theme.ColorTokens.Amber.foreground,
+                                    style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                        AppHeaderIconButton(
+                            icon = Icons.Outlined.Check,
+                            contentDescription = "完成「${todo.title}」",
+                            onClick = {
+                                onSetTodoCompleted(todo.id, true) {
+                                    completedTodo = todo to System.currentTimeMillis()
+                                }
+                            },
+                        )
                     }
                 }
             }
+        }
+        completedTodo?.let { (todo, completedAt) ->
+            AppFeedbackBanner(
+                message = "已完成「${todo.title}」",
+                onRetry = {
+                    onSetTodoCompleted(todo.id, false) {}
+                    completedTodo = null
+                },
+                retryText = "撤销",
+                showCloseButton = false,
+                autoDismissDurationMillis = 5_000,
+                shownAtMillis = completedAt,
+                onDismiss = { completedTodo = null },
+            )
         }
     }
 }

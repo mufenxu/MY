@@ -76,6 +76,13 @@ class TodoController(
 
     fun toggle(id: String) = mutateLocal { repository.updateTask(id, ::toggleTodoCompletion) }
 
+    fun setCompleted(id: String, completed: Boolean, afterLocalSave: () -> Unit) =
+        mutateLocal(afterLocalSave) {
+            repository.updateTask(id) { task ->
+                if (task.completed == completed) task else toggleTodoCompletion(task)
+            }
+        }
+
     fun delete(id: String, afterLocalSave: () -> Unit = {}) = mutateLocal(afterLocalSave) { repository.enqueue(TodoMutation("delete", id = id)) }
 
     private fun mutateLocal(afterLocalSave: () -> Unit = {}, block: suspend () -> Unit) {

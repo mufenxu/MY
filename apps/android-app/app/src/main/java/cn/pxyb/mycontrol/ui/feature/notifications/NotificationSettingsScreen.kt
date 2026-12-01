@@ -39,6 +39,7 @@ fun NotificationSettingsScreen(
     onBack: () -> Unit,
     onRequestNotifications: () -> Unit,
     onSave: (AlertPreferences, (String?) -> Unit) -> Unit,
+    username: String? = null,
 ) {
     var quietEnabled by rememberSaveable { mutableStateOf(preferences.quietHoursEnabled) }
     var quietStart by rememberSaveable { mutableStateOf(preferences.quietStartHour) }
@@ -81,7 +82,7 @@ fun NotificationSettingsScreen(
         contentPadding = contentPadding,
         onBack = onBack,
     ) {
-        item(key = "background-delivery") { BackgroundDeliverySettings() }
+        item(key = "background-delivery") { BackgroundDeliverySettings(username, preferences.courseReminderMinutes) }
         item(key = "permission") {
             AppPanel {
                 AppActionRow(

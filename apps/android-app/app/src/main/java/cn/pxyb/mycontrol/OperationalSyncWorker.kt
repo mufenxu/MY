@@ -7,6 +7,7 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.NetworkType
+import androidx.work.ListenableWorker
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
@@ -16,6 +17,7 @@ import cn.pxyb.mycontrol.data.ResponseSnapshotStore
 import cn.pxyb.mycontrol.data.SessionStore
 import cn.pxyb.mycontrol.data.PersonalWorkspaceStore
 import cn.pxyb.mycontrol.data.TodoRepository
+import cn.pxyb.mycontrol.data.accountStorageScope
 import cn.pxyb.mycontrol.data.mergeRemoteAlerts
 import cn.pxyb.mycontrol.assistant.buildPersonalAssistantSnapshot
 import cn.pxyb.mycontrol.assistant.buildGuardianAlerts
@@ -44,14 +46,14 @@ class OperationalSyncWorker(
         val api = PlatformApi(sessionStore, ResponseSnapshotStore(applicationContext))
         val personalStore = PersonalWorkspaceStore(applicationContext).apply { setAccount(accountUsername) }
         val alertNotifier = AlertNotifier(applicationContext).apply { setAccount(accountUsername) }
-        val syncPreferences = applicationContext.getSharedPreferences("operational_sync", Context.MODE_PRIVATE)
+        val syncPreferences = applicationContext.getSharedPreferences(OperationalSyncScheduler.PREFERENCES_NAME, Context.MODE_PRIVATE)
         val fullSyncKey = "full_sync_${session.accountScope}"
         val lastFullSync = syncPreferences.getLong(fullSyncKey, 0L)
         val now = System.currentTimeMillis()
         val fullSyncDue = inputData.getBoolean("force_full", false) || lastFullSync <= 0L ||
             lastFullSync > now || now - lastFullSync >= TimeUnit.HOURS.toMillis(1)
 
-        return try {
+        val result = try {
             api.withRequestMetadata(allowCache = false) {
                 sessionStore.withRequestSession(session) { }
                 // 通知先独立同步，校园等服务暂不可用时仍可投递平台消息。
@@ -144,6 +146,8 @@ class OperationalSyncWorker(
             if (error is CancellationException) throw error
             if (error is IOException || error is ApiException && error.status >= 500) Result.retry() else Result.failure()
         }
+        OperationalSyncScheduler.recordResult(applicationContext, accountUsername, result)
+        return result
     }
 
     private suspend fun <T> optionalSync(block: suspend () -> T): T? = try {
@@ -163,8 +167,32 @@ class OperationalSyncWorker(
     }
 }
 
+internal data class BackgroundSyncResult(val at: Long, val summary: String)
+
 object OperationalSyncScheduler {
+    internal const val PREFERENCES_NAME = "operational_sync"
     private const val WORK_NAME = "my-control-operational-sync"
+
+    internal fun recordResult(context: Context, username: String, result: ListenableWorker.Result) {
+        val account = accountStorageScope(username) ?: return
+        val summary = when (result) {
+            ListenableWorker.Result.success() -> "已完成"
+            ListenableWorker.Result.retry() -> "等待重试"
+            else -> "同步失败"
+        }
+        context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE).edit()
+            .putLong("last_sync_at:$account", System.currentTimeMillis())
+            .putString("last_sync_result:$account", summary)
+            .apply()
+    }
+
+    internal fun readLastResult(context: Context, username: String): BackgroundSyncResult? {
+        val account = accountStorageScope(username) ?: return null
+        val prefs = context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+        val summary = prefs.getString("last_sync_result:$account", null) ?: return null
+        return BackgroundSyncResult(prefs.getLong("last_sync_at:$account", 0L), summary)
+    }
+
     fun schedule(context: Context) {
         val request = PeriodicWorkRequestBuilder<OperationalSyncWorker>(15, TimeUnit.MINUTES)
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())

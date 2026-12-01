@@ -34,7 +34,10 @@ class TodoRepository(
     suspend fun updateTask(id: String, update: (TodoTask) -> TodoTask) = withStore(api.http.currentSession()) {
         val task = applyTodoMutations(readTodoSnapshot(), readPendingTodoMutations()).tasks.firstOrNull { it.id == id }
             ?: return@withStore
-        enqueueMutation(TodoMutation("upsert", update(task).copy(updatedAt = System.currentTimeMillis())))
+        val updated = update(task)
+        if (updated != task) {
+            enqueueMutation(TodoMutation("upsert", updated.copy(updatedAt = System.currentTimeMillis())))
+        }
     }
 
     private fun PersonalWorkspaceStore.enqueueMutation(mutation: TodoMutation): TodoWorkspace {

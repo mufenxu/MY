@@ -22,7 +22,7 @@ class PersonalReminderWorker(context: Context, params: WorkerParameters) : Corou
         val username = session.username ?: return Result.success()
         if (session.accountScope != account || !sessionStore.hasSession()) return Result.success()
         return sessionStore.withRequestSession(session) {
-            val prefs = applicationContext.getSharedPreferences("personal_reminders", Context.MODE_PRIVATE)
+            val prefs = applicationContext.getSharedPreferences(PersonalReminderScheduler.PREFERENCES_NAME, Context.MODE_PRIVATE)
             val value = EncryptedPreferenceCodec(prefs, "my_control_personal_reminders").read(key) ?: return@withRequestSession Result.success()
             val record = JSONObject(value)
             val now = System.currentTimeMillis()
@@ -48,11 +48,32 @@ internal fun todoReminderBody(dueAt: Long?, zone: ZoneId = ZoneId.systemDefault(
     if (dueAt == null) "打开今日工作台处理。"
     else "截止时间 ${TODO_REMINDER_TIME_FORMAT.format(Instant.ofEpochMilli(dueAt).atZone(zone))}，打开今日工作台处理。"
 
+internal data class PlannedPersonalReminder(val title: String, val triggerAt: Long)
+
 object PersonalReminderScheduler {
+    internal const val PREFERENCES_NAME = "personal_reminders"
+
+    internal fun nextPlannedReminder(context: Context, username: String): PlannedPersonalReminder? {
+        val account = accountStorageScope(username) ?: return null
+        val prefs = context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+        val codec = EncryptedPreferenceCodec(prefs, "my_control_personal_reminders")
+        val now = System.currentTimeMillis()
+        return prefs.getStringSet("plans:$account", emptySet()).orEmpty()
+            .mapNotNull { key ->
+                codec.read(key)?.let { value ->
+                    runCatching {
+                        val record = JSONObject(value)
+                        PlannedPersonalReminder(record.getString("title"), record.getLong("trigger"))
+                    }.getOrNull()
+                }?.takeIf { it.triggerAt > now }
+            }
+            .minByOrNull(PlannedPersonalReminder::triggerAt)
+    }
+
     fun schedule(context: Context, username: String, todos: TodoSnapshot, timetable: CampusTimetable?) {
         val account = accountStorageScope(username) ?: return
         val tag = "personal-reminder:$account"
-        val prefs = context.getSharedPreferences("personal_reminders", Context.MODE_PRIVATE)
+        val prefs = context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
         val codec = EncryptedPreferenceCodec(prefs, "my_control_personal_reminders")
         val manager = WorkManager.getInstance(context)
         val old = prefs.getStringSet("plans:$account", emptySet()).orEmpty()
@@ -100,7 +121,7 @@ object PersonalReminderScheduler {
     }
     fun cancel(context: Context, username: String?) {
         val account = accountStorageScope(username) ?: return
-        val prefs = context.getSharedPreferences("personal_reminders", Context.MODE_PRIVATE)
+        val prefs = context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
         WorkManager.getInstance(context).cancelAllWorkByTag("personal-reminder:$account")
         prefs.edit().apply { prefs.getStringSet("plans:$account", emptySet()).orEmpty().forEach(::remove); remove("plans:$account") }.apply()
     }
