@@ -16,6 +16,34 @@ function queryResult(rows, capture) {
     };
 }
 
+test('public course categories only read listed rows and display fields', async () => {
+    const originalCategoryFind = CourseCategory.find;
+    const capture = {};
+    let filter = null;
+    let projection = null;
+
+    CourseCategory.find = (value, fields) => {
+        filter = value;
+        projection = fields;
+        return queryResult([{ _id: 'category-1', name: 'Course', sort: 1 }], capture);
+    };
+
+    try {
+        let response;
+        await controller.getPublicCategories({}, { json(body) { response = body; } });
+
+        assert.equal(response.success, true);
+        // 只查上架的平台：下架的不能出现在公开页
+        assert.deepEqual(filter, { status: 1 });
+        // 只出展示字段：价格系数、对接参数、绝对价都不能出库
+        assert.equal(projection, '_id name sort');
+        assert.equal(capture.limit, 200);
+        assert.deepEqual(response.data.categories, [{ _id: 'category-1', name: 'Course', sort: 1 }]);
+    } finally {
+        CourseCategory.find = originalCategoryFind;
+    }
+});
+
 test('admin course categories bound pagination and expose platform display metadata only', async () => {
     const originalCategoryFind = CourseCategory.find;
     const originalCategoryCount = CourseCategory.countDocuments;

@@ -32,6 +32,22 @@ exports.getActiveCategories = async (req, res) => {
     }
 };
 
+// ======================= 免登录站点使用 =======================
+// `/course` 是公开页面，不能要求登录。这里只回「能下单的平台名 + 排序」，
+// 价格系数、对接参数（getnoun/noun/docking）、绝对价一律不出库——
+// 前端只需要 user 能认出的名字，多给一个字段都是白送情报。
+exports.getPublicCategories = async (req, res) => {
+    try {
+        const categories = await CourseCategory.find({ status: 1 }, '_id name sort')
+            .sort({ sort: 1, createdAt: -1 })
+            .limit(MAX_REFERENCE_ROWS)
+            .lean();
+        res.json({ success: true, code: 200, data: { categories } });
+    } catch (error) {
+        res.json({ success: false, code: 500, message: '获取平台列表失败' });
+    }
+};
+
 // ======================= 管理后台专用 =======================
 // 分页获取分类列表
 exports.getAdminCategories = async (req, res) => {

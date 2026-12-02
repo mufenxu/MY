@@ -131,6 +131,17 @@ exports.publicCourseSubmitLimiter = rateLimit({
     handler: createRateLimitedHandler('提交过于频繁，请稍后再试'),
 });
 
+// 公开平台列表（按 IP）：10 分钟 300 次。
+// 页面每次打开拉一次，校园网常常整栋楼共用一个出口 IP，
+// 这里必须留足额度，只挡脚本化高频抓取。
+exports.publicCategoryLimiter = rateLimit({
+    windowMs: 10 * 60 * 1000,
+    max: 300,
+    standardHeaders: true,
+    legacyHeaders: false,
+    handler: createRateLimitedHandler('请求过于频繁，请稍后再试'),
+});
+
 // 卡密验证（按 IP）：10 分钟 30 次。卡密熵约 59 bit，穷举不现实，这里只挡脚本刷接口。
 exports.publicCardVerifyLimiter = rateLimit({
     windowMs: 10 * 60 * 1000,

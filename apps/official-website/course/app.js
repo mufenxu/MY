@@ -490,7 +490,8 @@ async function ensurePlatforms() {
 
 async function fetchCategories() {
   if (state.categories) return state.categories;
-  const result = await apiRequest(`${API}/course-category/active`);
+  // 免登录端点：只回平台名和 id。`/active` 要 token，公开页不能调。
+  const result = await apiRequest(`${API}/course-category/public-active`);
   if (!result.ok) throw new Error(errorText(result, '平台列表加载失败'));
   const rows = Array.isArray(result.data?.categories) ? result.data.categories : [];
   state.categories = rows

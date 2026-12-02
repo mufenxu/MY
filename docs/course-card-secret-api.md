@@ -383,6 +383,7 @@ POST /api/core/v1/card-secrets/verify
 
 | 方法 | 路径 | 用途 | 鉴权 |
 | --- | --- | --- | --- |
+| GET | `/api/core/course-category/public-active` | 免登录拉平台下拉框（只回 `_id/name/sort`） | 无（IP 限流） |
 | POST | `/api/core/course-order/public-query` | 免登录查课 | 无（IP 限流） |
 | POST | `/api/core/course-order/public-submit` | 免登录下单（卡密直扣） | 卡密 |
 | POST | `/api/core/course-order/query` | 查课 | Bearer token |
