@@ -9,10 +9,11 @@ const validate = require('../middleware/validate');
 const { queryCourseSchema, submitOrderSchema, publicSubmitOrderSchema } = require('../schemas/courseOrderSchemas');
 
 router.get('/public-search', publicSearchLimiter, courseOrderController.publicSearch);
+router.post('/public-search', publicSearchLimiter, courseOrderController.publicSearch);
 router.post('/public-refresh', publicRefreshLimiter, courseOrderController.publicRefresh);
 
 // 免登录站点（/course）专用：不带 token，下单靠卡密扣次。
-// 和下面的 /query、/submit 是两条独立入口，小程序那条链路一个字都没动。
+// 小程序仍使用下面的 /query、/submit。
 router.post('/public-query', publicCourseQueryLimiter, validate(queryCourseSchema), courseOrderController.queryCourseList);
 router.post('/public-submit', publicCourseSubmitLimiter, validate(publicSubmitOrderSchema), courseOrderController.submitOrder);
 

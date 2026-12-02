@@ -377,7 +377,7 @@ POST /api/core/v1/card-secrets/verify
 
 ---
 
-## 5. 订单接口（复用存量，但必须接额度）
+## 5. 订单接口
 
 网站直接调存量端点，**不新开 v1**——存量成功体本来就是为多客户端保留的。
 
@@ -387,33 +387,18 @@ POST /api/core/v1/card-secrets/verify
 | POST | `/api/core/course-order/public-query` | 免登录查课 | 无（IP 限流） |
 | POST | `/api/core/course-order/public-submit` | 免登录下单（卡密直扣） | 卡密 |
 | POST | `/api/core/course-order/query` | 查课 | Bearer token |
-| POST | `/api/core/course-order/submit` | 下单（账扣） | Bearer token |
+| POST | `/api/core/course-order/submit` | 登录后下单 | Bearer token |
 | GET | `/api/core/course-order/my-orders` | 我的订单 | Bearer token |
 | POST | `/api/core/course-order/refresh` | 同步单笔进度 | Bearer token |
-| GET | `/api/core/course-order/public-search?q=` | 免登录查单 | 无（IP 限流） |
+| GET | `/api/core/course-order/public-search?q=` | 按账号或订单号查单 | 无（IP 限流） |
+| POST | `/api/core/course-order/public-search` | 按卡密、账号或订单号查单 | 无（IP 限流） |
 | POST | `/api/core/course-order/public-refresh` | 免登录刷新 | 无（IP 限流） |
 
-**两条下单链路完全隔离**：`/submit` 必须要 token，扣 `CourseQuota`；`/public-submit` 必然无 token，
-必须有 `cardCode`，扣 `CardSecret`。不给 `/submit` 开匿名口子，也不让 `/public-submit` 接受 token，
-避免出现「带了 token 但扣了卡」这种谁都说不清的账。
+普通小程序账号继续通过 `/submit` 按原流程下单。通过卡密激活创建的 `web_<手机号>` 账号用同一入口扣 `CourseQuota`。官网的 `/public-submit` 使用卡密做凭证，直接扣 `CardSecret`。
 
-### 5.1 额度校验必须下沉到服务层
+### 5.1 额度校验
 
-**这是最容易埋雷的地方。** 如果只在某个新端点里加额度校验，小程序走存量 `/submit` 就能白嫖，额度体系等于没有。
-
-所以扣减逻辑写在 `services/courseQuota.js`，由 `courseOrderController.submitOrder` 直接调用，存量与网站共用同一条路径：
-
-```js
-// submitOrder 内，batch 落库之后、订单落库之前
-const hold = await courseQuota.holdForBatch({
-    userId, categoryId, batchId: batch.batchId, times: courses.length
-});
-if (!hold.ok) {
-    return fail(res, { status: 403, code: 'QUOTA_INSUFFICIENT', message: '...' });
-}
-```
-
-新增错误：`403 QUOTA_INSUFFICIENT`，`message` 里带上「还差几次 / 去哪个页面买卡」。
+服务端在卡密下单或卡密激活账号下单时冻结额度，额度不足返回 `403 QUOTA_INSUFFICIENT`。
 
 ### 5.2 失败怎么退
 
@@ -456,24 +441,22 @@ if (!hold.ok) {
 处理顺序（**不能调换**）：
 
 ```
-1. 校验参数 → 查平台分类
-2. 只读验卡（可用 / 未过期 / 平台匹配）   ← 不通过连批次都不建
-3. 建/复用 CourseOrderBatch（userId = card:<cardId>）
-4. holdForCard：插 QuotaHold 锚点 → 原子扣卡 → 标 held
-5. 建订单（写 cardId 字段）→ 202
+1. 校验参数与平台，按卡密定位卡
+2. 按卡与幂等键查原批次，已建成的订单直接返回
+3. 新订单校验卡状态和余额，建/复用 CourseOrderBatch
+4. 插 QuotaHold，原子写入扣次与凭据，再标 held
+5. 写入订单和批次完成时间，返回 202
 ```
 
-- 第 2 步失败返回对应的 `CARD_SECRET_*` / `QUOTA_INSUFFICIENT`，**不会留下空批次**。
-- 第 4 步的原子条件同时带 `remainingTimes >= n` 与 `status ∈ [unused, partially_used]` 与未过期，
-  并发下同一张卡的最后一次只有一个请求能抢到。
-- 冻结失败会删掉 `QuotaHold` 锚点，不能标 `failed`——否则同一幂等键重放会被当成「已冻结」放行，等于白送一单。
+- 同一幂等键重试时，即使余额已耗尽，也能查回原订单。处理中返回 `409 CONFLICT`。
+- 建单中断后，定时任务按实际建成的订单数退回其余次数。补偿完成后，同一幂等键会返回已建成的订单。
 
 `QUOTA_INSUFFICIENT` 在卡模式下表示**卡内次数不够本次门数**，文案要说清楚还剩几次，
 不要复用账号额度那句「请先购买卡密」。
 
-#### 查单 `GET /course-order/public-search?q=`
+#### 查单 `POST /course-order/public-search`
 
-`q` 现在支持三种：
+官网将 `q` 放在 JSON 请求体里，响应使用 `Cache-Control: no-store`。存量 GET 接口仍支持账号和订单号。
 
 | 输入 | 匹配方式 | 返回 |
 | --- | --- | --- |
@@ -554,11 +537,11 @@ findOneAndUpdate(
   {
     _id: cardId,
     remainingTimes: { $gte: n },
-    status: { $in: ['unused', 'partially_used'] },
+    status: { $in: ['unused', 'partially_used', 'used'] },
     $or: [{ expiresAt: null }, { expiresAt: { $gt: now } }]
   },
   { $inc: { remainingTimes: -n, heldTimes: n },
-    $set: { status: 'partially_used', lastUsedAt: now } }
+    $set: { status: 'partially_used', lastUsedAt: now, [receiptPath]: 'held' } }
 )
 ```
 
@@ -581,7 +564,7 @@ findOneAndUpdate(
 | 表 | 条件 | 处理 |
 | --- | --- | --- |
 | `CardRedemption` | `status=pending` 超过 10 分钟 | 卡已扣给本人 → 补加次数并置 `committed`；卡没扣 → 置 `failed`，让用户重试 |
-| `QuotaHold` | `status=pending` 超过 10 分钟 | 批次下没有订单 → 退次数并置 `failed`；有订单 → 补成 `held` |
+| `QuotaHold` | `pending` 或未完成建单的卡密 `held` 超过 10 分钟 | 按实际建成的订单退回剩余冻结次数。卡密扣次和退款都以同批次凭据为准，早期缺少扣次凭据的 `pending` 记录留痕核对 |
 | `QuotaSettlement` | `applied=false` 超过 10 分钟 | 按 `orderTradeNos` 判断冻结扣没扣，补扣 + 动计数器，再置 `applied` |
 
 前两条在卡模式下自动走 `CardSecret`：`QuotaHold.userId` 以 `card:` 开头时，
@@ -668,9 +651,7 @@ build: {
 1. `#/order` 查课下单（默认页）：查课 → 勾选 → 验卡 → 提交
 2. `#/query` 查询进度：卡密 / 下单账号 / 订单号三选一查询
 
-**没有登录页、没有注册、没有「我的次数」。** 卡密验证通过后存 `localStorage`（键 `course.card.v1`），
-下次打开直接带着，点「更换卡密」才清掉。缓存只是展示用，`cardVerified=false`，
-提交前一定再验一次——否则用户可能拿着一张已经被别处用光的卡去提交。
+卡密仅保存在当前页面内存中，刷新后需重新输入。页面初始化时会清理旧版 `localStorage` 中的 `course.card.v1`。
 
 **相对路径的坑（2026-12-02 踩过）**：HTML 里原来写 `./styles.css`、`./app.js`，
 从 `/course`（无尾斜杠）访问时会被解析成 `/styles.css`、`/app.js`，整页无样式、脚本不执行。
@@ -726,6 +707,3 @@ build: {
 
 1. **卡密有效期默认多久？** 实现里 `expiresAt` 可为空（永不过期），建议默认 180 天，在生成批次时由后台填。这个不阻塞开发。
 2. **`ReconcilePending` 超过多久算死单？** 对账任务只收口额度侧的中间态（核销 / 冻结 / 结算凭据），**不动上游 `ReconcilePending` 的订单**——那类订单一直保持冻结，等 worker 问到结果。需要一个运营口径：超过 N 天没有结论，人工退款还是释放。建议 N=7。
-3. **卡密在浏览器里明文保存**：`localStorage` 的 `course.card.v1` 存的是用户自己买的卡号。
-   在多人的共用电脑上，后一个人打开页面会看到前一个人的卡。要不要加「关闭浏览器即忘」
-   （`sessionStorage`）？现在的选择是持久化，因为用户下次回来还要用同一张卡。

@@ -80,7 +80,7 @@ async function runAccountGroups(groups, limit, handler) {
  */
 async function settleQuotaForOrder(order, status) {
     const outcome = QUOTA_OUTCOME_BY_STATUS[status];
-    if (!outcome || !order || !order.batchId) return;
+    if (!outcome || !order?.batchId || order.quotaRequired === false) return;
 
     try {
         await courseQuota.settleOrder({
@@ -143,7 +143,7 @@ async function failPendingForAccount(account, remarks) {
     // 先取到具体订单再定向更新：这批单会退还次数，必须逐单结算，
     // 不能只拿 modifiedCount 就完事。用 _id 限定也避免把查询之后新入队的单误伤。
     const pending = await CourseOrder.find({ account, status: 'Pending' })
-        .select('tradeNo batchId userId categoryId')
+        .select('tradeNo batchId userId categoryId quotaRequired')
         .lean();
     if (!pending.length) return 0;
 

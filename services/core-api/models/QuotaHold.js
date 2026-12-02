@@ -17,6 +17,8 @@ const quotaHoldSchema = new mongoose.Schema({
         default: 'pending'
     },
     orderTradeNos: { type: [String], default: [] },
+    // 卡密批次写完订单或退回未建单的次数后设置。
+    ordersFinalizedAt: { type: Number, default: null },
     failureCode: { type: String, default: '' },
     createdAt: { type: Number, default: Date.now },
     settledAt: { type: Number, default: null },
@@ -25,7 +27,7 @@ const quotaHoldSchema = new mongoose.Schema({
 }, { versionKey: false });
 
 quotaHoldSchema.index({ userId: 1, createdAt: -1 });
-// 对账任务扫的是「卡在 pending 太久」的记录
+// 对账任务按状态和时间查找未完成的冻结。
 quotaHoldSchema.index({ status: 1, createdAt: 1 });
 
 module.exports = mongoose.model('QuotaHold', quotaHoldSchema);

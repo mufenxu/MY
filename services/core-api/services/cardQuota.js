@@ -14,12 +14,14 @@
  */
 const CardSecret = require('../models/CardSecret');
 const QuotaHold = require('../models/QuotaHold');
+const logger = require('../utils/logger');
 const {
     normalizeCode,
     hashCode
 } = require('../utils/card-secret-code');
 
 const CARD_USER_PREFIX = 'card:';
+const ORDER_WRITE_WINDOW_MS = 2 * 60 * 1000;
 
 function cardUserId(cardId) {
     return `${CARD_USER_PREFIX}${String(cardId)}`;
@@ -33,6 +35,11 @@ function cardIdOf(userId) {
     return String(userId || '').slice(CARD_USER_PREFIX.length);
 }
 
+async function findCardByCode(code) {
+    const body = normalizeCode(code);
+    return body ? CardSecret.findOne({ codeHash: hashCode(body) }).lean() : null;
+}
+
 /**
  * 卡是否还能用于下单。
  *
@@ -42,7 +49,7 @@ function cardIdOf(userId) {
 function cardErrorOf(card, needTimes = 1) {
     if (!card) return { status: 404, code: 'CARD_SECRET_NOT_FOUND' };
     if (card.status === 'void') return { status: 409, code: 'CARD_SECRET_VOIDED' };
-    if (card.expiresAt && card.expiresAt <= Date.now()) {
+    if (card.status === 'expired' || (card.expiresAt && card.expiresAt <= Date.now())) {
         return { status: 410, code: 'CARD_SECRET_EXPIRED' };
     }
     const remaining = Number(card.remainingTimes) || 0;
@@ -57,10 +64,7 @@ function cardErrorOf(card, needTimes = 1) {
  * 前端「验证卡密」按钮与下单前置校验共用。
  */
 async function inspectForOrder({ code, categoryId = '', needTimes = 1 }) {
-    const body = normalizeCode(code);
-    if (!body) return { ok: false, status: 404, code: 'CARD_SECRET_NOT_FOUND' };
-
-    const card = await CardSecret.findOne({ codeHash: hashCode(body) }).lean();
+    const card = await findCardByCode(code);
     const error = cardErrorOf(card, needTimes);
     if (error) return { ok: false, ...error };
 
@@ -74,11 +78,8 @@ async function inspectForOrder({ code, categoryId = '', needTimes = 1 }) {
 /**
  * 下单前冻结次数。
  *
- * 顺序与 courseQuota.holdForBatch 完全一致：
- *   插冻结锚点（batchId 唯一） → 原子扣卡 → 标 held。
- *
- * 扣卡条件里同时带 remainingTimes >= n 与过期判断，
- * 并发下同一张卡的最后一次只会被一个人抢到。
+ * 只有创建冻结记录的请求可写订单。扣卡时同时记录是哪一批扣的，
+ * 供对账区分「冻结记录已建」与「卡上的次数已经扣了」。
  */
 async function holdForCard({ code, categoryId, batchId, times }) {
     const count = Number.parseInt(times, 10);
@@ -87,7 +88,14 @@ async function holdForCard({ code, categoryId, batchId, times }) {
     }
 
     const peek = await inspectForOrder({ code, categoryId, needTimes: count });
-    if (!peek.ok) return peek;
+    if (!peek.ok) {
+        if (peek.code !== 'CARD_SECRET_USED' && peek.code !== 'QUOTA_INSUFFICIENT') return peek;
+        const inFlight = await QuotaHold.exists({
+            batchId: String(batchId),
+            status: { $in: ['pending', 'held', 'settled'] }
+        });
+        return inFlight ? { ok: false, status: 409, code: 'CONFLICT' } : peek;
+    }
 
     const card = peek.card;
     const userId = cardUserId(card._id);
@@ -103,31 +111,28 @@ async function holdForCard({ code, categoryId, batchId, times }) {
             createdAt: Date.now()
         });
     } catch (error) {
-        if (error && error.code === 11000) {
-            const existing = await QuotaHold.findOne({ batchId: String(batchId) }).lean();
-            // 与 holdForBatch 同样的口径：失败或正在对账的锚点不能当成「已冻结」放行，
-            // 否则订单会不扣次数直接进队列。
-            if (!existing || existing.status === 'failed' || existing.reconcilingAt) {
-                return { ok: false, status: 409, code: 'CONFLICT' };
-            }
-            return { ok: true, duplicate: true, hold: existing, card, userId };
-        }
+        if (error?.code === 11000) return { ok: false, status: 409, code: 'CONFLICT' };
         throw error;
     }
 
     const now = Date.now();
+    // 已超出请求建单窗口时，交给更晚运行的冻结对账收口。
+    if (now - hold.createdAt >= ORDER_WRITE_WINDOW_MS) {
+        return { ok: false, status: 409, code: 'CONFLICT' };
+    }
     const claimed = await CardSecret.findOneAndUpdate(
         {
             _id: card._id,
             remainingTimes: { $gte: count },
-            status: { $in: ['unused', 'partially_used'] },
+            status: { $in: ['unused', 'partially_used', 'used'] },
+            categoryId: String(categoryId),
             $or: [{ expiresAt: null }, { expiresAt: { $gt: now } }]
         },
         {
             $inc: { remainingTimes: -count, heldTimes: count },
-            $set: { status: 'partially_used', lastUsedAt: now }
+            $set: { status: 'partially_used', lastUsedAt: now, [receiptPath(hold)]: 'held' }
         },
-        { new: true }
+        { new: true, maxTimeMS: 10_000 }
     ).lean();
 
     if (!claimed) {
@@ -139,7 +144,11 @@ async function holdForCard({ code, categoryId, batchId, times }) {
         return { ok: false, ...latestError };
     }
 
-    await QuotaHold.updateOne({ _id: hold._id }, { $set: { status: 'held' } });
+    const updated = await QuotaHold.updateOne(
+        { _id: hold._id, status: 'pending', reconcilingAt: null },
+        { $set: { status: 'held' } }
+    );
+    if (!updated.matchedCount) return { ok: false, status: 409, code: 'CONFLICT' };
 
     // remainingTimes 归零时状态收口成 used；这一步失败不影响判定（判定只看计数器）。
     if (claimed.remainingTimes <= 0) {
@@ -147,6 +156,28 @@ async function holdForCard({ code, categoryId, batchId, times }) {
     }
 
     return { ok: true, hold, card: claimed, userId, remainingTimes: claimed.remainingTimes };
+}
+
+function receiptPath(hold) {
+    return `orderHolds.${String(hold._id)}`;
+}
+
+async function clearHoldReceipt(hold) {
+    await CardSecret.updateOne(
+        { _id: cardIdOf(hold.userId), [receiptPath(hold)]: { $exists: true } },
+        { $unset: { [receiptPath(hold)]: 1 } }
+    ).catch((error) => logger.warn('[CardQuota] 未能清理冻结凭据', {
+        holdId: String(hold._id),
+        code: error.code
+    }));
+}
+
+async function finalizeOrderWrite(hold) {
+    const updated = await QuotaHold.updateOne(
+        { _id: hold._id, status: { $in: ['held', 'settled'] }, reconcilingAt: null, ordersFinalizedAt: null },
+        { $set: { ordersFinalizedAt: Date.now() } }
+    );
+    if (updated.modifiedCount) await clearHoldReceipt(hold);
 }
 
 async function markUsedIfExhausted(cardId) {
@@ -197,19 +228,27 @@ async function applySettlement({ cardId, outcome }) {
 }
 
 /**
- * 建单失败时整批退回冻结（对账用）。
- * 与 applySettlement 的区别：一次退 N 次，不走 QuotaSettlement（那是以单为粒度）。
+ * 只退回本批次没建成的订单次数。退款凭据与次数原子写入，
+ * 进程在更新 QuotaHold 前退出时，下次对账可以继续完成。
  */
-async function refundHold({ cardId, times }) {
+async function refundHold({ hold, times }) {
     const count = Number.parseInt(times, 10);
+    const cardId = cardIdOf(hold.userId);
     if (!cardId || !Number.isFinite(count) || count < 1) return false;
 
+    const receipt = receiptPath(hold);
     const updated = await CardSecret.findOneAndUpdate(
-        { _id: cardId, heldTimes: { $gte: count } },
-        { $inc: { heldTimes: -count, remainingTimes: count } },
+        {
+            _id: cardId,
+            heldTimes: { $gte: count },
+            // 旧版 held 记录本身能证明已扣次。新记录依赖同批次凭据。
+            [receipt]: hold.status === 'held' && hold.ordersFinalizedAt === undefined
+                ? { $ne: 'released' } : 'held'
+        },
+        { $inc: { heldTimes: -count, remainingTimes: count }, $set: { [receipt]: 'released' } },
         { new: true }
     ).lean();
-    if (!updated) return false;
+    if (!updated && !await CardSecret.exists({ _id: cardId, [receipt]: 'released' })) return false;
 
     await CardSecret.updateOne(
         { _id: cardId, status: 'used' },
@@ -235,12 +274,16 @@ function cardView(card) {
 
 module.exports = {
     CARD_USER_PREFIX,
+    ORDER_WRITE_WINDOW_MS,
     cardUserId,
     isCardUserId,
     cardIdOf,
     cardErrorOf,
+    findCardByCode,
     inspectForOrder,
     holdForCard,
+    finalizeOrderWrite,
+    clearHoldReceipt,
     applySettlement,
     refundHold,
     cardView

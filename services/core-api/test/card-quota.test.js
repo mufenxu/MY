@@ -89,7 +89,7 @@ test('hold decrements remaining and freezes the same amount', async () => {
     await withStubs([
         [CardSecret, 'findOne', () => leanValue(makeCard())],
         [QuotaHold, 'create', async (doc) => ({ _id: 'hold-1', ...doc })],
-        [QuotaHold, 'updateOne', async () => ({ modifiedCount: 1 })],
+        [QuotaHold, 'updateOne', async () => ({ matchedCount: 1, modifiedCount: 1 })],
         [CardSecret, 'updateOne', async () => ({ modifiedCount: 0 })],
         [CardSecret, 'findOneAndUpdate', (filter, update) => {
             capturedUpdate = { filter, update };
@@ -108,9 +108,11 @@ test('hold decrements remaining and freezes the same amount', async () => {
         assert.equal(result.remainingTimes, 2);
         assert.equal(capturedUpdate.update.$inc.remainingTimes, -1);
         assert.equal(capturedUpdate.update.$inc.heldTimes, 1);
+        assert.equal(capturedUpdate.update.$set['orderHolds.hold-1'], 'held');
         // 并发闸门：扣减条件里必须同时有限额与状态
         assert.deepEqual(capturedUpdate.filter.remainingTimes, { $gte: 1 });
-        assert.deepEqual(capturedUpdate.filter.status, { $in: ['unused', 'partially_used'] });
+        assert.deepEqual(capturedUpdate.filter.status, { $in: ['unused', 'partially_used', 'used'] });
+        assert.equal(capturedUpdate.filter.categoryId, 'cat-1');
     });
 });
 
@@ -192,10 +194,13 @@ test('refundHold moves a batch of frozen times back at once', async () => {
         }],
         [CardSecret, 'updateOne', async () => ({ modifiedCount: 0 })]
     ], async () => {
-        const ok = await cardQuota.refundHold({ cardId: 'card-1', times: 3 });
+        const hold = { _id: 'hold-1', userId: 'card:card-1', status: 'held', ordersFinalizedAt: null };
+        const ok = await cardQuota.refundHold({ hold, times: 3 });
         assert.equal(ok, true);
         assert.equal(captured.update.$inc.remainingTimes, 3);
         assert.equal(captured.update.$inc.heldTimes, -3);
         assert.deepEqual(captured.filter.heldTimes, { $gte: 3 });
+        assert.equal(captured.filter['orderHolds.hold-1'], 'held');
+        assert.equal(captured.update.$set['orderHolds.hold-1'], 'released');
     });
 });

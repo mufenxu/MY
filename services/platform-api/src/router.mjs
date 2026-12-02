@@ -39,11 +39,13 @@ const LONG_RUNNING_PATHS = new Set(['/api/user/ai/question-analysis']);
 
 // 同步查课要等上游登录一次学习通，实测经常 10~20 秒。默认 15 秒会在业务服务
 // 拿到「密码错误」这类明确答复之前先把请求判成 504，用户看到的是"上游超时"而不是
-// 真正的原因。只放宽这一条路径，不动全局预算。
-// 两个键分别是：路由前缀重写后的路径，以及按 core 独立域名直连时未重写的路径。
+// 真正的原因。登录与免登录查课共用上游，使用相同预算。
+// 各端点同时匹配前缀重写后的路径和 core 独立域名路径。
 const CORE_SLOW_PATH_TIMEOUT_MS = new Map([
   ['/api/course-order/query', 30_000],
   ['/api/core/course-order/query', 30_000],
+  ['/api/course-order/public-query', 30_000],
+  ['/api/core/course-order/public-query', 30_000],
 ]);
 
 /**

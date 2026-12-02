@@ -6,8 +6,7 @@
 //      唯一的例外是 CSSOM 单属性赋值（el.style.width），进度条靠它。
 //   2. 接口有两套信封：新 `/v1` 是 `{ ok, data }`，存量 `/course-order/*` 是
 //      `{ code: 200, data }`。apiRequest 统一归一化，调用方只判 `res.ok`。
-//   3. 没有登录态。卡密就是凭证：验证一次后存 localStorage，下单时随请求带上。
-//      要换卡就点「更换卡密」，不要把卡密塞进 URL。
+//   3. 卡密只保存在当前页面内存中，通过请求体传给服务端。
 //   4. 页面按 hash 分视图，服务端只发一个文档，不需要为每个视图加路由。
 
 const API = '/api/core';
@@ -56,8 +55,7 @@ const ERROR_HINTS = {
 const state = {
   /** { code, categoryId, categoryName, totalTimes, remainingTimes, heldTimes, expiresAt, suffix } */
   card: null,
-  /** 缓存恢复的卡还没跟服务端对过，提交前必须再验一次 */
-  cardVerified: false,
+  pendingSubmission: null,
   categories: null,
   categoriesFailed: false,
   courses: [],
@@ -100,24 +98,32 @@ function fingerprint(value) {
  * 同一笔提交在结果不明时重试，必须复用同一个幂等键，否则会重复建单。
  * 存 sessionStorage 而不是内存：刷新页面后仍能接上同一次提交。
  */
-function readIdempotency(scope, signature) {
+function readIdempotency(scope, signature, { create = true } = {}) {
+  const matches = (saved) => saved?.signature === signature && saved.key && Date.now() - saved.at < 86400000;
+  if (matches(state.pendingSubmission)) return state.pendingSubmission.key;
+  const storageKey = STORE.idem + scope;
   try {
-    const raw = sessionStorage.getItem(STORE.idem + scope);
-    if (raw) {
-      const saved = JSON.parse(raw);
-      if (saved?.signature === signature && Date.now() - Number(saved.at) < 86400000) {
-        return String(saved.key);
-      }
+    const saved = JSON.parse(sessionStorage.getItem(storageKey));
+    if (matches(saved)) {
+      state.pendingSubmission = saved;
+      return saved.key;
     }
-    const key = randomKey();
-    sessionStorage.setItem(STORE.idem + scope, JSON.stringify({ signature, key, at: Date.now() }));
-    return key;
   } catch {
-    return randomKey();
+    // 浏览器禁用存储时仍可在当前页面重试。
   }
+  if (!create) return null;
+  const key = randomKey();
+  state.pendingSubmission = { signature, key, at: Date.now() };
+  try {
+    sessionStorage.setItem(storageKey, JSON.stringify(state.pendingSubmission));
+  } catch {
+    // 内存仍可用。
+  }
+  return key;
 }
 
 function clearIdempotency(scope) {
+  state.pendingSubmission = null;
   try {
     sessionStorage.removeItem(STORE.idem + scope);
   } catch {
@@ -262,17 +268,11 @@ function errorText(result, fallback) {
 
 /* ============================ 卡密 ============================ */
 
-function loadCard() {
+function removeLegacyCardStorage() {
   try {
-    const raw = localStorage.getItem(STORE.card);
-    if (!raw) return;
-    const saved = JSON.parse(raw);
-    if (!saved?.code) return;
-    state.card = saved;
-    // 缓存只是展示用：可能已经被别处用掉、过期，提交前必须重新验证。
-    state.cardVerified = false;
+    localStorage.removeItem(STORE.card);
   } catch {
-    state.card = null;
+    // 浏览器可能禁用站点存储。
   }
 }
 
@@ -287,22 +287,10 @@ function saveCard(code, data) {
     expiresAt: data?.expiresAt || null,
     suffix: data?.suffix || '',
   };
-  state.cardVerified = true;
-  try {
-    localStorage.setItem(STORE.card, JSON.stringify(state.card));
-  } catch {
-    // 无痕模式禁写时只保留内存态
-  }
 }
 
 function clearCard() {
   state.card = null;
-  state.cardVerified = false;
-  try {
-    localStorage.removeItem(STORE.card);
-  } catch {
-    // ignore
-  }
 }
 
 function cardMasked(card) {
@@ -345,7 +333,6 @@ function renderCard() {
   chip.hidden = false;
   chip.textContent = cardMasked(card);
   chip.classList.toggle('is-danger', remaining <= 0 || !matches);
-  chip.classList.toggle('is-warn', !state.cardVerified && remaining > 0);
 
   const hint = $('card-hint');
   if (remaining <= 0) {
@@ -361,9 +348,6 @@ function renderCard() {
   } else if (!matches) {
     hint.className = 'hint is-warn';
     hint.textContent = `这张卡属于「${card.categoryName || '其他平台'}」，不能用于当前选择的平台。`;
-  } else if (!state.cardVerified) {
-    hint.className = 'hint is-warn';
-    hint.textContent = '卡密来自上次访问的缓存，提交时会再校验一次。';
   } else {
     hint.className = 'hint';
     hint.textContent = '验证通过。提交后会直接从这张卡扣次数，失败自动退回。';
@@ -683,41 +667,6 @@ function renderSelection() {
 
 /* ============================ 下单 ============================ */
 
-/**
- * 提交前把卡准备好。
- *
- * 三种情况都要收口到这里：
- *   - 根本没卡 → 提示输入
- *   - 有卡但没跟服务端校验过（缓存恢复）→ 静默验一次
- *   - 卡属于别的平台 → 直接拒绝，不要让用户白等一次提交
- */
-async function resolveCardForSubmit(categoryId) {
-  const typed = $('card-code').value.trim();
-  const code = typed || state.card?.code || '';
-  if (!code) {
-    toast('请先在下方输入卡密', 'error');
-    $('card-code').focus();
-    return null;
-  }
-
-  if (state.card && state.cardVerified && cardMatchesPlatform(categoryId) && !typed) {
-    return state.card;
-  }
-
-  if (state.card && !cardMatchesPlatform(categoryId) && !typed) {
-    toast(`这张卡属于「${state.card.categoryName || '其他平台'}」，请更换卡密`, 'error');
-    return null;
-  }
-
-  const verified = await verifyCard(code, { silent: true, categoryId });
-  if (!verified) return null;
-  if (!cardMatchesPlatform(categoryId)) {
-    toast(`这张卡只能用于「${state.card.categoryName || '其他平台'}」`, 'error');
-    return null;
-  }
-  return state.card;
-}
-
 async function submitOrder() {
   if (state.busy.submit) return;
 
@@ -730,12 +679,10 @@ async function submitOrder() {
     return toast('账号信息已变化，请重新查课', 'error');
   }
 
-  const card = await resolveCardForSubmit(input.categoryId);
-  if (!card) return;
-
-  const remaining = Number(card.remainingTimes) || 0;
-  if (remaining < count) {
-    toast(`卡内只剩 ${remaining} 次，不够本次 ${count} 门`, 'error');
+  const code = $('card-code').value.trim() || state.card?.code;
+  if (!code) {
+    toast('请先在下方输入卡密', 'error');
+    $('card-code').focus();
     return;
   }
 
@@ -743,23 +690,12 @@ async function submitOrder() {
     .sort((left, right) => left - right)
     .map((index) => state.courses[index])
     .filter(Boolean);
-  const platformName = state.categories?.find((row) => row.id === input.categoryId)?.name || '所选平台';
-
-  const confirmed = await confirmAction({
-    title: '确认提交',
-    confirmText: `确认下单 ${count} 门`,
-    html: `本次向「${escapeHtml(platformName)}」提交 <b>${count}</b> 门课程，从卡密 <b>${escapeHtml(cardMasked(card))}</b> 扣 <b>${count}</b> 次。
-      <ul>${selected.map((course) => `<li>${escapeHtml(course.name)}</li>`).join('')}</ul>
-      <p>订单由系统排队提交，上游没接单会自动把次数退回这张卡。</p>`,
-  });
-  if (!confirmed) return;
-
   const payload = {
     school: input.school,
     user: input.account,
     pass: input.pass,
     categoryId: input.categoryId,
-    cardCode: card.code,
+    cardCode: code,
     courseList: selected.map((course) => ({
       id: course.id,
       kcid: course.id,
@@ -768,11 +704,35 @@ async function submitOrder() {
     })),
     duration: 30,
   };
-  const idempotencyKey = readIdempotency('submit', fingerprint(payload));
+  const signature = fingerprint(payload);
+  const existingKey = readIdempotency('submit', signature, { create: false });
 
   state.busy.submit = true;
   setBusy($('submit-btn'), true);
   try {
+    if (!existingKey) {
+      if (state.card?.code !== code && !await verifyCard(code, { silent: true, categoryId: input.categoryId })) return;
+      if (!cardMatchesPlatform(input.categoryId)) {
+        toast(`这张卡只能用于「${state.card.categoryName || '其他平台'}」`, 'error');
+        return;
+      }
+      const remaining = Number(state.card.remainingTimes) || 0;
+      if (remaining < count) {
+        toast(`卡内只剩 ${remaining} 次，不够本次 ${count} 门`, 'error');
+        return;
+      }
+      const platformName = state.categories?.find((row) => row.id === input.categoryId)?.name || '所选平台';
+      const confirmed = await confirmAction({
+        title: '确认提交',
+        confirmText: `确认下单 ${count} 门`,
+        html: `本次向「${escapeHtml(platformName)}」提交 <b>${count}</b> 门课程，从卡密 <b>${escapeHtml(cardMasked(state.card))}</b> 扣 <b>${count}</b> 次。
+          <ul>${selected.map((course) => `<li>${escapeHtml(course.name)}</li>`).join('')}</ul>
+          <p>订单由系统排队提交，上游没接单会自动把次数退回这张卡。</p>`,
+      });
+      if (!confirmed) return;
+    }
+
+    const idempotencyKey = existingKey || readIdempotency('submit', signature);
     const result = await apiRequest(`${API}/course-order/public-submit`, {
       method: 'POST',
       body: { ...payload, idempotencyKey },
@@ -781,40 +741,39 @@ async function submitOrder() {
 
     if (result.ok) {
       clearIdempotency('submit');
-      // 立即把卡内次数减掉，避免用户连点第二次时看到旧数字。
-      if (state.card) {
-        state.card.remainingTimes = Math.max(0, remaining - count);
-        state.card.heldTimes = (Number(state.card.heldTimes) || 0) + count;
-        try {
-          localStorage.setItem(STORE.card, JSON.stringify(state.card));
-        } catch {
-          // ignore
-        }
-      }
-      resetQueryResult({ notice: '订单已提交，可在「查询进度」里用卡密或下单账号查' });
+      if (state.card?.code === code) clearCard();
+      const queued = result.data?.orders?.length ?? count;
+      const message = queued < count
+        ? `已入队 ${queued} 门，其余 ${count - queued} 门的次数已退回`
+        : '订单已入队，正在处理';
+      resetQueryResult({ notice: message });
       renderCard();
-      toast('订单已入队，正在处理', 'ok');
+      toast(message, 'ok');
       navigate('query');
-      $('search-input').value = card.code;
+      $('search-input').value = code;
       state.search.keyword = '';
       state.search.loaded = false;
-      runSearch().catch(() => {});
+      runSearch({ refreshCard: true }).catch(() => {});
       return;
     }
 
     if (result.code === 'QUOTA_INSUFFICIENT' || result.code?.startsWith('CARD_SECRET_')) {
+      clearIdempotency('submit');
       // 卡状态变了：以服务端为准重新验一次，页面上的次数不能继续骗人
       clearCard();
       renderCard();
-      $('card-code').value = card.code;
+      $('card-code').value = code;
       toast(errorText(result, '卡密不可用，请重新验证'), 'error');
       return;
     }
-    if (result.code === '409') {
-      toast('上一次提交还在处理中，请稍等几秒', 'error');
+    if (result.code === 'CONFLICT' || result.code === '409') {
+      toast(errorText(result, '上一次提交还在处理中，请稍后重试或查询进度'), 'error');
       return;
     }
-    toast(errorText(result, '提交失败。若结果不明，请先到「查询进度」确认，不要重复提交'), 'error');
+    const message = result.status === 0 || result.status >= 500
+      ? '暂时无法确认订单结果。可查询进度，或重试同一次提交。'
+      : errorText(result, '提交失败，请稍后重试。');
+    toast(message, 'error');
   } finally {
     state.busy.submit = false;
     setBusy($('submit-btn'), false);
@@ -901,7 +860,7 @@ function renderSearch(card = state.search.card) {
   $('summary-expire').textContent = formatExpire(card.expiresAt);
 }
 
-async function runSearch() {
+async function runSearch({ refreshCard = false } = {}) {
   if (state.busy.search) return;
   const input = $('search-input');
   const q = String(input?.value || '').trim();
@@ -913,7 +872,9 @@ async function runSearch() {
   state.busy.search = true;
   setBusy($('search-btn'), true);
   try {
-    const result = await apiRequest(`${API}/course-order/public-search?q=${encodeURIComponent(q)}`, {
+    const result = await apiRequest(`${API}/course-order/public-search`, {
+      method: 'POST',
+      body: { q },
       timeout: 25000,
     });
 
@@ -929,6 +890,10 @@ async function runSearch() {
     state.search.keyword = q;
     state.search.list = Array.isArray(result.data) ? result.data : [];
     state.search.loaded = true;
+    if (result.raw?.card && (refreshCard || state.card?.code === q)) {
+      saveCard(q, result.raw.card);
+      $('card-code').value = '';
+    }
     renderSearch(result.raw?.card || null);
     if (!state.search.list.length) toast('没有查到记录', 'error');
   } finally {
@@ -1067,7 +1032,7 @@ function bindEvents() {
 /* ============================ 启动 ============================ */
 
 function boot() {
-  loadCard();
+  removeLegacyCardStorage();
   bindEvents();
   render();
 }

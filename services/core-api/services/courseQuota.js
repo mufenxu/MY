@@ -9,6 +9,7 @@ const CourseCategory = require('../models/CourseCategory');
 const QuotaHold = require('../models/QuotaHold');
 const QuotaSettlement = require('../models/QuotaSettlement');
 const CourseOrder = require('../models/CourseOrder');
+const CourseOrderBatch = require('../models/CourseOrderBatch');
 const cardQuota = require('./cardQuota');
 const logger = require('../utils/logger');
 
@@ -204,25 +205,77 @@ async function settleOrder({ tradeNo, batchId, userId, categoryId, outcome }) {
     return { duplicate: false, applied: true };
 }
 
-/**
- * 对账：处理卡在 pending 的冻结。
- *
- * - 批次下没有任何订单 → 说明建单失败，把额度退回去
- * - 有订单 → 冻结其实成功了，只是状态没落，补成 held
- *
- * 租约抢占用 reconcilingAt，避免定时任务与手动触发同时退款两次。
- * 退款带 `heldTimes >= times` 条件：冻结没真正扣过额度时，绝不能凭空加可用次数。
- */
+async function reconcileCardHold(hold) {
+    const batch = await CourseOrderBatch.findOne({ batchId: hold.batchId }).select('orderCount').lean();
+    const orders = await CourseOrder.find({ batchId: hold.batchId }).select('tradeNo').lean();
+    const settled = hold.orderTradeNos || [];
+    const persisted = new Set([...orders.map(order => order.tradeNo), ...settled]).size;
+    const expected = batch?.orderCount ?? hold.times + settled.length;
+    const missing = Math.max(0, expected - persisted);
+    const claim = { _id: hold._id, reconcilingAt: hold.reconcilingAt, ordersFinalizedAt: null };
+
+    if (missing > hold.times) {
+        await QuotaHold.updateOne(claim, {
+            $set: { reconcilingAt: null, failureCode: 'CARD_COUNTER_MISMATCH' }
+        });
+        return 'mismatched';
+    }
+
+    const refunded = missing > 0 && await cardQuota.refundHold({ hold, times: missing });
+    if (missing && !refunded && (hold.status === 'held' || persisted)) {
+        await QuotaHold.updateOne(claim, {
+            $set: { reconcilingAt: null, failureCode: 'CARD_COUNTER_MISMATCH' }
+        });
+        return 'mismatched';
+    }
+
+    const now = Date.now();
+    const completion = { ordersFinalizedAt: now, reconcilingAt: null, failureCode: '' };
+    if (!persisted) {
+        completion.status = 'failed';
+        completion.failureCode = refunded || hold.ordersFinalizedAt === null
+            ? 'ORDER_NOT_CREATED'
+            : 'CARD_HOLD_UNVERIFIED';
+        completion.settledAt = now;
+    } else if (hold.status === 'pending') {
+        completion.status = 'held';
+    }
+
+    const updated = await QuotaHold.findOneAndUpdate(
+        { ...claim, times: { $gte: missing } },
+        { $inc: { times: -missing }, $set: completion },
+        { new: true }
+    ).lean();
+    if (!updated) return 'skipped';
+
+    if (updated.status === 'held' && updated.times === 0) {
+        await QuotaHold.updateOne({ _id: hold._id, status: 'held', times: 0 }, {
+            $set: { status: 'settled', settledAt: now }
+        });
+    }
+    // 旧版冻结没有扣次凭据，保留已退款凭据以拦住迟到的对账。
+    if (!refunded || hold.ordersFinalizedAt !== undefined) await cardQuota.clearHoldReceipt(hold);
+    if (refunded) return 'released';
+    return completion.failureCode === 'CARD_HOLD_UNVERIFIED' ? 'mismatched' : 'promoted';
+}
+
+/** 卡密批次对账包含已冻结但只建成部分订单的情况。 */
 async function reconcilePendingHolds({
     olderThanMs = PENDING_RECONCILE_MS,
     limit = 100,
     leaseMs = RECONCILE_LEASE_MS
 } = {}) {
     const now = Date.now();
+    const staleLease = [{ reconcilingAt: null }, { reconcilingAt: { $lt: now - leaseMs } }];
     const rows = await QuotaHold.find({
-        status: 'pending',
         createdAt: { $lt: now - olderThanMs },
-        $or: [{ reconcilingAt: null }, { reconcilingAt: { $lt: now - leaseMs } }]
+        $and: [
+            { $or: staleLease },
+            { $or: [
+                { status: 'pending' },
+                { status: 'held', userId: /^card:/, ordersFinalizedAt: null }
+            ] }
+        ]
     })
         .sort({ createdAt: 1 })
         .limit(limit)
@@ -235,11 +288,13 @@ async function reconcilePendingHolds({
     let errors = 0;
 
     for (const hold of rows) {
+        const cardHold = cardQuota.isCardUserId(hold.userId);
         const claim = await QuotaHold.findOneAndUpdate(
             {
                 _id: hold._id,
-                status: 'pending',
-                $or: [{ reconcilingAt: null }, { reconcilingAt: { $lt: now - leaseMs } }]
+                status: hold.status,
+                ...(cardHold ? { ordersFinalizedAt: null } : {}),
+                $or: staleLease
             },
             { $set: { reconcilingAt: now } },
             { new: true }
@@ -250,25 +305,29 @@ async function reconcilePendingHolds({
         }
 
         try {
+            if (cardHold) {
+                const outcome = await reconcileCardHold(claim);
+                if (outcome === 'released') released += 1;
+                if (outcome === 'promoted') promoted += 1;
+                if (outcome === 'mismatched') mismatched += 1;
+                if (outcome === 'skipped') skipped += 1;
+                continue;
+            }
+
             const orderCount = await CourseOrder.countDocuments({ batchId: hold.batchId });
             if (orderCount === 0) {
-                const refunded = cardQuota.isCardUserId(hold.userId)
-                    ? await cardQuota.refundHold({
-                        cardId: cardQuota.cardIdOf(hold.userId),
-                        times: hold.times
-                    })
-                    : Boolean(await CourseQuota.findOneAndUpdate(
-                        {
-                            userId: hold.userId,
-                            categoryId: hold.categoryId,
-                            heldTimes: { $gte: hold.times }
-                        },
-                        {
-                            $inc: { availableTimes: hold.times, heldTimes: -hold.times },
-                            $set: { updatedAt: Date.now() }
-                        },
-                        { new: true }
-                    ).lean());
+                const refunded = await CourseQuota.findOneAndUpdate(
+                    {
+                        userId: hold.userId,
+                        categoryId: hold.categoryId,
+                        heldTimes: { $gte: hold.times }
+                    },
+                    {
+                        $inc: { availableTimes: hold.times, heldTimes: -hold.times },
+                        $set: { updatedAt: Date.now() }
+                    },
+                    { new: true }
+                ).lean();
 
                 if (!refunded) {
                     // 计数器里没有对应的冻结量，说明扣减从未发生（或已被别的路径退过）。

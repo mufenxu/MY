@@ -22,6 +22,8 @@ const cardSecretSchema = new mongoose.Schema({
     // 已冻结（订单在队列里还没结算）的次数。
     // 判断「还能不能用」只看 remainingTimes，heldTimes 只用于结算与对账。
     heldTimes: { type: Number, default: 0, min: 0 },
+    // 按冻结记录保存扣次和退款凭据，与计数器一并更新。
+    orderHolds: { type: Map, of: String, select: false },
     status: {
         type: String,
         enum: ['unused', 'partially_used', 'used', 'void', 'expired'],
