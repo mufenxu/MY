@@ -85,15 +85,17 @@
         </div>
       </div>
 
-      <div class="card" id="course-panel" hidden>
+      <div class="card" id="course-panel">
         <div class="panel-head">
           <div>
             <span class="eyebrow">第 2 步 · 勾选课程</span>
             <h3>共 <span id="course-count">0</span> 门可下单课程</h3>
           </div>
-          <button class="link-btn" type="button" id="select-all-btn">全选</button>
+          <button class="link-btn" type="button" id="select-all-btn" hidden>全选</button>
         </div>
-        <ul class="course-list" id="course-list"></ul>
+        <ul class="course-list" id="course-list">
+          <li class="course-empty">先在上方填入账号并查课，这里会列出可勾选的课程。</li>
+        </ul>
         <p class="hint" id="course-warning" hidden></p>
       </div>
 

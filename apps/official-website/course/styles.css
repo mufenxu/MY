@@ -572,6 +572,16 @@ a:hover {
   list-style: none;
 }
 
+.course-empty {
+  grid-column: 1 / -1;
+  padding: 20px 16px;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--r-md);
+  color: var(--ink-faint);
+  font-size: 13px;
+  text-align: center;
+}
+
 .course-item {
   position: relative;
   display: flex;

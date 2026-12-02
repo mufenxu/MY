@@ -522,13 +522,15 @@ function resetQueryResult({ notice = '' } = {}) {
   state.courses = [];
   state.selected.clear();
   state.querySignature = '';
-  $('course-panel').hidden = true;
-  $('course-list').innerHTML = '';
+  // 第 2 步始终留在页面上：只是隐藏整块会让首次打开看到「第 1 步」直接跳「第 3 步」，
+  // 像是漏了一步。这里改成显示空态占位，步骤编号固定。
+  $('course-panel').hidden = false;
+  $('course-list').innerHTML = '<li class="course-empty">先在上方填入账号并查课，这里会列出可勾选的课程。</li>';
   $('course-warning').hidden = true;
   $('submit-bar').hidden = true;
   $('course-count').textContent = '0';
   $('selected-count').textContent = '0';
-  $('select-all-btn').textContent = '全选';
+  $('select-all-btn').hidden = true;
   if (notice) {
     const hint = $('query-hint');
     hint.className = 'hint';
@@ -632,7 +634,7 @@ async function runQuery() {
 }
 
 function renderCourses() {
-  $('course-list').innerHTML = state.courses.map((course, index) => `
+  $('course-list').innerHTML = state.courses.length ? state.courses.map((course, index) => `
     <li>
       <label class="course-item" data-course-item="${index}">
         <input type="checkbox" data-course-index="${index}">
@@ -642,9 +644,10 @@ function renderCourses() {
           ${course.id ? `<span class="course-id">${escapeHtml(course.id)}</span>` : ''}
         </span>
       </label>
-    </li>`).join('');
+    </li>`).join('') : '<li class="course-empty">这次没有查到可下单的课程，请核对账号或换个平台再试。</li>';
   $('course-count').textContent = String(state.courses.length);
   $('select-all-btn').textContent = '全选';
+  $('select-all-btn').hidden = state.courses.length === 0;
   $('course-panel').hidden = false;
   renderSelection();
 }
