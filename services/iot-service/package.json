@@ -20,7 +20,7 @@
     "express": "^5.1.0",
     "mongodb": "^7.5.0",
     "mqtt": "^5.14.1",
-    "ws": "^8.18.3"
+    "ws": "^8.23.1"
   },
   "devDependencies": {
     "eslint": "^9.39.5",
