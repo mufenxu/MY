@@ -25,6 +25,22 @@ import { message } from '../utils/feedback';
 
 const { Option } = Select;
 
+/**
+ * 数量 + 单位的一体化输入框。
+ *
+ * 不用 antd 的 addonAfter：它在紧凑组里会给输入框和 addon 各画一份圆角，
+ * 两个圆角贴在一起就会在接缝处露出底色，看着像断开的两块。
+ * 这里外壳只画一个圆角，输入框退成无边框，单位做成同一块里的标签。
+ */
+function UnitField({ unit, ...props }) {
+    return (
+        <div className="unit-field">
+            <InputNumber {...props} variant="borderless" />
+            <span className="unit-field__unit">{unit}</span>
+        </div>
+    );
+}
+
 const BATCH_STATUS = {
     active: { label: '生效中', tone: 'ok' },
     voided: { label: '已作废', tone: 'neutral' },
@@ -664,7 +680,7 @@ const CardSecrets = () => {
                             style={{ flex: 1 }}
                             rules={[{ required: true, message: '请输入数量' }]}
                         >
-                            <InputNumber min={1} max={500} precision={0} style={{ width: '100%' }} addonAfter="张" />
+                            <UnitField unit="张" min={1} max={500} precision={0} />
                         </Form.Item>
                         <Form.Item
                             name="totalTimes"
@@ -672,7 +688,7 @@ const CardSecrets = () => {
                             style={{ flex: 1 }}
                             rules={[{ required: true, message: '请输入次数' }]}
                         >
-                            <InputNumber min={1} max={999} precision={0} style={{ width: '100%' }} addonAfter="次" />
+                            <UnitField unit="次" min={1} max={999} precision={0} />
                         </Form.Item>
                     </div>
 
