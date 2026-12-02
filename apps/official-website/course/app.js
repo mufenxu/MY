@@ -21,6 +21,7 @@ const STORE = {
 
 const QUERY_TIMEOUT_MS = 35000;
 const QUERY_SLOW_HINT_MS = 8000;
+const QUERY_READY_HINT = '查课通常需要 10–20 秒。';
 const CREDENTIAL_LOCK_MS = 60 * 1000;
 const PROGRESS_SYNC_COOLDOWN_MS = 3 * 60 * 1000;
 
@@ -57,12 +58,13 @@ const state = {
   card: null,
   pendingSubmission: null,
   categories: null,
-  categoriesFailed: false,
+  categoryId: '',
   courses: [],
   selected: new Set(),
+  courseQuery: null,
   querySignature: '',
   queryLockedUntil: 0,
-  busy: { query: false, submit: false, verify: false, search: false },
+  busy: { shelf: false, submit: false, verify: false, search: false },
   search: { keyword: '', list: [], loaded: false, card: null },
   lastProgressSync: 0,
 };
@@ -132,7 +134,7 @@ function clearIdempotency(scope) {
 }
 
 function toast(message, tone = '') {
-  const stack = $('toast-stack');
+  const stack = $('channel-dialog').open ? $('channel-toast-stack') : $('toast-stack');
   if (!stack || !message) return;
   const node = document.createElement('div');
   node.className = tone ? `toast is-${tone}` : 'toast';
@@ -206,12 +208,11 @@ function confirmAction({ title, html, confirmText = '确认' }) {
 /* ============================ 接口 ============================ */
 
 async function apiRequest(path, options = {}) {
-  const { method = 'GET', body, timeout = 15000 } = options;
+  const { method = 'GET', body, timeout = 15000, controller = new AbortController() } = options;
 
   const headers = { Accept: 'application/json' };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
 
-  const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeout);
 
   let response;
@@ -309,11 +310,14 @@ function renderCard() {
   const form = $('card-form');
   const panel = $('card-state');
   const chip = $('card-chip');
+  const hint = $('card-hint');
 
   if (!card) {
     form.hidden = false;
     panel.hidden = true;
     chip.hidden = true;
+    hint.className = 'hint';
+    hint.textContent = '请使用与所选渠道匹配的卡密。';
     return;
   }
 
@@ -327,14 +331,12 @@ function renderCard() {
   $('card-platform').textContent = card.categoryName || '—';
   $('card-expire').textContent = formatExpire(card.expiresAt);
 
-  const categoryId = $('platform-select').value;
-  const matches = cardMatchesPlatform(categoryId);
+  const matches = cardMatchesPlatform(state.categoryId);
 
   chip.hidden = false;
   chip.textContent = cardMasked(card);
   chip.classList.toggle('is-danger', remaining <= 0 || !matches);
 
-  const hint = $('card-hint');
   if (remaining <= 0) {
     const held = Number(card.heldTimes) || 0;
     if (held > 0) {
@@ -361,6 +363,8 @@ function renderCard() {
  * 别等到用户勾完课、点了提交才发现卡不对。
  */
 async function verifyCard(code, { silent = false, categoryId = '' } = {}) {
+  if (state.busy.verify) return false;
+  const selectedCategory = state.categoryId;
   const trimmed = String(code || '').trim();
   if (!trimmed) {
     if (!silent) showFormError('card-error', '请输入卡号');
@@ -376,6 +380,7 @@ async function verifyCard(code, { silent = false, categoryId = '' } = {}) {
       body: { code: trimmed, categoryId },
       timeout: 15000,
     });
+    if (selectedCategory !== state.categoryId || !$('channel-dialog').open) return false;
 
     if (!result.ok) {
       clearCard();
@@ -435,55 +440,97 @@ function render() {
   const target = `#/${route}`;
   if (location.hash !== target) history.replaceState(null, '', target);
 
+  if (route !== 'order') closeChannel();
+
   document.querySelectorAll('[data-view]').forEach((section) => {
     section.hidden = section.dataset.view !== route;
   });
   document.querySelectorAll('[data-route]').forEach((link) => {
-    link.classList.toggle('is-active', link.dataset.route === route);
+    const active = link.dataset.route === route;
+    link.classList.toggle('is-active', active);
+    if (active) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
   });
 
-  if (route === 'order') void enterOrder().catch(() => {});
+  if (route === 'order') void ensurePlatforms();
   else if (route === 'query') enterQuery();
 }
 
-/* ============================ 查课 ============================ */
+/* ============================ 渠道货架 ============================ */
 
 async function ensurePlatforms() {
-  const select = $('platform-select');
-  if (select.dataset.ready === '1') return;
+  if (state.categories || state.busy.shelf) return;
+  const feedback = $('shelf-feedback');
+  const status = $('shelf-status');
+  const retry = $('shelf-retry');
+  state.busy.shelf = true;
+  feedback.hidden = false;
+  status.textContent = '正在加载渠道…';
+  retry.disabled = true;
   try {
-    const list = await fetchCategories();
-    if (!list.length) {
-      select.innerHTML = '<option value="">暂无可用平台</option>';
+    const result = await apiRequest(`${API}/course-category/public-active`);
+    if (!result.ok) throw new Error(errorText(result, '渠道加载失败'));
+    const rows = Array.isArray(result.data?.categories) ? result.data.categories : [];
+    const categories = rows.map((row) => ({
+      id: String(row._id ?? row.id ?? ''),
+      name: String(row.name || row.title || '未命名渠道'),
+    })).filter((row) => row.id);
+
+    if (!categories.length) {
+      status.textContent = '暂无可用渠道';
+      retry.hidden = false;
       return;
     }
-    const current = select.value;
-    select.innerHTML = ['<option value="">请选择平台</option>']
-      .concat(list.map((row) => `<option value="${escapeHtml(row.id)}">${escapeHtml(row.name)}</option>`))
-      .join('');
-    if (current) select.value = current;
-    select.dataset.ready = '1';
+
+    const template = $('channel-note-template');
+    const notes = categories.map((category) => {
+      const note = template.content.firstElementChild.cloneNode(true);
+      note.dataset.categoryId = category.id;
+      note.querySelector('.channel-note-name').textContent = category.name;
+      return note;
+    });
+    $('channel-shelf').replaceChildren(...notes);
+    state.categories = categories;
+    feedback.hidden = true;
+    retry.hidden = true;
   } catch (error) {
-    state.categoriesFailed = true;
-    select.innerHTML = '<option value="">平台列表加载失败</option>';
-    toast(error?.message || '平台列表加载失败', 'error');
+    status.textContent = error?.message || '渠道加载失败';
+    retry.hidden = false;
+  } finally {
+    state.busy.shelf = false;
+    retry.disabled = false;
   }
 }
 
-async function fetchCategories() {
-  if (state.categories) return state.categories;
-  // 免登录端点：只回平台名和 id。`/active` 要 token，公开页不能调。
-  const result = await apiRequest(`${API}/course-category/public-active`);
-  if (!result.ok) throw new Error(errorText(result, '平台列表加载失败'));
-  const rows = Array.isArray(result.data?.categories) ? result.data.categories : [];
-  state.categories = rows
-    .map((row) => ({
-      id: String(row._id ?? row.id ?? ''),
-      name: String(row.name || row.title || '未命名平台'),
-    }))
-    .filter((row) => row.id);
-  return state.categories;
+function openChannel(categoryId) {
+  const category = state.categories?.find((row) => row.id === categoryId);
+  const dialog = $('channel-dialog');
+  if (!category || dialog.open || state.busy.submit) return;
+
+  if (state.categoryId !== categoryId) {
+    state.categoryId = categoryId;
+    // 渠道使用各自的账号，不沿用上一个渠道的表单内容。
+    for (const id of ['school-input', 'account-input', 'password-input', 'card-code']) $(id).value = '';
+    showFormError('card-error', '');
+    resetQueryResult({ notice: QUERY_READY_HINT });
+    $('channel-dialog-body').scrollTop = 0;
+  }
+
+  $('channel-name').textContent = category.name;
+  renderCard();
+  renderSelection();
+  dialog.showModal();
 }
+
+function closeChannel() {
+  const dialog = $('channel-dialog');
+  if (!dialog.open) return;
+  cancelCourseQuery();
+  if ($('confirm-dialog').open) $('confirm-dialog').close('cancel');
+  dialog.close();
+}
+
+/* ============================ 查课 ============================ */
 
 function normalizeCourseRow(raw) {
   const id = String(raw?.id ?? raw?.kcid ?? raw?.courseId ?? '').trim();
@@ -493,7 +540,7 @@ function normalizeCourseRow(raw) {
 
 function currentQueryInput() {
   return {
-    categoryId: $('platform-select').value,
+    categoryId: state.categoryId,
     school: $('school-input').value.trim(),
     account: $('account-input').value.trim(),
     pass: $('password-input').value,
@@ -544,7 +591,7 @@ function handleQueryFailure(result) {
 }
 
 async function runQuery() {
-  if (state.busy.query) return;
+  if (state.courseQuery) return;
 
   const wait = state.queryLockedUntil - Date.now();
   if (wait > 0) {
@@ -556,13 +603,15 @@ async function runQuery() {
   if (!input.categoryId) return toast('请先选择网课平台', 'error');
   if (!input.account || !input.pass) return toast('请填写平台账号和密码', 'error');
 
-  state.busy.query = true;
+  const controller = new AbortController();
+  const signature = fingerprint(input);
+  state.courseQuery = controller;
   setBusy($('query-btn'), true);
   const hint = $('query-hint');
   hint.className = 'hint';
   hint.textContent = '正在登录上游抓取课程，通常需要 10–20 秒';
   const slowTimer = window.setTimeout(() => {
-    hint.textContent = '上游登录较慢，仍在等待……请不要重复点击';
+    if (state.courseQuery === controller) hint.textContent = '上游登录较慢，仍在等待……请不要重复点击';
   }, QUERY_SLOW_HINT_MS);
 
   try {
@@ -575,8 +624,10 @@ async function runQuery() {
         pass: input.pass,
       },
       timeout: QUERY_TIMEOUT_MS,
+      controller,
     });
 
+    if (state.courseQuery !== controller || fingerprint(currentQueryInput()) !== signature) return;
     if (!result.ok) {
       handleQueryFailure(result);
       return;
@@ -592,7 +643,7 @@ async function runQuery() {
 
     state.courses = courses;
     state.selected.clear();
-    state.querySignature = fingerprint(input);
+    state.querySignature = signature;
     renderCourses();
     renderCard();
 
@@ -610,9 +661,19 @@ async function runQuery() {
     toast(`查到 ${courses.length} 门课程`, 'ok');
   } finally {
     window.clearTimeout(slowTimer);
-    state.busy.query = false;
-    setBusy($('query-btn'), false);
+    if (state.courseQuery === controller) {
+      state.courseQuery = null;
+      setBusy($('query-btn'), false);
+    }
   }
+}
+
+function cancelCourseQuery() {
+  if (!state.courseQuery) return;
+  state.courseQuery.abort();
+  state.courseQuery = null;
+  setBusy($('query-btn'), false);
+  $('query-hint').textContent = QUERY_READY_HINT;
 }
 
 function renderCourses() {
@@ -651,7 +712,12 @@ function renderSelection() {
   const card = state.card;
   if (!card) {
     hint.className = 'hint';
-    hint.textContent = `本次消耗 ${count} 次，需要在下方输入卡密`;
+    hint.textContent = `本次消耗 ${count} 次，请输入卡密`;
+    return;
+  }
+  if (!cardMatchesPlatform(state.categoryId)) {
+    hint.className = 'hint is-danger';
+    hint.textContent = '请更换为当前渠道的卡密';
     return;
   }
 
@@ -709,6 +775,7 @@ async function submitOrder() {
 
   state.busy.submit = true;
   setBusy($('submit-btn'), true);
+  $('channel-close').disabled = true;
   try {
     if (!existingKey) {
       if (state.card?.code !== code && !await verifyCard(code, { silent: true, categoryId: input.categoryId })) return;
@@ -748,8 +815,8 @@ async function submitOrder() {
         : '订单已入队，正在处理';
       resetQueryResult({ notice: message });
       renderCard();
-      toast(message, 'ok');
       navigate('query');
+      toast(message, 'ok');
       $('search-input').value = code;
       state.search.keyword = '';
       state.search.loaded = false;
@@ -777,6 +844,7 @@ async function submitOrder() {
   } finally {
     state.busy.submit = false;
     setBusy($('submit-btn'), false);
+    $('channel-close').disabled = false;
     renderSelection();
   }
 }
@@ -938,22 +1006,20 @@ async function refreshOrder(tradeNo, { silent = false } = {}) {
 
 /* ============================ 视图钩子 ============================ */
 
-async function enterOrder() {
-  await ensurePlatforms();
-  renderCard();
-  renderSelection();
-  if (!state.courses.length) {
-    const hint = $('query-hint');
-    if (hint.classList.contains('is-danger')) {
-      hint.className = 'hint';
-      hint.textContent = '查询会带着这组账号登录上游，通常需要 10–20 秒，期间请不要重复点击。';
-    }
-  }
-}
-
 /* ============================ 事件绑定 ============================ */
 
 function bindEvents() {
+  $('channel-shelf').addEventListener('click', (event) => {
+    const note = event.target.closest('.channel-note');
+    if (note) openChannel(note.dataset.categoryId);
+  });
+  $('shelf-retry').addEventListener('click', ensurePlatforms);
+  $('channel-close').addEventListener('click', closeChannel);
+  $('channel-dialog').addEventListener('cancel', (event) => {
+    event.preventDefault();
+    if (!state.busy.submit) closeChannel();
+  });
+
   $('card-form').addEventListener('submit', (event) => {
     event.preventDefault();
     verifyCard($('card-code').value).catch((error) => {
@@ -970,15 +1036,11 @@ function bindEvents() {
     $('card-code').focus();
   });
 
-  $('platform-select').addEventListener('change', () => {
-    resetQueryResult();
-    renderCard();
-    renderSelection();
-  });
-
   ['school-input', 'account-input', 'password-input'].forEach((id) => {
     $(id).addEventListener('input', () => {
-      if (state.courses.length) resetQueryResult({ notice: '账号信息已变化，请重新查课' });
+      const wasQuerying = Boolean(state.courseQuery);
+      cancelCourseQuery();
+      if (state.courses.length || wasQuerying) resetQueryResult({ notice: '账号信息已变化，请重新查课' });
     });
   });
 

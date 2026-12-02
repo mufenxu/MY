@@ -24,7 +24,7 @@
       </a>
 
       <nav class="site-nav" id="site-nav" aria-label="主导航">
-        <a class="nav-link" href="#/order" data-route="order">查课下单</a>
+        <a class="nav-link" href="#/order" data-route="order">选渠道</a>
         <a class="nav-link" href="#/query" data-route="query">查询进度</a>
       </nav>
     </div>
@@ -33,106 +33,109 @@
   <main class="shell">
     <!-- ============ 查课下单 ============ -->
     <section class="view" data-view="order" hidden>
-      <div class="hero">
-        <div class="hero-copy">
-          <span class="eyebrow">免登录自助下单</span>
-          <h1>查课 · 下单<br><span class="headline">输卡密就行</span></h1>
-          <p class="lede">
-            不用注册、不用登录。填上学校账号查出课程，勾选后输入卡密就能提交，一张卡按次扣。
-          </p>
-        </div>
-        <ul class="hero-points">
-          <li><b>免登录</b><span>打开就能查课</span></li>
-          <li><b>按次扣</b><span>没接单自动退回</span></li>
-          <li><b>随时查</b><span>三种方式都能查</span></li>
-        </ul>
+      <div class="shelf-intro">
+        <h1>挑一张渠道便签</h1>
+        <p>选中后在当前页面查课下单。</p>
       </div>
+      <div class="channel-shelf" id="channel-shelf" role="group" aria-label="网课渠道"></div>
+      <div class="shelf-feedback" id="shelf-feedback">
+        <p id="shelf-status" role="status">正在加载渠道…</p>
+        <button class="btn btn-ghost" id="shelf-retry" type="button" hidden>重新加载</button>
+      </div>
+      <p class="shelf-rules">每门课扣 1 次 · 上游未接单自动退回次数</p>
 
-      <div class="card">
-        <div class="panel-head">
-          <div>
-            <span class="eyebrow">第 1 步 · 验证上游账号</span>
-            <h3>查课</h3>
+      <template id="channel-note-template">
+        <button class="channel-note" type="button" aria-haspopup="dialog">
+          <span class="channel-note-mark" aria-hidden="true"></span>
+          <strong class="channel-note-name"></strong>
+          <span class="channel-note-action">打开便签 <span class="channel-note-arrow" aria-hidden="true"></span></span>
+        </button>
+      </template>
+
+      <dialog class="dialog channel-dialog" id="channel-dialog" aria-labelledby="channel-name">
+        <div class="channel-dialog-head">
+          <h2 id="channel-name"></h2>
+          <button class="btn btn-ghost" type="button" id="channel-close" autofocus>返回货架</button>
+        </div>
+        <div class="channel-dialog-body" id="channel-dialog-body">
+          <div class="card">
+            <div class="panel-head">
+              <div>
+                <span class="eyebrow">第 1 步 · 验证上游账号</span>
+                <h3>查课</h3>
+              </div>
+            </div>
+            <div class="grid-2">
+              <label class="field field-wide">
+                <span>学校（可选）</span>
+                <input id="school-input" type="text" placeholder="如：宁夏大学" autocomplete="off">
+              </label>
+              <label class="field">
+                <span>平台账号</span>
+                <input id="account-input" type="text" placeholder="输入所选渠道的登录账号" autocomplete="off" spellcheck="false">
+              </label>
+              <label class="field">
+                <span>平台密码</span>
+                <input id="password-input" type="password" placeholder="输入平台登录密码" autocomplete="new-password">
+              </label>
+            </div>
+            <div class="row-between row-end">
+              <p class="hint" id="query-hint" role="status">查课通常需要 10–20 秒。</p>
+              <button class="btn btn-primary" type="button" id="query-btn">查询课程</button>
+            </div>
+          </div>
+
+          <div class="card" id="course-panel">
+            <div class="panel-head">
+              <div>
+                <span class="eyebrow">第 2 步 · 勾选课程</span>
+                <h3>共 <span id="course-count">0</span> 门可下单课程</h3>
+              </div>
+              <button class="link-btn" type="button" id="select-all-btn" hidden>全选</button>
+            </div>
+            <ul class="course-list" id="course-list">
+              <li class="course-empty">先在上方填入账号并查课，这里会列出可勾选的课程。</li>
+            </ul>
+            <p class="hint" id="course-warning" hidden></p>
+          </div>
+
+          <div class="card card-secret" id="card-panel">
+            <div class="panel-head">
+              <div>
+                <span class="eyebrow">第 3 步 · 验证卡密</span>
+                <h3>输入卡密</h3>
+              </div>
+              <span class="card-chip" id="card-chip" hidden></span>
+            </div>
+            <form class="secret-form" id="card-form" autocomplete="off" novalidate>
+              <input id="card-code" type="text" placeholder="PXYB-XXXX-XXXX-XXXX" aria-label="卡密" autocomplete="off" spellcheck="false" inputmode="text">
+              <button class="btn btn-primary" type="submit" id="card-verify">验证卡密</button>
+            </form>
+            <div class="secret-state" id="card-state" hidden>
+              <div class="secret-numbers">
+                <div class="is-available"><b id="card-remaining">0</b><small>可用次数</small></div>
+                <div class="is-held"><b id="card-held">0</b><small>提交中</small></div>
+                <div class="is-used"><b id="card-total">0</b><small>卡面次数</small></div>
+              </div>
+              <div class="secret-meta">
+                <strong id="card-platform">—</strong>
+                <span id="card-expire">—</span>
+              </div>
+              <button class="link-btn" type="button" id="card-change">更换卡密</button>
+            </div>
+            <p class="form-error" id="card-error" hidden></p>
+            <p class="hint" id="card-hint">请使用与所选渠道匹配的卡密。</p>
           </div>
         </div>
-        <div class="grid-2">
-          <label class="field">
-            <span>网课平台</span>
-            <select id="platform-select">
-              <option value="">加载中…</option>
-            </select>
-          </label>
-          <label class="field">
-            <span>学校（可选）</span>
-            <input id="school-input" type="text" placeholder="如：宁夏大学" autocomplete="off">
-          </label>
-          <label class="field">
-            <span>平台账号</span>
-            <input id="account-input" type="text" placeholder="学习通 / 超星登录账号" autocomplete="off" spellcheck="false">
-          </label>
-          <label class="field">
-            <span>平台密码</span>
-            <input id="password-input" type="password" placeholder="仅用于登录上游，加密存储" autocomplete="new-password">
-          </label>
-        </div>
-        <div class="row-between row-end">
-          <p class="hint" id="query-hint">查询会带着这组账号登录上游，通常需要 10–20 秒，期间请不要重复点击。</p>
-          <button class="btn btn-primary" type="button" id="query-btn">查询课程</button>
-        </div>
-      </div>
-
-      <div class="card" id="course-panel">
-        <div class="panel-head">
-          <div>
-            <span class="eyebrow">第 2 步 · 勾选课程</span>
-            <h3>共 <span id="course-count">0</span> 门可下单课程</h3>
+        <div class="submit-bar" id="submit-bar" hidden>
+          <div class="submit-meta">
+            <strong>已选 <span id="selected-count">0</span> 门</strong>
+            <span class="hint" id="submit-hint">每门课消耗 1 次</span>
           </div>
-          <button class="link-btn" type="button" id="select-all-btn" hidden>全选</button>
+          <button class="btn btn-primary" type="button" id="submit-btn">提交下单</button>
         </div>
-        <ul class="course-list" id="course-list">
-          <li class="course-empty">先在上方填入账号并查课，这里会列出可勾选的课程。</li>
-        </ul>
-        <p class="hint" id="course-warning" hidden></p>
-      </div>
-
-      <div class="card card-secret" id="card-panel">
-        <div class="panel-head">
-          <div>
-            <span class="eyebrow">第 3 步 · 付款</span>
-            <h3>输入卡密</h3>
-          </div>
-          <span class="card-chip" id="card-chip" hidden></span>
-        </div>
-
-        <form class="secret-form" id="card-form" autocomplete="off" novalidate>
-          <input id="card-code" type="text" placeholder="PXYB-XXXX-XXXX-XXXX" autocomplete="off" spellcheck="false" inputmode="text">
-          <button class="btn btn-primary" type="submit" id="card-verify">验证卡密</button>
-        </form>
-
-        <div class="secret-state" id="card-state" hidden>
-          <div class="secret-numbers">
-            <div class="is-available"><b id="card-remaining">0</b><small>可用次数</small></div>
-            <div class="is-held"><b id="card-held">0</b><small>提交中</small></div>
-            <div class="is-used"><b id="card-total">0</b><small>卡面次数</small></div>
-          </div>
-          <div class="secret-meta">
-            <strong id="card-platform">—</strong>
-            <span id="card-expire">—</span>
-          </div>
-          <button class="link-btn" type="button" id="card-change">更换卡密</button>
-        </div>
-
-        <p class="form-error" id="card-error" hidden></p>
-        <p class="hint" id="card-hint">验证通过后再提交，本次会直接从这张卡扣次数。卡密只存在你自己的浏览器里。</p>
-      </div>
-
-      <div class="submit-bar" id="submit-bar" hidden>
-        <div class="submit-meta">
-          <strong>已选 <span id="selected-count">0</span> 门</strong>
-          <span class="hint" id="submit-hint">每门课消耗 1 次</span>
-        </div>
-        <button class="btn btn-primary" type="button" id="submit-btn">提交下单</button>
-      </div>
+        <div class="toast-stack" id="channel-toast-stack" role="status" aria-live="polite"></div>
+      </dialog>
     </section>
 
     <!-- ============ 查询进度 ============ -->
