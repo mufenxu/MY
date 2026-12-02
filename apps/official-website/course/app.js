@@ -10,8 +10,6 @@
 //      要换卡就点「更换卡密」，不要把卡密塞进 URL。
 //   4. 页面按 hash 分视图，服务端只发一个文档，不需要为每个视图加路由。
 
-import { mountThemeMenu } from '../../../packages/pearl-tokens/theme-menu.js';
-
 const API = '/api/core';
 const V1 = `${API}/v1`;
 
@@ -1070,7 +1068,6 @@ function bindEvents() {
 
 function boot() {
   loadCard();
-  mountThemeMenu($('theme-toggle'));
   bindEvents();
   render();
 }
