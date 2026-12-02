@@ -39,6 +39,7 @@ const CRON_PRESETS = [
     { label: '每天上午 9:00 和下午 6:00', value: '0 9,18 * * *' },
     { label: '每天中午 12:00', value: '0 12 * * *' },
     { label: '每天午夜 0:00', value: '0 0 * * *' },
+    { label: '每 10 分钟执行一次', value: '*/10 * * * *' },
     { label: '每 6 小时执行一次', value: '0 */6 * * *' },
     { label: '每 12 小时执行一次', value: '0 */12 * * *' },
     { label: '每周一上午 9:00', value: '0 9 * * 1' },
@@ -661,6 +662,9 @@ const Settings = () => {
                     <div className="split even">
                         <CronSettings title="待办提醒" type="todo_reminder" />
                         <ExpiryNotificationSettings />
+                    </div>
+                    <div className="split even">
+                        <CronSettings title="网课额度对账" type="course_quota_reconcile" />
                     </div>
                 </div>
             )

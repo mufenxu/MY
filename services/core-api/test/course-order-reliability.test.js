@@ -9,6 +9,7 @@ const CourseOrderBatch = require('../models/CourseOrderBatch');
 const courseOrderController = require('../controllers/courseOrderController');
 const adminCourseOrderController = require('../controllers/adminCourseOrderController');
 const worker = require('../services/courseOrderSubmissionWorker');
+const courseQuota = require('../services/courseQuota');
 const mxPlatform = require('../utils/mxPlatform');
 const { encrypt } = require('../utils/crypto');
 const { submitOrderSchema } = require('../schemas/courseOrderSchemas');
@@ -56,8 +57,12 @@ test('same order idempotency key returns the original queued order', async () =>
     const originalOrderUpdate = CourseOrder.findOneAndUpdate;
     const originalOrderFind = CourseOrder.findOne;
     const originalKick = worker.kick;
+    const originalHold = courseQuota.holdForBatch;
     let batch = null;
     const orders = new Map();
+
+    // 额度冻结在另一个测试里单独验证，这里只关心下单幂等。
+    courseQuota.holdForBatch = async () => ({ ok: true, duplicate: false });
 
     CourseCategory.findById = async () => ({
         _id: 'category-1', noun: 'platform-1', docking: 'mx', name: 'Platform'
@@ -113,6 +118,7 @@ test('same order idempotency key returns the original queued order', async () =>
         CourseOrder.findOneAndUpdate = originalOrderUpdate;
         CourseOrder.findOne = originalOrderFind;
         worker.kick = originalKick;
+        courseQuota.holdForBatch = originalHold;
     }
 });
 
@@ -267,5 +273,52 @@ test('course query timeout leaves room for the upstream login before the gateway
     } finally {
         if (previous === undefined) delete process.env.MX_QUERY_TIMEOUT_MS;
         else process.env.MX_QUERY_TIMEOUT_MS = previous;
+    }
+});
+
+test('submit is refused before creating orders when the quota is short', async () => {
+    const originalCategoryFind = CourseCategory.findById;
+    const originalBatchUpdate = CourseOrderBatch.findOneAndUpdate;
+    const originalBatchFind = CourseOrderBatch.findOne;
+    const originalOrderUpdate = CourseOrder.findOneAndUpdate;
+    const originalHold = courseQuota.holdForBatch;
+    let orderWrites = 0;
+
+    CourseCategory.findById = async () => ({
+        _id: 'category-1', noun: 'platform-1', docking: 'mx', name: 'Platform'
+    });
+    CourseOrderBatch.findOneAndUpdate = async (_filter, update) => ({
+        batchId: 'batch-quota-1',
+        ...update.$setOnInsert
+    });
+    CourseOrderBatch.findOne = async () => null;
+    CourseOrder.findOneAndUpdate = async () => {
+        orderWrites += 1;
+        return {};
+    };
+    courseQuota.holdForBatch = async () => ({ ok: false, code: 'QUOTA_INSUFFICIENT' });
+
+    const res = responseRecorder();
+    try {
+        await courseOrderController.submitOrder(requestFor({
+            school: 'School',
+            user: 'account',
+            pass: 'password',
+            categoryId: 'category-1',
+            courseList: [{ id: 'course-1', name: 'Course 1' }],
+            duration: 30,
+            idempotencyKey: 'quota-key-1234567890'
+        }), res);
+
+        assert.equal(res.statusCode, 403);
+        assert.equal(res.body.code, 'QUOTA_INSUFFICIENT');
+        // 没额度就一单都不能建：小程序走的是同一条 /submit，漏掉这一步等于开免费入口。
+        assert.equal(orderWrites, 0);
+    } finally {
+        CourseCategory.findById = originalCategoryFind;
+        CourseOrderBatch.findOneAndUpdate = originalBatchUpdate;
+        CourseOrderBatch.findOne = originalBatchFind;
+        CourseOrder.findOneAndUpdate = originalOrderUpdate;
+        courseQuota.holdForBatch = originalHold;
     }
 });

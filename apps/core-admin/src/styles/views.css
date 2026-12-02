@@ -335,6 +335,25 @@
   overflow-wrap: anywhere;
 }
 
+/* 卡密使用率：细横条，只做视觉参考，数值仍以左侧文字为准 */
+.usage-bar {
+  display: block;
+  width: 100%;
+  max-width: 132px;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--groove-bg, rgba(46, 58, 62, 0.08));
+}
+
+.usage-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--leaf-text, #1f8a52);
+  transition: width 0.3s ease;
+}
+
 /* 移动端列表卡片 */
 .list-card {
   display: flex;

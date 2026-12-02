@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme-legacy-key="my-official-theme" data-theme-background="canvas">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>网课自助下单 | MY 统一平台</title>
+  <meta name="description" content="免登录网课下单：填学校账号查课、勾选课程、输入卡密即可提交。失败自动退次数，卡密或下单账号都能查进度。">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=20261119_1">
+  <link rel="alternate icon" type="image/png" href="/favicon.png?v=20261119_1">
+  <script src="/website-assets/theme-bootstrap.js"></script>
+  <link rel="stylesheet" href="/course/styles.css">
+</head>
+<body>
+  <div class="page-glow" aria-hidden="true"></div>
+
+  <header class="site-head">
+    <div class="head-inner">
+      <a class="brand" href="/">
+        <span class="brand-mark" aria-hidden="true">MY</span>
+        <span class="brand-text">
+          <strong>网课中心</strong>
+          <small>免登录 · 卡密直付</small>
+        </span>
+      </a>
+
+      <nav class="site-nav" id="site-nav" aria-label="主导航">
+        <a class="nav-link" href="#/order" data-route="order">查课下单</a>
+        <a class="nav-link" href="#/query" data-route="query">查询进度</a>
+      </nav>
+
+      <div class="head-actions">
+        <div class="theme-menu theme-menu--compact" id="theme-toggle"></div>
+      </div>
+    </div>
+  </header>
+
+  <main class="shell">
+    <!-- ============ 查课下单 ============ -->
+    <section class="view" data-view="order" hidden>
+      <div class="hero">
+        <div class="hero-copy">
+          <span class="eyebrow">免登录自助下单</span>
+          <h1>查课 · 下单<br><span class="headline">输卡密就行</span></h1>
+          <p class="lede">
+            不用注册、不用登录。填上学校账号查出课程，勾选后输入卡密就能提交，一张卡按次扣。
+          </p>
+        </div>
+        <ul class="hero-points">
+          <li><b>免登录</b><span>打开就能查课，不建账号、不设密码</span></li>
+          <li><b>按次扣</b><span>下单扣 1 次，上游没接单自动退回</span></li>
+          <li><b>随时查</b><span>卡密、下单账号、订单号都能查进度</span></li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="panel-head">
+          <div>
+            <span class="eyebrow">第 1 步 · 验证上游账号</span>
+            <h3>查课</h3>
+          </div>
+        </div>
+        <div class="grid-2">
+          <label class="field">
+            <span>网课平台</span>
+            <select id="platform-select">
+              <option value="">加载中…</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>学校（可选）</span>
+            <input id="school-input" type="text" placeholder="如：宁夏大学" autocomplete="off">
+          </label>
+          <label class="field">
+            <span>平台账号</span>
+            <input id="account-input" type="text" placeholder="学习通 / 超星登录账号" autocomplete="off" spellcheck="false">
+          </label>
+          <label class="field">
+            <span>平台密码</span>
+            <input id="password-input" type="password" placeholder="仅用于登录上游，加密存储" autocomplete="new-password">
+          </label>
+        </div>
+        <div class="row-between row-end">
+          <p class="hint" id="query-hint">查询会带着这组账号登录上游，通常需要 10–20 秒，期间请不要重复点击。</p>
+          <button class="btn btn-primary" type="button" id="query-btn">查询课程</button>
+        </div>
+      </div>
+
+      <div class="card" id="course-panel" hidden>
+        <div class="panel-head">
+          <div>
+            <span class="eyebrow">第 2 步 · 勾选课程</span>
+            <h3>共 <span id="course-count">0</span> 门可下单课程</h3>
+          </div>
+          <button class="link-btn" type="button" id="select-all-btn">全选</button>
+        </div>
+        <ul class="course-list" id="course-list"></ul>
+        <p class="hint" id="course-warning" hidden></p>
+      </div>
+
+      <div class="card card-secret" id="card-panel">
+        <div class="panel-head">
+          <div>
+            <span class="eyebrow">第 3 步 · 付款</span>
+            <h3>输入卡密</h3>
+          </div>
+          <span class="card-chip" id="card-chip" hidden></span>
+        </div>
+
+        <form class="secret-form" id="card-form" autocomplete="off" novalidate>
+          <input id="card-code" type="text" placeholder="PXYB-XXXX-XXXX-XXXX" autocomplete="off" spellcheck="false" inputmode="text">
+          <button class="btn btn-primary" type="submit" id="card-verify">验证卡密</button>
+        </form>
+
+        <div class="secret-state" id="card-state" hidden>
+          <div class="secret-numbers">
+            <div class="is-available"><b id="card-remaining">0</b><small>可用次数</small></div>
+            <div class="is-held"><b id="card-held">0</b><small>提交中</small></div>
+            <div class="is-used"><b id="card-total">0</b><small>卡面次数</small></div>
+          </div>
+          <div class="secret-meta">
+            <strong id="card-platform">—</strong>
+            <span id="card-expire">—</span>
+          </div>
+          <button class="link-btn" type="button" id="card-change">更换卡密</button>
+        </div>
+
+        <p class="form-error" id="card-error" hidden></p>
+        <p class="hint" id="card-hint">验证通过后再提交，本次会直接从这张卡扣次数。卡密只存在你自己的浏览器里。</p>
+      </div>
+
+      <div class="submit-bar" id="submit-bar" hidden>
+        <div class="submit-meta">
+          <strong>已选 <span id="selected-count">0</span> 门</strong>
+          <span class="hint" id="submit-hint">每门课消耗 1 次</span>
+        </div>
+        <button class="btn btn-primary" type="button" id="submit-btn">提交下单</button>
+      </div>
+    </section>
+
+    <!-- ============ 查询进度 ============ -->
+    <section class="view" data-view="query" hidden>
+      <div class="view-head">
+        <div>
+          <span class="eyebrow">进度</span>
+          <h2>查询订单</h2>
+        </div>
+      </div>
+
+      <div class="card">
+        <form class="search-row" id="search-form" autocomplete="off" novalidate>
+          <input class="search-input" id="search-input" type="search" placeholder="卡密 / 下单账号 / 订单号" autocomplete="off" spellcheck="false">
+          <button class="btn btn-primary" type="submit" id="search-btn">查询</button>
+        </form>
+        <p class="hint">三种都能查：卡密列出这张卡下过的全部单；下单账号列出该账号的全部记录；订单号精确到一笔。</p>
+      </div>
+
+      <div class="card card-summary" id="card-summary" hidden>
+        <div class="secret-numbers">
+          <div class="is-available"><b id="summary-remaining">0</b><small>卡内剩余</small></div>
+          <div class="is-held"><b id="summary-held">0</b><small>提交中</small></div>
+          <div class="is-used"><b id="summary-total">0</b><small>卡面次数</small></div>
+        </div>
+        <div class="secret-meta">
+          <strong id="summary-platform">—</strong>
+          <span id="summary-expire">—</span>
+        </div>
+      </div>
+
+      <p class="empty" id="query-empty" hidden>没有查到记录，请核对卡密、账号或订单号。</p>
+      <ul class="order-list" id="query-list"></ul>
+    </section>
+
+    <noscript>
+      <p class="empty">这个页面需要 JavaScript 才能提交订单，请在浏览器里开启后重新加载。</p>
+    </noscript>
+  </main>
+
+  <footer class="site-foot">
+    <span>MY 统一平台 · 网课代下</span>
+    <span class="foot-links">
+      <a href="/">返回官网</a>
+      <a class="icp-link" href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">宁ICP备2025009338号-4</a>
+    </span>
+  </footer>
+
+  <div class="toast-stack" id="toast-stack" role="status" aria-live="polite"></div>
+
+  <dialog class="dialog" id="confirm-dialog">
+    <form method="dialog" class="dialog-inner">
+      <h3 id="dialog-title">确认</h3>
+      <div class="dialog-body" id="dialog-body"></div>
+      <div class="dialog-actions">
+        <button class="btn btn-ghost" type="submit" value="cancel">取消</button>
+        <button class="btn btn-primary" type="submit" value="confirm" id="dialog-confirm">确认</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script type="module" src="/course/app.js"></script>
+</body>
+</html>

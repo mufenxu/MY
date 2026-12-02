@@ -3,13 +3,19 @@ const router = express.Router();
 const courseOrderController = require('../controllers/courseOrderController');
 const adminCourseOrderController = require('../controllers/adminCourseOrderController');
 const { verifyToken } = require('../middleware/auth');
-const { publicSearchLimiter, publicRefreshLimiter } = require('../middleware/rateLimit');
+const { publicSearchLimiter, publicRefreshLimiter, publicCourseQueryLimiter, publicCourseSubmitLimiter } = require('../middleware/rateLimit');
 const authorize = require('../middleware/authorize');
 const validate = require('../middleware/validate');
-const { queryCourseSchema, submitOrderSchema } = require('../schemas/courseOrderSchemas');
+const { queryCourseSchema, submitOrderSchema, publicSubmitOrderSchema } = require('../schemas/courseOrderSchemas');
 
 router.get('/public-search', publicSearchLimiter, courseOrderController.publicSearch);
 router.post('/public-refresh', publicRefreshLimiter, courseOrderController.publicRefresh);
+
+// 免登录站点（/course）专用：不带 token，下单靠卡密扣次。
+// 和下面的 /query、/submit 是两条独立入口，小程序那条链路一个字都没动。
+router.post('/public-query', publicCourseQueryLimiter, validate(queryCourseSchema), courseOrderController.queryCourseList);
+router.post('/public-submit', publicCourseSubmitLimiter, validate(publicSubmitOrderSchema), courseOrderController.submitOrder);
+
 router.post('/query', verifyToken, validate(queryCourseSchema), courseOrderController.queryCourseList);
 router.post('/submit', verifyToken, validate(submitOrderSchema), courseOrderController.submitOrder);
 router.get('/batch/:batchId', verifyToken, courseOrderController.getOrderBatchStatus);

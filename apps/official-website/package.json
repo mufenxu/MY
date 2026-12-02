@@ -1,6 +1,6 @@
 {
   "name": "@my-platform/official-website",
-  "description": "对外官网单页站点（无框架，手写 HTML + main.js）",
+  "description": "对外官网与网课卡密站（无框架，手写 HTML + JS，两个构建入口）",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -8,7 +8,7 @@
     "dev": "node dev-server.mjs",
     "build": "vite build",
     "preview": "vite preview",
-    "check": "node --check main.js && npm run build"
+    "check": "node --check main.js && node --check course/app.js && npm run build"
   },
   "devDependencies": {
     "vite": "^5.0.0"

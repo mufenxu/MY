@@ -21,7 +21,10 @@ const MIME_TYPES = {
 
 const server = http.createServer((req, res) => {
   let reqPath = new URL(req.url, `http://localhost:${PORT}`).pathname;
-  if (reqPath === '/') reqPath = '/index.html';
+  // `/course` 与 `/course/` 都指向第二个入口文档，和线上网关的行为保持一致。
+  if (reqPath === '/' || reqPath === '/course' || reqPath === '/course/') {
+    reqPath = reqPath === '/course' || reqPath === '/course/' ? '/course/index.html' : '/index.html';
+  }
 
   const sharedAsset = SHARED_ASSETS.get(reqPath);
   const filePath = sharedAsset || path.join(__dirname,

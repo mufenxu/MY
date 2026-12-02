@@ -302,19 +302,14 @@ function unlockedUserFilter(userId, now) {
     };
 }
 
-exports.adminLogin = async (username, password) => {
-    if (!username || !password) {
-        throw new AppError('请输入用户名和密码', 400);
-    }
-
-    // 查询时需带上 password、failedLoginAttempts、lockUntil 字段
-    const user = await User.findOne({ userId: username })
-        .select('+password +failedLoginAttempts +lockUntil');
-
-    if (!user) {
-        throw new AppError('用户名或密码错误', 401);
-    }
-
+/**
+ * 密码校验 + 锁定计数 + 签发。管理员登录与网页端用户登录共用这一段，
+ * 差异只在「用哪个条件查人」和「错误文案里叫用户名还是手机号」。
+ *
+ * 不要在两个入口各抄一份：锁定计数是并发安全的（聚合管道 + 条件过滤），
+ * 抄第二份极容易漏掉「另一个并发失败已经先跨过阈值」的判断。
+ */
+async function completePasswordLogin(user, password, wrongPrefix = '用户名') {
     // 检查账号是否被锁定
     if (user.lockUntil && user.lockUntil > Date.now()) {
         const remainMinutes = Math.ceil((user.lockUntil - Date.now()) / 60000);
@@ -338,7 +333,7 @@ exports.adminLogin = async (username, password) => {
         }
 
         const remaining = Math.max(MAX_LOGIN_ATTEMPTS - (updatedUser.failedLoginAttempts || 0), 0);
-        throw new AppError(`用户名或密码错误，还可尝试 ${remaining} 次`, 401);
+        throw new AppError(`${wrongPrefix}或密码错误，还可尝试 ${remaining} 次`, 401);
     }
 
     if (user.status && user.status !== 'active') {
@@ -368,6 +363,46 @@ exports.adminLogin = async (username, password) => {
     const refreshToken = await generateRefreshToken(loggedInUser._id, loggedInUser.tokenVersion);
 
     return { token, refreshToken, user: loggedInUser };
+}
+
+exports.adminLogin = async (username, password) => {
+    if (!username || !password) {
+        throw new AppError('请输入用户名和密码', 400);
+    }
+
+    // 查询时需带上 password、failedLoginAttempts、lockUntil 字段
+    const user = await User.findOne({ userId: username })
+        .select('+password +failedLoginAttempts +lockUntil');
+
+    if (!user) {
+        throw new AppError('用户名或密码错误', 401);
+    }
+
+    return completePasswordLogin(user, password, '用户名');
+};
+
+/**
+ * 网页端用户登录（网课卡密站）。
+ *
+ * 与 adminLogin 的差别只有两点：
+ *   - 只认 role=user 且有网页密码的账号，管理员账号不能从 C 端入口登录；
+ *   - 文案用「手机号」，避免用户在 C 端看到「用户名」。
+ * 不受 CORE_ADMIN_PASSWORD_LOGIN_ENABLED 影响——那个开关是给管理员入口用的。
+ */
+exports.customerLogin = async (phone, password) => {
+    if (!phone || !password) {
+        throw new AppError('请输入手机号和密码', 400);
+    }
+
+    const user = await User.findOne({ userId: String(phone), role: 'user' })
+        .select('+password +failedLoginAttempts +lockUntil');
+
+    if (!user || !user.password) {
+        // 不区分「没这个号」和「这个号没设密码」，避免被用来探测手机号是否注册。
+        throw new AppError('手机号或密码错误', 401);
+    }
+
+    return completePasswordLogin(user, password, '手机号');
 };
 
 // 导出供 authScanController 等使用

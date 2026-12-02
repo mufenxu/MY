@@ -11,6 +11,7 @@ const CourseOrder = require('../models/CourseOrder');
 const PlatformConfig = require('../models/PlatformConfig');
 const courseOrderController = require('../controllers/courseOrderController');
 const worker = require('../services/courseOrderSubmissionWorker');
+const courseQuota = require('../services/courseQuota');
 const mxPlatform = require('../utils/mxPlatform');
 const credentialCooldown = require('../utils/credentialCooldown');
 const { encrypt } = require('../utils/crypto');
@@ -128,6 +129,8 @@ test('一条订单凭据被拒后，同账号剩余待提交订单直接收口�
     const originalSubmit = mxPlatform.submitOrder;
     const originalOrderUpdate = CourseOrder.findOneAndUpdate;
     const originalUpdateMany = CourseOrder.updateMany;
+    const originalFind = CourseOrder.find;
+    const originalSettle = courseQuota.settleOrder;
     const updates = [];
     let submissions = 0;
     let filterSeen;
@@ -145,6 +148,15 @@ test('一条订单凭据被拒后，同账号剩余待提交订单直接收口�
         filterSeen = filter;
         return { modifiedCount: 2 };
     };
+    // 收口时要把这批单的冻结次数逐单退回，这里用内存替身代替额度表。
+    CourseOrder.find = () => ({
+        select() { return this; },
+        lean: async () => ([
+            { _id: 'o1', tradeNo: 'WK1', batchId: 'batch-1', userId: 'user-1', categoryId: 'category-1' },
+            { _id: 'o2', tradeNo: 'WK2', batchId: 'batch-1', userId: 'user-1', categoryId: 'category-1' }
+        ])
+    });
+    courseQuota.settleOrder = async () => ({ applied: true });
 
     const order = {
         _id: 'order-1',
@@ -166,7 +178,9 @@ test('一条订单凭据被拒后，同账号剩余待提交订单直接收口�
         assert.equal(updates.at(-1).status, 'Failed');
         assert.match(updates.at(-1).remarks, /冻结/);
         // 同账号所有 Pending 一并收口，不限本批次：队列里其他批次也不能再打上游。
-        assert.deepEqual(filterSeen, { account: 'account', status: 'Pending' });
+        assert.equal(filterSeen.account, 'account');
+        assert.equal(filterSeen.status, 'Pending');
+        assert.deepEqual(filterSeen._id.$in, ['o1', 'o2']);
 
         // 冷却已建立：同一账号同一密码再进来，直接失败，不再请求上游。
         const second = await worker.processClaimedOrder({
@@ -181,6 +195,8 @@ test('一条订单凭据被拒后，同账号剩余待提交订单直接收口�
         mxPlatform.submitOrder = originalSubmit;
         CourseOrder.findOneAndUpdate = originalOrderUpdate;
         CourseOrder.updateMany = originalUpdateMany;
+        CourseOrder.find = originalFind;
+        courseQuota.settleOrder = originalSettle;
     }
 });
 

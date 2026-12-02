@@ -194,6 +194,54 @@ test('official website owns the root and an isolated asset namespace', async () 
   });
 });
 
+test('course card site stays on the official website app instead of falling back to the portal', async () => {
+  const router = createPlatformRouter({
+    portalApp: echoApp('portal'),
+    websiteApp: echoApp('website'),
+  });
+
+  await withServer(router, async (port) => {
+    // 网关只按文档路径分流：`/course` 和任意子路径都必须交给官网 app，
+    // 否则 hash 路由刷新会被 fallback 到控制台门户。
+    assert.equal((await request(port, '/course')).body.name, 'website');
+    assert.equal((await request(port, '/course/')).body.name, 'website');
+    assert.equal((await request(port, '/course/orders')).body.name, 'website');
+    assert.equal((await request(port, '/course?from=home')).body.name, 'website');
+    // 前缀相近但不是 `/course` 的路径不能被误吞。
+    assert.equal((await request(port, '/courseware')).body.name, 'portal');
+    assert.equal((await request(port, '/courses')).body.name, 'portal');
+  });
+});
+
+test('course card site serves its own document without an extra redirect', async () => {
+  const staticPath = fs.mkdtempSync(path.join(os.tmpdir(), 'my-course-site-'));
+  const distPath = path.join(staticPath, 'dist');
+  const coursePath = path.join(distPath, 'course');
+  fs.mkdirSync(coursePath, { recursive: true });
+  fs.writeFileSync(path.join(distPath, 'index.html'), '<!doctype html><title>MY</title>');
+  fs.writeFileSync(path.join(coursePath, 'index.html'), '<!doctype html><title>课程卡密</title>');
+
+  const app = createOfficialWebsiteApp({ staticPath });
+  const server = http.createServer(app);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+
+  try {
+    for (const target of ['/course', '/course/', '/course/orders']) {
+      const response = await fetch(`${origin}${target}`, { redirect: 'manual' });
+      assert.equal(response.status, 200, `${target} must be served directly`);
+      assert.match(await response.text(), /课程卡密/);
+      assert.equal(response.headers.get('cache-control'), 'public, max-age=60, stale-while-revalidate=300');
+    }
+
+    const rootResponse = await fetch(`${origin}/`);
+    assert.match(await rootResponse.text(), /<title>MY<\/title>/);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    fs.rmSync(staticPath, { recursive: true, force: true });
+  }
+});
+
 test('official website briefly caches documents and caches hashed assets immutably', async () => {
   const staticPath = fs.mkdtempSync(path.join(os.tmpdir(), 'my-official-website-'));
   const distPath = path.join(staticPath, 'dist');

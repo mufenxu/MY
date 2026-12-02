@@ -3,14 +3,28 @@ const CourseOrder = require('../models/CourseOrder');
 const CourseOrderBatch = require('../models/CourseOrderBatch');
 const CourseCategory = require('../models/CourseCategory');
 const PlatformConfig = require('../models/PlatformConfig');
+const CardSecret = require('../models/CardSecret');
 const mxPlatform = require('../utils/mxPlatform');
 const credentialCooldown = require('../utils/credentialCooldown');
 const logger = require('../utils/logger');
 const { encrypt, decrypt } = require('../utils/crypto');
 const { escapeRegex } = require('../utils/helpers');
+const { normalizeCode, hashCode } = require('../utils/card-secret-code');
 const courseOrderSubmissionWorker = require('../services/courseOrderSubmissionWorker');
+const courseQuota = require('../services/courseQuota');
+const cardQuota = require('../services/cardQuota');
 const { parsePagination } = require('../utils/pagination');
 const { fail } = require('../utils/respond');
+
+// 卡密类错误在免登录链路上的文案。错误码本身的定义在 packages/api-contract/error-codes.json。
+const CARD_ERROR_MESSAGES = {
+    CARD_SECRET_NOT_FOUND: '卡号不存在，请核对后重试。',
+    CARD_SECRET_USED: '这张卡已经没有可用次数了。',
+    CARD_SECRET_VOIDED: '这张卡已被作废。',
+    CARD_SECRET_EXPIRED: '这张卡已过期。',
+    CARD_SECRET_CATEGORY_MISMATCH: '这张卡只能用于卡面标注的平台。',
+    QUOTA_INSUFFICIENT: '卡内剩余次数不足，请减少课程数量或更换卡密。'
+};
 
 // 全局记录正在进行的查课账号（同分类同账号防止并发多次向第三方发起请求）
 const activeQueries = new Set();
@@ -228,17 +242,31 @@ exports.queryCourseList = async (req, res) => {
 
 /**
  * 提交订单 (本地生成订单 -> 向上游请求 -> 写入 remoteOrderId)
+ *
+ * 两种身份：
+ *   - 带 Bearer token（小程序）：扣账号额度（CourseQuota）
+ *   - 不带 token、带 cardCode（免登录站点）：直接扣卡密次数（CardSecret）
+ *
+ * 「先验卡再建单」的顺序不能反：卡不可用时连批次都不该留下。
  */
 exports.submitOrder = async (req, res) => {
     try {
-        const userId = req.user._id;
-        const { school, user, pass, categoryId, courseList, duration, idempotencyKey } = req.body;
+        const { school, user, pass, categoryId, courseList, duration, idempotencyKey, cardCode } = req.body;
+        const tokenUserId = req.user?._id ? String(req.user._id) : '';
+        const anonymous = !tokenUserId;
 
         if (!Array.isArray(courseList) || courseList.length === 0) {
             return res.status(400).json({ code: 400, message: '请至少选择一门课程' });
         }
         if (courseList.length > 20) {
             return res.status(400).json({ code: 400, message: '单次最多提交20门课程' });
+        }
+        if (anonymous && !String(cardCode || '').trim()) {
+            return fail(res, {
+                status: 403,
+                code: 'CARD_SECRET_REQUIRED',
+                message: '请输入卡密后再提交订单。'
+            });
         }
         // 查课阶段刚被上游判定凭据错误时，这里直接拦住：入队只会让 worker 再打一遍上游。
         if (rejectIfCoolingDown(res, user, pass)) return;
@@ -247,7 +275,25 @@ exports.submitOrder = async (req, res) => {
         if (!category) {
             return res.status(404).json({ code: 404, message: '系统不存在此网课' });
         }
-        
+
+        // 免登录站点：先只读验卡（可用 / 未过期 / 平台匹配），再进入建单流程。
+        // 真正的扣减在下面的 holdForCard 里，这里只负责把不可用的卡挡在批次之前，
+        // 避免给一张废卡留下一个空批次。
+        let userId = tokenUserId;
+        let cardId = '';
+        if (anonymous) {
+            const peek = await cardQuota.inspectForOrder({ code: cardCode, categoryId });
+            if (!peek.ok) {
+                return fail(res, {
+                    status: peek.status || 400,
+                    code: peek.code || 'CARD_SECRET_NOT_FOUND',
+                    message: CARD_ERROR_MESSAGES[peek.code] || '卡密不可用，请核对后重试。'
+                });
+            }
+            cardId = String(peek.card._id);
+            userId = cardQuota.cardUserId(cardId);
+        }
+
         const courses = courseList.map(normalizeCourse);
         const courseKeys = courses.map((course) => sha256(`${course.courseId}\n${course.courseName}`));
         if (new Set(courseKeys).size !== courseKeys.length) {
@@ -304,6 +350,36 @@ exports.submitOrder = async (req, res) => {
             });
         }
 
+        // 次数在订单落库之前冻结。
+        // token 下单扣账号额度，免登录下单直接扣卡；两条路都必须在建单之前完成扣减，
+        // 否则「订单进了队列但次数没扣」就是一个纯送单口子。
+        const quotaHold = anonymous
+            ? await cardQuota.holdForCard({
+                code: cardCode,
+                categoryId,
+                batchId: batch.batchId,
+                times: courses.length
+            })
+            : await courseQuota.holdForBatch({
+                userId,
+                categoryId,
+                batchId: batch.batchId,
+                times: courses.length
+            });
+
+        if (!quotaHold.ok) {
+            const status = quotaHold.status
+                || (quotaHold.code === 'QUOTA_INSUFFICIENT' ? 403 : 409);
+            return fail(res, {
+                status,
+                code: quotaHold.code || 'CONFLICT',
+                message: CARD_ERROR_MESSAGES[quotaHold.code]
+                    || (quotaHold.code === 'QUOTA_INSUFFICIENT'
+                        ? '可用次数不足，请先购买卡密后再下单。'
+                        : '上一次提交还在处理中，请稍后重试。')
+            });
+        }
+
         const encryptedPassword = encrypt(pass);
         const orders = [];
         for (let index = 0; index < courses.length; index += 1) {
@@ -321,6 +397,7 @@ exports.submitOrder = async (req, res) => {
                             batchId: batch.batchId,
                             submissionKey,
                             categoryId: String(categoryId),
+                            cardId,
                             platformCode: category.docking || 'mx',
                             platformId: category.noun,
                             platformName: category.name || category.title || '未知平台',
@@ -604,20 +681,9 @@ function parsePublicOrderTime(value) {
     return Number.isFinite(timestamp) ? timestamp : null;
 }
 
-async function searchPublicOrders(q, res) {
-    if (typeof q !== 'string' || q.trim().length < 2 || q.length > 128) {
-        return fail(res, { status: 400, code: 'INVALID_PARAMETER', message: '请输入有效的订单号或下单账号' });
-    }
-    const keyword = q.trim();
-    const regex = new RegExp(`^${escapeRegex(keyword)}$`, 'i');
-    // 隐藏记录只用于过滤，防止源站结果重新暴露已隐藏的记录。
-    const orders = await CourseOrder.find({ $or: [{ tradeNo: regex }, { account: regex }] })
-        .select('tradeNo account courseName statusText progress remarks updateTime createTime platformCode remoteOrderId remoteOid isHidden')
-        .sort({ createTime: -1 })
-        .lean();
-    const byTradeNo = orders.some(order => regex.test(order.tradeNo));
-    const matchedOrders = byTradeNo ? orders.filter(order => regex.test(order.tradeNo)) : orders;
-    const safeOrders = matchedOrders.filter(order => !order.isHidden).map(order => ({
+/** 公开查单里单笔订单的形状。卡密查询与账号查询共用，避免两处脱敏口径走偏。 */
+function toPublicOrder(order) {
+    return {
         recordKey: `local:${order.tradeNo}`,
         tradeNo: order.tradeNo,
         account: maskPublicAccount(order.account),
@@ -628,7 +694,46 @@ async function searchPublicOrders(q, res) {
         updateTime: order.updateTime,
         createTime: order.createTime,
         canRefresh: Boolean(order.remoteOrderId || order.remoteOid)
-    }));
+    };
+}
+
+async function searchPublicOrders(q, res) {
+    if (typeof q !== 'string' || q.trim().length < 2 || q.length > 128) {
+        return fail(res, { status: 400, code: 'INVALID_PARAMETER', message: '请输入有效的订单号或下单账号' });
+    }
+    const keyword = q.trim();
+
+    // 卡密查询：免登录站点上，用户手上可能只有卡、没有订单号和账号。
+    // 先按卡密形态试一次；查不到卡就继续走订单号 / 账号，不要在这里直接判死
+    // ——纯数字学号也有极小概率长得像卡密，误判的代价不能是「查不到自己的单」。
+    const cardBody = normalizeCode(keyword);
+    if (cardBody) {
+        const card = await CardSecret.findOne({ codeHash: hashCode(cardBody) })
+            .select('_id codeSuffix categoryId categoryName totalTimes remainingTimes heldTimes status expiresAt')
+            .lean();
+        if (card) {
+            const cardOrders = await CourseOrder.find({ cardId: String(card._id), isHidden: { $ne: true } })
+                .select('tradeNo account courseName statusText progress remarks updateTime createTime platformCode remoteOrderId remoteOid')
+                .sort({ createTime: -1 })
+                .limit(100)
+                .lean();
+            return res.json({
+                code: 200,
+                data: cardOrders.map(toPublicOrder),
+                card: cardQuota.cardView(card)
+            });
+        }
+    }
+
+    const regex = new RegExp(`^${escapeRegex(keyword)}$`, 'i');
+    // 隐藏记录只用于过滤，防止源站结果重新暴露已隐藏的记录。
+    const orders = await CourseOrder.find({ $or: [{ tradeNo: regex }, { account: regex }] })
+        .select('tradeNo account courseName statusText progress remarks updateTime createTime platformCode remoteOrderId remoteOid isHidden')
+        .sort({ createTime: -1 })
+        .lean();
+    const byTradeNo = orders.some(order => regex.test(order.tradeNo));
+    const matchedOrders = byTradeNo ? orders.filter(order => regex.test(order.tradeNo)) : orders;
+    const safeOrders = matchedOrders.filter(order => !order.isHidden).map(toPublicOrder);
     // 记录编号只查询该笔本地记录，不展开该账号的其他订单。
     if (byTradeNo) return res.json({ code: 200, data: safeOrders });
 

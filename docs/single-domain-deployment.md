@@ -6,6 +6,7 @@
 
 ```text
 https://pxyb.cn/                         品牌官网
+https://pxyb.cn/course                   网课卡密站（激活 / 下单 / 进度 / 次数）
 https://pxyb.cn/console                  统一登录与总览
 https://pxyb.cn/apps/core/               综合后台
 https://pxyb.cn/apps/exam/               考试后台

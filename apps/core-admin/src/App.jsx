@@ -18,6 +18,7 @@ const Notifications = lazy(() => import('./pages/Notifications'));
 const AuditLogs = lazy(() => import('./pages/AuditLogs'));
 const AirEnergyMonitor = lazy(() => import('./pages/AirEnergyMonitor'));
 const CourseOrders = lazy(() => import('./pages/CourseOrders'));
+const CardSecrets = lazy(() => import('./pages/CardSecrets'));
 const PublicQuery = lazy(() => import('./pages/PublicQuery'));
 const NotFound = lazy(() => import('./pages/NotFound'));
 const MainLayout = lazy(() => import('./components/MainLayout'));
@@ -273,6 +274,7 @@ function App() {
                   <Route path="audit-logs" element={<AuditLogs />} />
                   <Route path="ct8-monitor" element={<PlatformViewRedirect view="automation" />} />
                   <Route path="course-orders" element={<CourseOrders />} />
+                  <Route path="card-secrets" element={<CardSecrets />} />
                   <Route path="settings" element={<Settings />} />
                 </Route>
                 <Route path="*" element={<NotFound />} />

@@ -47,7 +47,19 @@ const submitOrderSchema = Joi.object({
     idempotencyKey: Joi.string().trim().min(16).max(128).optional()
 });
 
+// 免登录站点提交：在存量字段上多一个卡密。
+// 卡密是这条链路上唯一的付费凭证，缺了直接 400，不进建单流程。
+const publicSubmitOrderSchema = submitOrderSchema.keys({
+    cardCode: Joi.string().trim().min(6).max(48).required().messages({
+        'any.required': '请输入卡密',
+        'string.empty': '请输入卡密',
+        'string.min': '卡号格式不正确',
+        'string.max': '卡号格式不正确'
+    })
+});
+
 module.exports = {
     queryCourseSchema,
-    submitOrderSchema
+    submitOrderSchema,
+    publicSubmitOrderSchema
 };

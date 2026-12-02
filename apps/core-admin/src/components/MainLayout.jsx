@@ -18,6 +18,7 @@ import {
     ReloadOutlined,
     HomeOutlined,
     ShoppingOutlined,
+    KeyOutlined,
     RightOutlined,
 } from '@ant-design/icons';
 import { useNavigate, useLocation, Outlet } from 'react-router';
@@ -40,12 +41,14 @@ const TAB_CONFIG = {
     '/notifications': { label: '通知', icon: <BellOutlined /> },
     '/audit-logs': { label: '操作记录', icon: <FileTextOutlined /> },
     '/course-orders': { label: '订单', icon: <ShoppingOutlined /> },
+    '/card-secrets': { label: '卡密', icon: <KeyOutlined /> },
     '/settings': { label: '设置', icon: <SettingOutlined /> },
 };
 
 const MENU_ITEMS = [
     { key: '/dashboard', icon: <DashboardOutlined />, label: '首页' },
     { key: '/course-orders', icon: <ShoppingOutlined />, label: '订单' },
+    { key: '/card-secrets', icon: <KeyOutlined />, label: '卡密' },
     { key: '/query', icon: <AppstoreOutlined />, label: '查询' },
     { key: '/air-energy', icon: <FireOutlined />, label: '空气能' },
     { key: '/users', icon: <UserOutlined />, label: '用户' },

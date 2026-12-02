@@ -6,6 +6,9 @@ const courseOrderSchema = new mongoose.Schema({
     batchId: { type: String, default: '', index: true },
     submissionKey: { type: String, default: undefined },
     categoryId: { type: String, default: '' },
+    // 免登录站点按次直扣时记下是哪张卡下的单；小程序（token 下单）为空。
+    // 公开查单支持「用卡密查这张卡下过哪些单」，就靠这个字段。
+    cardId: { type: String, default: '' },
     platformCode: { type: String, required: true }, // 使用的通道，例如 'mx'
     platformId: { type: String, default: '' }, // 上游对应的平台分类ID（例如 1代表U校园）
     platformName: { type: String, default: '' }, // 用户下单时看到的平台名称（例如 自营学习通除考试）
@@ -55,6 +58,7 @@ courseOrderSchema.index({ createTime: -1 });
 courseOrderSchema.index({ status: 1, createTime: -1 });
 courseOrderSchema.index({ status: 1, lastSubmitAttemptAt: 1 });
 courseOrderSchema.index({ account: 1, createTime: -1 });
+courseOrderSchema.index({ cardId: 1, createTime: -1 });
 courseOrderSchema.index({ school: 1, createTime: -1 });
 courseOrderSchema.index({ isHidden: 1, createTime: -1 });
 

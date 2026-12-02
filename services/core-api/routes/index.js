@@ -30,5 +30,8 @@ router.use('/secrets', require('./secrets'));
 router.use('/course-order', require('./courseOrderRoutes'));
 router.use('/platform-config', require('./platformConfigRoutes'));
 router.use('/course-category', require('./courseCategoryRoutes'));
+router.use('/v1/card-secrets', require('./cardSecretRoutes'));
+// 网页端用户（网课卡密站）：激活、登录、额度、核销
+router.use('/v1', require('./customerRoutes'));
 
 module.exports = router;

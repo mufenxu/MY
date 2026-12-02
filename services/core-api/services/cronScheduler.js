@@ -33,6 +33,16 @@ const TASKS = {
         },
         defaultSchedule: '0 8 * * *', // 每天上午 8:00
         name: 'CT8节点签到'
+    },
+    'course_quota_reconcile': {
+        handler: async (isManual) => {
+            const { runQuotaReconciliation } = require('./quotaReconciliation');
+            return await runQuotaReconciliation({ trigger: isManual ? 'manual' : 'cron' });
+        },
+        // 卡密核销、下单冻结、结算凭据都会卡在中间态；10 分钟一轮足够，
+        // 太密只会空扫，太疏则用户要等很久才看到次数到账。
+        defaultSchedule: '*/10 * * * *',
+        name: '网课额度对账'
     }
 };
 

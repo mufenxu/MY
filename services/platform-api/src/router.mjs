@@ -349,6 +349,8 @@ export function createOfficialWebsiteApp({ staticPath }) {
   if (hasStatic) {
     app.use(express.static(targetPath, {
       index: false,
+      // 关掉目录 301：`/course` 是正经入口，不该先跳一次 `/course/` 再出页面。
+      redirect: false,
       dotfiles: 'deny',
       setHeaders(res, filePath) {
         res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -367,6 +369,16 @@ export function createOfficialWebsiteApp({ staticPath }) {
       const distIndex = path.join(targetPath, 'index.html');
       return res.sendFile(distIndex);
     });
+
+    // 网课卡密站是官网的第二个入口页。路由用 hash 分页，服务端只需把这一个文档吐出去；
+    // 老构建没有 course/index.html 时回落到首页，避免部署顺序错位后整段 404。
+    const courseIndex = path.join(targetPath, 'course', 'index.html');
+    if (fs.existsSync(courseIndex)) {
+      app.get(['/course', '/course/*splat'], (req, res) => {
+        res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
+        return res.sendFile(courseIndex);
+      });
+    }
   }
 
   return app;
@@ -825,6 +837,9 @@ export function createPlatformRouter({
       || requestUrl.pathname === '/index.css'
       || requestUrl.pathname === '/main.js'
       || requestUrl.pathname.startsWith('/website-assets/')
+      // 网课卡密站（官网子路径）。少了这两条，/course 会被 fallback 到控制台门户。
+      || requestUrl.pathname === '/course'
+      || requestUrl.pathname.startsWith('/course/')
     ) {
       if (typeof websiteApp === 'function') {
         return websiteApp(req, res);

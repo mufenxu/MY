@@ -4,10 +4,18 @@ const mxPlatform = require('../utils/mxPlatform');
 const credentialCooldown = require('../utils/credentialCooldown');
 const { decrypt } = require('../utils/crypto');
 const logger = require('../utils/logger');
+const courseQuota = require('./courseQuota');
 
 const DEFAULT_CONCURRENCY = 3;
 const DEFAULT_POLL_INTERVAL_MS = 5000;
 const STALE_SUBMISSION_MS = 2 * 60 * 1000;
+// 上游受理即视为服务已开始（Processing），失败则把次数退回可用（Failed）。
+// ReconcilePending 刻意不在表里：结果未知时保持冻结，等对账结束再定。
+const QUOTA_OUTCOME_BY_STATUS = {
+    Processing: 'committed',
+    Completed: 'committed',
+    Failed: 'released'
+};
 // 一次下单会按课程拆成多条订单，它们共用同一组账号密码。第一条被上游判定
 // 凭据错误之后，剩下的每一条都只是在给学习通累加失败登录次数。
 const CREDENTIAL_BLOCKED_REMARKS = '该账号已被上游判定账号凭据错误，这门课未再提交；请核对密码后重新下单';
@@ -64,6 +72,33 @@ async function runAccountGroups(groups, limit, handler) {
     await Promise.all(workers);
 }
 
+/**
+ * 订单状态落库后结算次数额度。
+ *
+ * 这是次生动作：额度结算失败绝不能让订单卡在 Submitting，
+ * 所以全部吞掉异常并记日志，由对账任务兜底。
+ */
+async function settleQuotaForOrder(order, status) {
+    const outcome = QUOTA_OUTCOME_BY_STATUS[status];
+    if (!outcome || !order || !order.batchId) return;
+
+    try {
+        await courseQuota.settleOrder({
+            tradeNo: order.tradeNo,
+            batchId: order.batchId,
+            userId: String(order.userId),
+            categoryId: order.categoryId,
+            outcome
+        });
+    } catch (error) {
+        logger.error('[CourseOrderWorker] Quota settlement failed', {
+            tradeNo: order.tradeNo,
+            targetStatus: status,
+            message: error.message
+        });
+    }
+}
+
 async function markOrder(orderId, status, values = {}) {
     const updated = await CourseOrder.findOneAndUpdate(
         { _id: orderId, status: 'Submitting' },
@@ -81,7 +116,9 @@ async function markOrder(orderId, status, values = {}) {
             orderId: String(orderId),
             targetStatus: status
         });
+        return updated;
     }
+    await settleQuotaForOrder(updated, status);
     return updated;
 }
 
@@ -102,8 +139,16 @@ async function loadCategory(order) {
  */
 async function failPendingForAccount(account, remarks) {
     if (!account) return 0;
+
+    // 先取到具体订单再定向更新：这批单会退还次数，必须逐单结算，
+    // 不能只拿 modifiedCount 就完事。用 _id 限定也避免把查询之后新入队的单误伤。
+    const pending = await CourseOrder.find({ account, status: 'Pending' })
+        .select('tradeNo batchId userId categoryId')
+        .lean();
+    if (!pending.length) return 0;
+
     const result = await CourseOrder.updateMany(
-        { account, status: 'Pending' },
+        { account, status: 'Pending', _id: { $in: pending.map((order) => order._id) } },
         {
             $set: {
                 status: 'Failed',
@@ -113,6 +158,11 @@ async function failPendingForAccount(account, remarks) {
             }
         }
     );
+
+    for (const order of pending) {
+        await settleQuotaForOrder(order, 'Failed');
+    }
+
     return Number(result?.modifiedCount) || 0;
 }
 
