@@ -7,7 +7,6 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,6 +29,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -53,17 +54,28 @@ fun <T> AppSelectField(
     placeholder: String = "请选择",
     enabled: Boolean = true,
     icon: ImageVector? = null,
+    externalLabel: Boolean = false,
 ) {
     val haptics = LocalHapticFeedback.current
     val selectedOption = options.firstOrNull { it.value == value }
     val canExpand = enabled && options.isNotEmpty()
-    Box(modifier = modifier) {
+    Column(modifier = modifier) {
+        if (externalLabel) {
+            Text(
+                text = label,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp).clearAndSetSemantics {},
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (canExpand) 1f else 0.38f),
+            )
+        }
         AppPickerField(
             label = label,
             value = selectedOption?.label.orEmpty(),
             placeholder = placeholder,
             enabled = canExpand,
             icon = icon,
+            showLabel = !externalLabel,
             onClick = { onExpandedChange(true) },
         )
         if (expanded && canExpand) {
@@ -114,6 +126,7 @@ fun AppPickerField(
     placeholder: String = "请选择",
     enabled: Boolean = true,
     icon: ImageVector? = null,
+    showLabel: Boolean = true,
 ) {
     val haptics = LocalHapticFeedback.current
     Surface(
@@ -121,6 +134,7 @@ fun AppPickerField(
             .fillMaxWidth()
             .heightIn(min = 56.dp)
             .clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
+            .semantics { if (!showLabel) contentDescription = label }
             .clickable(enabled = enabled, role = Role.Button) {
                 AppHaptics.tick(haptics)
                 onClick()
@@ -138,13 +152,15 @@ fun AppPickerField(
                 Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
             }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (showLabel) {
+                    Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 Text(
                     text = value.ifBlank { placeholder },
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.Medium,
                     color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
+                    maxLines = if (showLabel) 2 else 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }

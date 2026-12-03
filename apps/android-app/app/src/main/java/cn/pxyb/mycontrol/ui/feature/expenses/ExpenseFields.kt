@@ -35,6 +35,8 @@ internal fun <T> ExpenseChoice(
   value: T?,
   options: List<Pair<T, String>>,
   enabled: Boolean = true,
+  modifier: Modifier = Modifier,
+  externalLabel: Boolean = false,
   onSelect: (T) -> Unit,
 ) {
   var expanded by remember { mutableStateOf(false) }
@@ -42,7 +44,7 @@ internal fun <T> ExpenseChoice(
     label = label, value = value,
     options = options.map { (id, title) -> AppSelectOption(id, title) },
     onValueChange = onSelect, expanded = expanded, onExpandedChange = { expanded = it },
-    enabled = enabled,
+    enabled = enabled, modifier = modifier, externalLabel = externalLabel,
   )
 }
 
@@ -51,10 +53,12 @@ internal fun ExpenseCategoryChoice(
   categories: List<ExpenseCategory>,
   value: String?,
   enabled: Boolean,
+  modifier: Modifier = Modifier,
+  externalLabel: Boolean = false,
   onSelect: (String) -> Unit,
 ) {
   val options = categories.filter { !it.archived || it.id == value }
-  ExpenseChoice("分类", value, options.map { it.id to it.label }, enabled, onSelect)
+  ExpenseChoice("分类", value, options.map { it.id to it.label }, enabled, modifier, externalLabel, onSelect)
 }
 
 internal fun ledgerPaymentOptions(entries: List<ExpenseEntry>, settings: ExpenseLedgerSettings): List<String> =
@@ -63,13 +67,21 @@ internal fun ledgerPaymentOptions(entries: List<ExpenseEntry>, settings: Expense
     .filter(String::isNotBlank).distinct()
 
 @Composable
-internal fun ExpensePaymentField(value: String, suggestions: List<String>, enabled: Boolean, onChange: (String) -> Unit) {
+internal fun ExpensePaymentField(
+  value: String,
+  suggestions: List<String>,
+  enabled: Boolean,
+  modifier: Modifier = Modifier,
+  placeholder: String = "选择或输入支付方式",
+  onChange: (String) -> Unit,
+) {
   var picking by remember { mutableStateOf(false) }
   AppTextField(
     value = value,
+    modifier = modifier,
     onValueChange = { onChange(it.take(EXPENSE_PAYMENT_MAX_LENGTH)) },
     label = "支付方式（选填）",
-    placeholder = "选择或输入支付方式",
+    placeholder = placeholder,
     enabled = enabled,
     trailingIcon = {
       AppHeaderIconButton(Icons.Outlined.ExpandMore, "选择支付方式", onClick = { picking = true }, enabled = enabled)

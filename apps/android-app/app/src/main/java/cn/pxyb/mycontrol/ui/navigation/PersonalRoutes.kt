@@ -1,5 +1,6 @@
 package cn.pxyb.mycontrol.ui.navigation
 
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -10,28 +11,43 @@ import cn.pxyb.mycontrol.ui.feature.expenses.ExpenseToolsScreen
 
 internal fun NavGraphBuilder.personalRoutes(shell: ShellRouteContext) {
   composable(AppRoute.ExpenseLedger) {
-    val ledger = shell.viewModel.expenseLedger
-    val state by ledger.state.collectAsStateWithLifecycle()
-    LaunchedEffect(ledger) { ledger.load() }
-    ExpenseLedgerScreen(
-      state = state,
-      contentPadding = shell.contentPadding,
-      onBack = shell.navigateBackFromSubScreen,
-      onRetry = ledger::load,
-      onSave = ledger::save,
-      onDelete = ledger::delete,
-      onExportBackup = ledger::exportBackup,
-      onRestoreBackup = ledger::restoreBackup,
-      onClearFeedback = ledger::clearFeedback,
-      onOpenTools = { tool, month ->
-        ledger.openTool(tool, month)
-        shell.navigateToSubScreen(AppRoute.ExpenseTools)
-      },
-    )
+    ExpenseLedgerRoute(shell, showMonthDetails = false)
+  }
+  composable(AppRoute.ExpenseMonthDetails) {
+    ExpenseLedgerRoute(shell, showMonthDetails = true)
   }
   composable(AppRoute.ExpenseTools) {
     val ledger = shell.viewModel.expenseLedger
     val state by ledger.state.collectAsStateWithLifecycle()
     ExpenseToolsScreen(state, ledger, shell.contentPadding, shell.navigateBackFromSubScreen)
   }
+}
+
+@Composable
+private fun ExpenseLedgerRoute(shell: ShellRouteContext, showMonthDetails: Boolean) {
+  val ledger = shell.viewModel.expenseLedger
+  val state by ledger.state.collectAsStateWithLifecycle()
+  LaunchedEffect(ledger) {
+    if (!showMonthDetails || !state.loaded) ledger.load()
+  }
+  ExpenseLedgerScreen(
+    state = state,
+    contentPadding = shell.contentPadding,
+    onBack = shell.navigateBackFromSubScreen,
+    onRetry = ledger::load,
+    onSave = ledger::save,
+    onDelete = ledger::delete,
+    onExportBackup = ledger::exportBackup,
+    onRestoreBackup = ledger::restoreBackup,
+    onClearFeedback = ledger::clearFeedback,
+    onOpenTools = { tool, month ->
+      ledger.openTool(tool, month)
+      shell.navigateToSubScreen(AppRoute.ExpenseTools)
+    },
+    onOpenMonthDetails = { month ->
+      ledger.openMonthDetails(month)
+      shell.navigateToSubScreen(AppRoute.ExpenseMonthDetails)
+    },
+    reportMonth = state.reportMonth.takeIf { showMonthDetails },
+  )
 }

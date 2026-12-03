@@ -30,6 +30,7 @@ internal data class ExpenseLedgerUiState(
   val excludedImports: Set<String> = emptySet(),
   val tool: ExpenseTool = ExpenseTool.Templates,
   val toolMonth: YearMonth = YearMonth.now(),
+  val reportMonth: YearMonth = YearMonth.now(),
 ) {
   val entries get() = snapshot.entries
   val settings get() = snapshot.settings
@@ -42,6 +43,8 @@ internal class ExpenseLedgerStateHolder(
   onSessionExpired: (String) -> Unit,
 ) : FeatureStateHolder<ExpenseLedgerUiState>(scope, ExpenseLedgerUiState(), onSessionExpired) {
   fun openTool(tool: ExpenseTool, month: YearMonth) = mutableState.update { it.copy(tool = tool, toolMonth = month) }
+
+  fun openMonthDetails(month: YearMonth) = mutableState.update { it.copy(reportMonth = month) }
 
   fun load() {
     val accountId = account() ?: return
