@@ -20,7 +20,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import cn.pxyb.mycontrol.data.ExpenseCategory
+import cn.pxyb.mycontrol.data.ExpenseBudgetUsage
 import cn.pxyb.mycontrol.data.ExpenseLedgerSummary
+import cn.pxyb.mycontrol.data.expenseCategoryLabel
 import cn.pxyb.mycontrol.data.formatExpenseAmount
 import cn.pxyb.mycontrol.ui.components.button.AppDialogPrimaryButton
 import cn.pxyb.mycontrol.ui.components.button.AppDialogSecondaryButton
@@ -63,10 +65,16 @@ internal fun ExpenseMonthSummary(
         onExpandedChange = { choosingMonth = it },
         enabled = enabled,
       )
-      Text("当月支出", style = MaterialTheme.typography.labelLarge)
+      Text("当月净支出", style = MaterialTheme.typography.labelLarge)
       Text("¥${formatExpenseAmount(summary.monthCents)}", style = MaterialTheme.typography.headlineMedium)
+      if (summary.monthReturnedCents > 0) {
+        Text(
+          "支出 ¥${formatExpenseAmount(summary.monthGrossCents)} · 抵扣 ¥${formatExpenseAmount(summary.monthReturnedCents)}",
+          style = MaterialTheme.typography.bodyMedium,
+        )
+      }
       if (month == currentMonth) {
-        Text("今日支出 ¥${formatExpenseAmount(summary.todayCents)}", style = MaterialTheme.typography.bodyMedium)
+        Text("今日净支出 ¥${formatExpenseAmount(summary.todayCents)}", style = MaterialTheme.typography.bodyMedium)
       }
     }
   }
@@ -75,31 +83,62 @@ internal fun ExpenseMonthSummary(
 @Composable
 internal fun ExpenseCategorySummary(
   summary: ExpenseLedgerSummary,
-  onSelect: (ExpenseCategory) -> Unit,
+  categories: List<ExpenseCategory>,
+  onSelect: (String) -> Unit,
 ) {
   val formatter = remember {
     NumberFormat.getPercentInstance(Locale.SIMPLIFIED_CHINESE).apply { maximumFractionDigits = 1 }
   }
-  val categories = remember(summary.categoryTotals) { summary.categoryTotals.entries.sortedByDescending { it.value } }
+  val totals = remember(summary.categoryTotals) { summary.categoryTotals.entries.sortedByDescending { it.value.netCents } }
+  val gross = summary.monthGrossCents
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    categories.forEach { (category, cents) ->
-      val ratio = cents.toDouble() / summary.monthCents
+    totals.forEach { (category, total) ->
+      val ratio = if (gross == 0L) 0.0 else total.spentCents.toDouble() / gross
+      val detail = buildList {
+        if (gross > 0) add("原支出占比 ${formatter.format(ratio)}")
+        if (total.returnedCents > 0) add("抵扣 ¥${formatExpenseAmount(total.returnedCents)}")
+      }.joinToString(" · ")
       AppPanel {
         Column {
           AppActionRow(
-            title = category.label,
-            subtitle = "占当月支出的 ${formatter.format(ratio)}",
+            title = categories.expenseCategoryLabel(category),
+            subtitle = detail,
             onClick = { onSelect(category) },
             trailingContent = {
-              Text("¥${formatExpenseAmount(cents)}", style = MaterialTheme.typography.titleSmall)
+              Text("¥${formatExpenseAmount(total.netCents)}", style = MaterialTheme.typography.titleSmall)
             },
           )
-          AppLinearProgressIndicator(
-            progress = { ratio.toFloat() },
-            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
-            animateProgress = false,
-          )
+          if (gross > 0) {
+            AppLinearProgressIndicator(
+              progress = { ratio.toFloat() },
+              modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+              animateProgress = false,
+            )
+          }
         }
+      }
+    }
+  }
+}
+
+@Composable
+internal fun ExpenseBudgetSummary(
+  budgets: List<ExpenseBudgetUsage>,
+  categories: List<ExpenseCategory>,
+  warnings: Boolean,
+  onManage: () -> Unit,
+) {
+  AppPanel {
+    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      Text("月预算", style = MaterialTheme.typography.titleMedium)
+      budgets.forEach { usage ->
+        val title = usage.budget.categoryId?.let(categories::expenseCategoryLabel) ?: "整月总预算"
+        val balance = when {
+          usage.remainingCents < 0 -> "已超出 ¥${formatExpenseAmount(-usage.remainingCents)}"
+          warnings && usage.nearLimit -> "接近上限，剩余 ¥${formatExpenseAmount(usage.remainingCents)}"
+          else -> "剩余 ¥${formatExpenseAmount(usage.remainingCents)}"
+        }
+        AppActionRow(title, subtitle = "已用 ¥${formatExpenseAmount(usage.usedCents)} · $balance", onClick = onManage)
       }
     }
   }
@@ -149,7 +188,7 @@ internal fun ExpenseBackupAction(
       },
     ) {
       Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("导出当前账号的全部支出。备份文件中可直接查看金额和备注。", style = MaterialTheme.typography.bodyMedium)
+        Text("导出当前账号的账目和账本设置。备份文件中可直接查看金额和备注。", style = MaterialTheme.typography.bodyMedium)
         Text("恢复时合并到当前账号，同一笔记录以本机版本为准。", style = MaterialTheme.typography.bodyMedium)
       }
     }

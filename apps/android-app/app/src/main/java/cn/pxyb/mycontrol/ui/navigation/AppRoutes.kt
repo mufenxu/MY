@@ -46,10 +46,11 @@ internal object AppRoute {
     const val Scenes = "scenes"
     const val MediaDownload = "media-download"
     const val ExpenseLedger = "expense-ledger"
+    const val ExpenseTools = "expense-tools"
 }
 
 internal fun contentMaxWidthForRoute(route: String): Dp = when (route) {
-    AppRoute.DailyNews, AppRoute.EnvReference, AppRoute.ExpenseLedger -> AppReadingContentMaxWidth
+    AppRoute.DailyNews, AppRoute.EnvReference, AppRoute.ExpenseLedger, AppRoute.ExpenseTools -> AppReadingContentMaxWidth
     AppRoute.NotificationSettings, AppRoute.LoginSessions, AppRoute.CampusWaterValve, AppRoute.Unicom -> AppFormContentMaxWidth
     AppRoute.Agenda, AppRoute.Study, AppRoute.Energy, AppRoute.Grades, AppRoute.Screenshot -> AppWorkspaceContentMaxWidth
     AppRoute.Overview, AppRoute.Operations, AppRoute.Tools, AppRoute.Today,
@@ -97,7 +98,7 @@ internal fun primaryTabForRoute(route: String?): MainTab? = when (route) {
     AppRoute.Today, AppRoute.Timetable, AppRoute.Campus, AppRoute.Todos,
     AppRoute.FreeClassrooms, AppRoute.Reservation, AppRoute.LibrarySeatReservation,
     AppRoute.CampusWaterValve, AppRoute.DailyNews, AppRoute.Notifications, AppRoute.Chaoxing -> MainTab.Overview
-    AppRoute.MediaDownload, AppRoute.ExpenseLedger -> MainTab.Overview
+    AppRoute.MediaDownload, AppRoute.ExpenseLedger, AppRoute.ExpenseTools -> MainTab.Overview
     AppRoute.Operations, AppRoute.Projects, AppRoute.GitHubProjects,
     AppRoute.AndroidReleases, AppRoute.RegistryImages, AppRoute.EnvReference -> MainTab.Operations
     AppRoute.Tools, AppRoute.Scenes -> MainTab.Tools
@@ -118,11 +119,12 @@ internal fun parentTabForSubScreen(route: String?, previousRoute: String?): Main
     AppRoute.Today, AppRoute.Timetable, AppRoute.Campus, AppRoute.Todos,
     AppRoute.FreeClassrooms, AppRoute.Reservation, AppRoute.LibrarySeatReservation,
     AppRoute.CampusWaterValve, AppRoute.DailyNews, AppRoute.Chaoxing -> MainTab.Overview
-    AppRoute.MediaDownload, AppRoute.ExpenseLedger -> MainTab.Overview
+    AppRoute.MediaDownload, AppRoute.ExpenseLedger, AppRoute.ExpenseTools -> MainTab.Overview
     else -> null
 }
 
 internal fun parentRouteForSubScreen(route: String?, previousRoute: String?): String? = when (route) {
+    AppRoute.ExpenseTools -> AppRoute.ExpenseLedger
     AppRoute.Timetable -> when (previousRoute) {
         AppRoute.Today, AppRoute.Agenda -> previousRoute
         else -> AppRoute.Campus

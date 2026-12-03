@@ -6,6 +6,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import cn.pxyb.mycontrol.ui.feature.expenses.ExpenseLedgerScreen
+import cn.pxyb.mycontrol.ui.feature.expenses.ExpenseToolsScreen
 
 internal fun NavGraphBuilder.personalRoutes(shell: ShellRouteContext) {
   composable(AppRoute.ExpenseLedger) {
@@ -22,6 +23,15 @@ internal fun NavGraphBuilder.personalRoutes(shell: ShellRouteContext) {
       onExportBackup = ledger::exportBackup,
       onRestoreBackup = ledger::restoreBackup,
       onClearFeedback = ledger::clearFeedback,
+      onOpenTools = { tool, month ->
+        ledger.openTool(tool, month)
+        shell.navigateToSubScreen(AppRoute.ExpenseTools)
+      },
     )
+  }
+  composable(AppRoute.ExpenseTools) {
+    val ledger = shell.viewModel.expenseLedger
+    val state by ledger.state.collectAsStateWithLifecycle()
+    ExpenseToolsScreen(state, ledger, shell.contentPadding, shell.navigateBackFromSubScreen)
   }
 }

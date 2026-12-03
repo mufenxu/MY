@@ -3,8 +3,15 @@ package cn.pxyb.mycontrol.ui.feature.expenses
 import android.net.Uri
 import cn.pxyb.mycontrol.data.ExpenseBackupTooLarge
 import cn.pxyb.mycontrol.data.ExpenseEntry
+import cn.pxyb.mycontrol.data.ExpenseImportPreview
+import cn.pxyb.mycontrol.data.ExpenseLedgerException
+import cn.pxyb.mycontrol.data.ExpenseLedgerSettings
+import cn.pxyb.mycontrol.data.ExpenseLedgerSnapshot
 import cn.pxyb.mycontrol.data.ExpenseLedgerStore
+import cn.pxyb.mycontrol.data.ExpenseStatementException
 import cn.pxyb.mycontrol.data.InvalidExpenseBackup
+import java.time.LocalDate
+import java.time.YearMonth
 import cn.pxyb.mycontrol.ui.state.FeatureStateHolder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -12,14 +19,21 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 
 internal data class ExpenseLedgerUiState(
-  val entries: List<ExpenseEntry> = emptyList(),
+  val snapshot: ExpenseLedgerSnapshot = ExpenseLedgerSnapshot(),
   val loaded: Boolean = false,
   val busy: Boolean = false,
   val error: String? = null,
   val fileBusy: Boolean = false,
   val fileError: String? = null,
   val message: String? = null,
-)
+  val importPreview: ExpenseImportPreview? = null,
+  val excludedImports: Set<String> = emptySet(),
+  val tool: ExpenseTool = ExpenseTool.Templates,
+  val toolMonth: YearMonth = YearMonth.now(),
+) {
+  val entries get() = snapshot.entries
+  val settings get() = snapshot.settings
+}
 
 internal class ExpenseLedgerStateHolder(
   scope: CoroutineScope,
@@ -27,13 +41,15 @@ internal class ExpenseLedgerStateHolder(
   private val account: () -> String?,
   onSessionExpired: (String) -> Unit,
 ) : FeatureStateHolder<ExpenseLedgerUiState>(scope, ExpenseLedgerUiState(), onSessionExpired) {
+  fun openTool(tool: ExpenseTool, month: YearMonth) = mutableState.update { it.copy(tool = tool, toolMonth = month) }
+
   fun load() {
     val accountId = account() ?: return
     launchAction(
       isBusy = { busy },
       start = { copy(busy = true, error = null) },
       action = { withContext(Dispatchers.IO) { store.read(accountId) } },
-      success = { copy(entries = it, loaded = true, busy = false) },
+      success = { copy(snapshot = it, loaded = true, busy = false) },
       failure = { copy(busy = false, error = "账本读取失败，请重试。") },
     )
   }
@@ -44,12 +60,8 @@ internal class ExpenseLedgerStateHolder(
       isBusy = { busy || !loaded },
       start = { copy(busy = true, error = null) },
       action = { withContext(Dispatchers.IO) { store.save(accountId, entry) } },
-      success = { saved ->
-        val updated = (entries.filterNot { it.id == saved.id } + saved)
-          .sortedWith(compareByDescending(ExpenseEntry::date).thenByDescending(ExpenseEntry::id))
-        copy(entries = updated, busy = false)
-      },
-      failure = { copy(busy = false, error = "保存失败，请重试。") },
+      success = { copy(snapshot = it, busy = false) },
+      failure = { copy(busy = false, error = (it as? ExpenseLedgerException)?.message ?: "保存失败，请重试。") },
       afterSuccess = onSaved,
     )
   }
@@ -60,9 +72,65 @@ internal class ExpenseLedgerStateHolder(
       isBusy = { busy || !loaded },
       start = { copy(busy = true, error = null) },
       action = { withContext(Dispatchers.IO) { store.delete(accountId, id) } },
-      success = { copy(entries = entries.filterNot { it.id == id }, busy = false) },
-      failure = { copy(busy = false, error = "删除失败，请重试。") },
+      success = { copy(snapshot = it, busy = false) },
+      failure = { copy(busy = false, error = (it as? ExpenseLedgerException)?.message ?: "删除失败，请重试。") },
     )
+  }
+
+  fun updateSettings(change: (ExpenseLedgerSettings) -> ExpenseLedgerSettings, onSaved: () -> Unit = {}) {
+    val accountId = account() ?: return
+    launchAction(
+      isBusy = { busy || !loaded },
+      start = { copy(busy = true, error = null) },
+      action = { withContext(Dispatchers.IO) { store.updateSettings(accountId, change) } },
+      success = { copy(snapshot = it, busy = false) },
+      failure = { copy(busy = false, error = (it as? ExpenseLedgerException)?.message ?: "账本设置保存失败，请重试。") },
+      afterSuccess = onSaved,
+    )
+  }
+
+  fun previewImport(source: Uri) {
+    val accountId = account() ?: return
+    launchAction(
+      isBusy = { busy || !loaded },
+      start = { copy(busy = true, error = null, message = null, importPreview = null, excludedImports = emptySet()) },
+      action = { withContext(Dispatchers.IO) { store.previewImport(accountId, source, LocalDate.now()) } },
+      success = { copy(busy = false, importPreview = it) },
+      failure = { copy(busy = false, error = (it as? ExpenseStatementException)?.message ?: "账单读取失败，请检查文件。") },
+    )
+  }
+
+  fun setImportCategory(key: String, category: String) = mutableState.update { state ->
+    if (state.busy) state
+    else state.copy(importPreview = state.importPreview?.let { preview ->
+      preview.copy(entries = preview.entries.map { if (it.sourceKey == key) it.copy(categoryId = category) else it })
+    })
+  }
+
+  fun toggleImport(key: String) = mutableState.update {
+    if (it.busy) it else it.copy(excludedImports = if (key in it.excludedImports) it.excludedImports - key else it.excludedImports + key)
+  }
+
+  fun confirmImport() {
+    val accountId = account() ?: return
+    val preview = mutableState.value
+    val selected = preview.importPreview?.entries.orEmpty().filterNot { it.sourceKey in preview.excludedImports }
+    if (selected.isEmpty()) return
+    launchAction(
+      isBusy = { busy || !loaded },
+      start = { copy(busy = true, error = null, message = null) },
+      action = { withContext(Dispatchers.IO) { store.importExpenses(accountId, selected) } },
+      success = {
+        val text = if (it.skipped == 0) "已导入 ${it.added} 笔支出。"
+          else "已导入 ${it.added} 笔，跳过 ${it.skipped} 笔已有记录。"
+        copy(snapshot = it.snapshot, busy = false, importPreview = null, excludedImports = emptySet(), message = text)
+      },
+      failure = { copy(busy = false, error = (it as? ExpenseLedgerException)?.message ?: "导入失败，请重试。") },
+    )
+  }
+
+  fun discardImport() = mutableState.update {
+    if (it.busy) it else it.copy(importPreview = null, excludedImports = emptySet(), error = null)
   }
 
   fun exportBackup(target: Uri) {
@@ -92,7 +160,12 @@ internal class ExpenseLedgerStateHolder(
           result.skipped == 0 -> "已恢复 ${result.added} 笔支出。"
           else -> "已恢复 ${result.added} 笔支出，跳过 ${result.skipped} 笔已有记录。"
         }
-        copy(entries = result.entries, busy = false, fileBusy = false, message = detail)
+        val message = buildList {
+          add(detail)
+          if (result.settingsChanged) add("已合并账本设置。")
+          if (result.conflicts > 0) add("另有 ${result.conflicts} 笔退款或报销与本机原支出冲突，已跳过。")
+        }.joinToString(" ")
+        copy(snapshot = result.snapshot, busy = false, fileBusy = false, message = message)
       },
       failure = { error ->
         val detail = when (error) {

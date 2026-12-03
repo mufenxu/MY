@@ -3,31 +3,102 @@ package cn.pxyb.mycontrol.data
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.YearMonth
+import java.util.UUID
 
-internal enum class ExpenseCategory(val label: String) {
-  Food("餐饮"),
-  Transport("交通"),
-  Shopping("购物"),
-  Daily("日用"),
-  Entertainment("娱乐"),
-  Other("其他"),
+internal const val OTHER_EXPENSE_CATEGORY = "Other"
+internal const val EXPENSE_PAYMENT_MAX_LENGTH = 60
+internal const val EXPENSE_NAME_MAX_LENGTH = 30
+internal val defaultExpenseCategories = listOf(
+  ExpenseCategory("Food", "餐饮"), ExpenseCategory("Transport", "交通"),
+  ExpenseCategory("Shopping", "购物"), ExpenseCategory("Daily", "日用"),
+  ExpenseCategory("Entertainment", "娱乐"), ExpenseCategory(OTHER_EXPENSE_CATEGORY, "其他"),
+)
+internal val defaultExpensePayments = listOf("微信", "支付宝", "银行卡", "现金")
+
+internal data class ExpenseCategory(val id: String, val label: String, val archived: Boolean = false)
+
+internal enum class ExpenseKind(val label: String) {
+  Spending("支出"), Refund("退款"), Reimbursement("报销"),
 }
 
 internal data class ExpenseEntry(
   val id: Long,
   val date: LocalDate,
   val amountCents: Long,
-  val category: ExpenseCategory,
+  val categoryId: String,
   val note: String,
   val backupId: String = "",
+  val paymentMethod: String = "",
+  val kind: ExpenseKind = ExpenseKind.Spending,
+  val parentBackupId: String? = null,
+  val sourceKey: String? = null,
+) {
+  val netCents: Long get() = if (kind == ExpenseKind.Spending) amountCents else -amountCents
+}
+
+internal data class ExpensePreset(
+  val id: String,
+  val name: String,
+  val amountCents: Long,
+  val categoryId: String,
+  val paymentMethod: String = "",
+  val note: String = "",
 )
+
+internal enum class ExpenseFrequency(val label: String) {
+  Weekly("每周"), Monthly("每月"), Yearly("每年"),
+}
+
+internal data class ExpenseRecurring(
+  val preset: ExpensePreset,
+  val startsOn: LocalDate,
+  val frequency: ExpenseFrequency,
+  val enabled: Boolean = true,
+)
+
+internal data class ExpenseDueBill(val plan: ExpenseRecurring, val date: LocalDate) {
+  val key: String get() = "recurring:${plan.preset.id}:$date"
+}
+
+internal data class ExpenseBudget(val month: YearMonth, val categoryId: String?, val amountCents: Long)
+
+internal data class ExpenseLedgerSettings(
+  val categories: List<ExpenseCategory> = emptyList(),
+  val templates: List<ExpensePreset> = emptyList(),
+  val recurring: List<ExpenseRecurring> = emptyList(),
+  val budgets: List<ExpenseBudget> = emptyList(),
+  val skippedBills: Set<String> = emptySet(),
+  val budgetWarnings: Boolean = false,
+) {
+  fun allCategories(): List<ExpenseCategory> =
+    (defaultExpenseCategories + categories).associateBy(ExpenseCategory::id).values.toList()
+}
+
+internal data class ExpenseLedgerSnapshot(
+  val entries: List<ExpenseEntry> = emptyList(),
+  val settings: ExpenseLedgerSettings = ExpenseLedgerSettings(),
+)
+
+internal data class ExpenseCategoryTotal(val spentCents: Long = 0, val returnedCents: Long = 0) {
+  val netCents: Long get() = spentCents - returnedCents
+}
 
 internal data class ExpenseLedgerSummary(
   val todayCents: Long,
   val monthCents: Long,
-  val categoryTotals: Map<ExpenseCategory, Long>,
+  val categoryTotals: Map<String, ExpenseCategoryTotal>,
   val entriesByDate: Map<LocalDate, List<ExpenseEntry>>,
-)
+) {
+  val monthGrossCents: Long get() = categoryTotals.values.sumOf(ExpenseCategoryTotal::spentCents)
+  val monthReturnedCents: Long get() = categoryTotals.values.sumOf(ExpenseCategoryTotal::returnedCents)
+}
+
+internal data class ExpenseBudgetUsage(val budget: ExpenseBudget, val usedCents: Long) {
+  val remainingCents: Long get() = budget.amountCents - usedCents
+  val nearLimit: Boolean get() = usedCents >= budget.amountCents - budget.amountCents / 5
+}
+
+internal class ExpenseLedgerException(message: String) : Exception(message)
 
 internal const val EXPENSE_NOTE_MAX_LENGTH = 200
 internal const val EXPENSE_AMOUNT_MAX_CENTS = 99_999_999_999L
@@ -42,23 +113,77 @@ internal fun parseExpenseCents(input: String): Long? {
 
 internal fun formatExpenseAmount(cents: Long): String = BigDecimal.valueOf(cents, 2).toPlainString()
 
+internal fun newExpenseId(): String = UUID.randomUUID().toString().replace("-", "")
+
+internal fun parseExpenseDate(value: String): LocalDate? =
+  runCatching { LocalDate.parse(value.trim()) }.getOrNull()?.takeIf { it.year in 1..9999 }
+
+internal fun List<ExpenseCategory>.expenseCategoryLabel(id: String): String =
+  firstOrNull { it.id == id }?.label ?: "其他"
+
 internal fun expenseLedgerSummary(
   entries: List<ExpenseEntry>,
   today: LocalDate,
   month: YearMonth,
-  category: ExpenseCategory?,
+  category: String?,
   noteQuery: String,
+  paymentMethod: String? = null,
 ): ExpenseLedgerSummary {
   val monthEntries = entries.filter { YearMonth.from(it.date) == month }
   val search = noteQuery.trim()
   val filtered = monthEntries.filter {
-    (category == null || it.category == category) && it.note.contains(search, ignoreCase = true)
+    (category == null || it.categoryId == category) &&
+      (paymentMethod == null || it.paymentMethod == paymentMethod) && it.note.contains(search, ignoreCase = true)
   }
   return ExpenseLedgerSummary(
-    todayCents = entries.sumOf { if (it.date == today) it.amountCents else 0L },
-    monthCents = monthEntries.sumOf(ExpenseEntry::amountCents),
-    categoryTotals = monthEntries.groupingBy(ExpenseEntry::category)
-      .fold(0L) { total, entry -> total + entry.amountCents },
+    todayCents = entries.sumOf { if (it.date == today) it.netCents else 0L },
+    monthCents = monthEntries.sumOf(ExpenseEntry::netCents),
+    categoryTotals = monthEntries.groupingBy(ExpenseEntry::categoryId)
+      .fold(ExpenseCategoryTotal()) { total, entry ->
+        if (entry.kind == ExpenseKind.Spending) total.copy(spentCents = total.spentCents + entry.amountCents)
+        else total.copy(returnedCents = total.returnedCents + entry.amountCents)
+      },
     entriesByDate = filtered.groupBy(ExpenseEntry::date),
   )
+}
+
+internal fun expenseBudgetUsage(
+  settings: ExpenseLedgerSettings,
+  summary: ExpenseLedgerSummary,
+  month: YearMonth,
+): List<ExpenseBudgetUsage> = settings.budgets.filter { it.month == month }.map { budget ->
+  val net = if (budget.categoryId == null) summary.monthCents
+    else summary.categoryTotals[budget.categoryId]?.netCents ?: 0
+  ExpenseBudgetUsage(budget, net.coerceAtLeast(0))
+}
+
+internal fun dueExpenseBills(
+  settings: ExpenseLedgerSettings,
+  entries: List<ExpenseEntry>,
+  today: LocalDate,
+): List<ExpenseDueBill> {
+  val completed = entries.mapNotNullTo(settings.skippedBills.toMutableSet(), ExpenseEntry::sourceKey)
+  return settings.recurring.asSequence().filter(ExpenseRecurring::enabled).flatMap { plan ->
+    generateSequence(0L) { it + 1 }.map { index ->
+      // 从首次日期计算每一期，短月顺延后的日期不会改变下个月的扣款日。
+      when (plan.frequency) {
+        ExpenseFrequency.Weekly -> plan.startsOn.plusWeeks(index)
+        ExpenseFrequency.Monthly -> plan.startsOn.plusMonths(index)
+        ExpenseFrequency.Yearly -> plan.startsOn.plusYears(index)
+      }
+    }.takeWhile { !it.isAfter(today) }.map { ExpenseDueBill(plan, it) }
+  }.filterNot { it.key in completed }.sortedBy(ExpenseDueBill::date).toList()
+}
+
+internal fun validateExpenseReturn(entry: ExpenseEntry, original: ExpenseEntry?, returns: List<ExpenseEntry>) {
+  if (original == null || original.kind != ExpenseKind.Spending) {
+    throw ExpenseLedgerException("原支出已不存在。")
+  }
+  if (entry.date.isBefore(original.date)) {
+    throw ExpenseLedgerException("退款或报销日期不能早于原支出。")
+  }
+  val returned = returns.filterNot { it.id == entry.id && entry.id != 0L }.sumOf(ExpenseEntry::amountCents)
+  if (entry.amountCents > original.amountCents - returned) {
+    throw ExpenseLedgerException("退款和报销合计不能超过原支出。")
+  }
 }

@@ -1,0 +1,114 @@
+package cn.pxyb.mycontrol.ui.feature.expenses
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import cn.pxyb.mycontrol.data.ExpenseDueBill
+import cn.pxyb.mycontrol.data.dueExpenseBills
+import cn.pxyb.mycontrol.data.expenseCategoryLabel
+import cn.pxyb.mycontrol.ui.components.display.AppActionRow
+import cn.pxyb.mycontrol.ui.components.feedback.AppFeedbackBanner
+import cn.pxyb.mycontrol.ui.components.feedback.AppFeedbackType
+import cn.pxyb.mycontrol.ui.components.feedback.AppLoadingState
+import cn.pxyb.mycontrol.ui.components.filter.AppSegmentedControl
+import cn.pxyb.mycontrol.ui.components.layout.AppPanel
+import cn.pxyb.mycontrol.ui.components.layout.AppSubPage
+import java.time.LocalDate
+
+internal enum class ExpenseTool(val label: String) {
+  Templates("模板"), Budgets("预算"), Categories("分类"), Recurring("周期"), Import("导入"),
+}
+
+@Composable
+internal fun ExpenseToolsScreen(
+  state: ExpenseLedgerUiState,
+  ledger: ExpenseLedgerStateHolder,
+  padding: PaddingValues,
+  onBack: () -> Unit,
+) {
+  var tool by rememberSaveable(state.tool) { mutableStateOf(state.tool) }
+  var confirming by remember { mutableStateOf<ExpenseDueBill?>(null) }
+  val list = rememberLazyListState()
+  val categories = remember(state.settings.categories) { state.settings.allCategories() }
+  val payments = remember(state.snapshot) { ledgerPaymentOptions(state.entries, state.settings) }
+  val today = LocalDate.now()
+  val bills = remember(state.snapshot, today) { dueExpenseBills(state.settings, state.entries, today) }
+  val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    uri?.let(ledger::previewImport)
+  }
+
+  AppSubPage(title = "账本工具", onBack = onBack, contentPadding = padding, listState = list) {
+    item(key = "tools") {
+      AppSegmentedControl(ExpenseTool.entries, tool, {
+        tool = it
+        confirming = null
+        ledger.clearFeedback()
+        list.requestScrollToItem(0)
+      }, ExpenseTool::label, enabled = !state.busy)
+    }
+    (state.error ?: state.message)?.let { feedback ->
+      item(key = "tool-feedback") {
+        AppFeedbackBanner(
+          feedback, type = if (state.error == null) AppFeedbackType.Success else AppFeedbackType.Error,
+          onDismiss = ledger::clearFeedback,
+        )
+      }
+    }
+    if (!state.loaded) {
+      item { AppLoadingState("正在读取账本") }
+    } else when (tool) {
+      ExpenseTool.Templates -> item(key = "templates") {
+        ExpensePresetManager(state.settings, categories, payments, state.busy, false, ledger::updateSettings)
+      }
+      ExpenseTool.Budgets -> item(key = "budgets") {
+        ExpenseBudgetManager(state, categories, ledger::updateSettings)
+      }
+      ExpenseTool.Categories -> item(key = "category-settings") {
+        ExpenseCategoryManager(categories, state.busy, ledger::updateSettings)
+      }
+      ExpenseTool.Recurring -> {
+        confirming?.let { bill ->
+          item(key = "confirm-${bill.key}") {
+            ExpenseBillEditor(
+              bill, today, state.busy, onCancel = { confirming = null },
+              onSave = { entry -> ledger.save(entry) { confirming = null } },
+              onSkip = {
+                ledger.updateSettings({ it.copy(skippedBills = it.skippedBills + bill.key) }) { confirming = null }
+              },
+            )
+          }
+        }
+        items(bills, key = ExpenseDueBill::key) { bill ->
+          AppPanel {
+            val preset = bill.plan.preset
+            AppActionRow(
+              "待确认 · ${preset.name}",
+              subtitle = "${bill.date} · ${categories.expenseCategoryLabel(preset.categoryId)}",
+              enabled = !state.busy,
+              onClick = { confirming = bill; list.requestScrollToItem(0) },
+              trailingContent = { ExpenseMoney(preset.amountCents) },
+            )
+          }
+        }
+        item(key = "recurring-plans") {
+          ExpensePresetManager(state.settings, categories, payments, state.busy, true, ledger::updateSettings)
+        }
+      }
+      ExpenseTool.Import -> expenseImportContent(state, categories, ledger) {
+        list.requestScrollToItem(0)
+        picker.launch(
+          arrayOf("text/csv", "text/plain", "application/vnd.ms-excel",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/octet-stream"),
+        )
+      }
+    }
+  }
+}

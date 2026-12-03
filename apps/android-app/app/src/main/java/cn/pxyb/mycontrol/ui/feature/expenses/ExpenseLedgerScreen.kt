@@ -15,6 +15,7 @@ import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,9 +31,15 @@ import androidx.compose.ui.unit.dp
 import cn.pxyb.mycontrol.data.EXPENSE_NOTE_MAX_LENGTH
 import cn.pxyb.mycontrol.data.ExpenseCategory
 import cn.pxyb.mycontrol.data.ExpenseEntry
+import cn.pxyb.mycontrol.data.ExpenseKind
+import cn.pxyb.mycontrol.data.ExpensePreset
+import cn.pxyb.mycontrol.data.dueExpenseBills
+import cn.pxyb.mycontrol.data.expenseBudgetUsage
+import cn.pxyb.mycontrol.data.expenseCategoryLabel
 import cn.pxyb.mycontrol.data.expenseLedgerSummary
 import cn.pxyb.mycontrol.data.formatExpenseAmount
 import cn.pxyb.mycontrol.data.parseExpenseCents
+import cn.pxyb.mycontrol.data.parseExpenseDate
 import cn.pxyb.mycontrol.ui.components.button.AppButton
 import cn.pxyb.mycontrol.ui.components.button.AppSecondaryButton
 import cn.pxyb.mycontrol.ui.components.dialog.AppConfirmDialog
@@ -43,8 +50,6 @@ import cn.pxyb.mycontrol.ui.components.feedback.AppFeedbackType
 import cn.pxyb.mycontrol.ui.components.feedback.AppLoadingState
 import cn.pxyb.mycontrol.ui.components.filter.AppSegmentedControl
 import cn.pxyb.mycontrol.ui.components.input.AppSearchBar
-import cn.pxyb.mycontrol.ui.components.input.AppSelectField
-import cn.pxyb.mycontrol.ui.components.input.AppSelectOption
 import cn.pxyb.mycontrol.ui.components.input.AppTextField
 import cn.pxyb.mycontrol.ui.components.layout.AppHeaderIconButton
 import cn.pxyb.mycontrol.ui.components.layout.AppPanel
@@ -58,11 +63,13 @@ private data class ExpenseDraft(
   val original: ExpenseEntry? = null,
   val amount: String = original?.let { formatExpenseAmount(it.amountCents) }.orEmpty(),
   val date: String = (original?.date ?: LocalDate.now()).toString(),
-  val category: ExpenseCategory? = original?.category,
+  val categoryId: String? = original?.categoryId,
   val note: String = original?.note.orEmpty(),
+  val paymentMethod: String = original?.paymentMethod.orEmpty(),
+  val kind: ExpenseKind = original?.kind ?: ExpenseKind.Spending,
+  val parentBackupId: String? = original?.parentBackupId,
+  val sourceKey: String? = original?.sourceKey,
 )
-
-private val categoryOptions = ExpenseCategory.entries.map { AppSelectOption(it, it.label) }
 
 private enum class ExpenseView(val label: String) {
   Details("明细"),
@@ -80,22 +87,41 @@ internal fun ExpenseLedgerScreen(
   onExportBackup: (Uri) -> Unit,
   onRestoreBackup: (Uri) -> Unit,
   onClearFeedback: () -> Unit,
+  onOpenTools: (ExpenseTool, YearMonth) -> Unit,
 ) {
   var draft by remember { mutableStateOf<ExpenseDraft?>(ExpenseDraft()) }
   var pendingDelete by remember { mutableStateOf<ExpenseEntry?>(null) }
   var selectedMonth by rememberSaveable { mutableStateOf<String?>(null) }
   var view by rememberSaveable { mutableStateOf(ExpenseView.Details) }
-  var category by rememberSaveable { mutableStateOf<ExpenseCategory?>(null) }
+  var category by rememberSaveable { mutableStateOf<String?>(null) }
+  var paymentFilter by rememberSaveable { mutableStateOf<String?>(null) }
   var noteQuery by remember { mutableStateOf("") }
   val listState = rememberLazyListState()
   val today = LocalDate.now()
   val currentMonth = YearMonth.from(today)
   val month = selectedMonth?.let(YearMonth::parse) ?: currentMonth
-  val months = remember(state.entries, currentMonth, month) {
-    state.entries.mapTo(mutableSetOf(currentMonth, month)) { YearMonth.from(it.date) }.sortedDescending()
+  val settings = state.settings
+  val categories = remember(settings.categories) { settings.allCategories() }
+  val paymentMethods = remember(state.entries, settings.templates, settings.recurring) {
+    ledgerPaymentOptions(state.entries, settings)
   }
-  val summary = remember(state.entries, today, month, category, noteQuery) {
-    expenseLedgerSummary(state.entries, today, month, category, noteQuery)
+  val months = remember(state.entries, settings.budgets, currentMonth, month) {
+    val available = settings.budgets.mapTo(mutableSetOf(currentMonth, month)) { it.month }
+    state.entries.mapTo(available) { YearMonth.from(it.date) }.sortedDescending()
+  }
+  val summary = remember(state.entries, today, month, category, noteQuery, paymentFilter) {
+    expenseLedgerSummary(state.entries, today, month, category, noteQuery, paymentFilter)
+  }
+  val due = remember(settings, state.entries, today) { dueExpenseBills(settings, state.entries, today) }
+  val budgets = remember(settings, summary, month) { expenseBudgetUsage(settings, summary, month) }
+  val original = draft?.let { editing ->
+    state.entries.firstOrNull { it.backupId == editing.parentBackupId }
+      ?: editing.original?.takeIf { it.kind == ExpenseKind.Spending }
+  }
+  val returnRemaining = original?.let { purchase ->
+    purchase.amountCents - state.entries.asSequence()
+      .filter { it.parentBackupId == purchase.backupId && it.id != draft?.original?.id }
+      .sumOf(ExpenseEntry::amountCents)
   }
   val closeEditor = {
     onClearFeedback()
@@ -118,6 +144,10 @@ internal fun ExpenseLedgerScreen(
         if (draft == null) {
           AppHeaderIconButton(Icons.Outlined.Add, "记一笔", onClick = { openEditor(null) }, enabled = !state.busy)
         }
+        AppHeaderIconButton(
+          Icons.Outlined.Settings, "账本工具",
+          onClick = { onOpenTools(ExpenseTool.Templates, month) }, enabled = !state.busy,
+        )
         ExpenseBackupAction(
           today = today,
           enabled = !state.busy,
@@ -165,6 +195,11 @@ internal fun ExpenseLedgerScreen(
           ExpenseEditor(
             draft = current,
             today = today,
+            categories = categories,
+            templates = settings.templates,
+            paymentMethods = paymentMethods,
+            linkedPurchase = original,
+            returnRemaining = returnRemaining,
             busy = state.busy,
             error = state.error,
             onClearError = onClearFeedback,
@@ -175,20 +210,48 @@ internal fun ExpenseLedgerScreen(
                 selectedMonth = YearMonth.from(entry.date).takeUnless { it == currentMonth }?.toString()
                 view = ExpenseView.Details
                 category = null
+                paymentFilter = null
                 noteQuery = ""
                 closeEditor()
               }
             },
             onDelete = { pendingDelete = current.original },
+            onRegisterReturn = { purchase, kind ->
+              onClearFeedback()
+              draft = ExpenseDraft(
+                categoryId = purchase.categoryId, paymentMethod = purchase.paymentMethod,
+                kind = kind, parentBackupId = purchase.backupId,
+                amount = returnRemaining?.takeIf { it > 0 }?.let(::formatExpenseAmount).orEmpty(),
+              )
+              listState.requestScrollToItem(0)
+            },
           )
+        }
+      }
+      if (due.isNotEmpty()) {
+        item(key = "due-bills") {
+          AppPanel {
+            AppActionRow(
+              title = "周期账单 · ${due.size} 笔待确认",
+              subtitle = "${due.first().date} · ${due.first().plan.preset.name}",
+              enabled = !state.busy,
+              onClick = { onOpenTools(ExpenseTool.Recurring, month) },
+            )
+          }
         }
       }
       item(key = "summary") {
         ExpenseMonthSummary(month, months, currentMonth, summary, enabled = !state.busy, onMonthChange = {
           selectedMonth = it.takeUnless { it == currentMonth }?.toString()
           category = null
+          paymentFilter = null
           noteQuery = ""
         })
+      }
+      if (budgets.isNotEmpty()) {
+        item(key = "budgets") {
+          ExpenseBudgetSummary(budgets, categories, settings.budgetWarnings) { onOpenTools(ExpenseTool.Budgets, month) }
+        }
       }
       if (summary.categoryTotals.isNotEmpty()) {
         item(key = "view") {
@@ -206,8 +269,9 @@ internal fun ExpenseLedgerScreen(
         }
       } else if (view == ExpenseView.Categories) {
         item(key = "categories") {
-          ExpenseCategorySummary(summary) {
+          ExpenseCategorySummary(summary, categories) {
             category = it
+            paymentFilter = null
             noteQuery = ""
             view = ExpenseView.Details
           }
@@ -221,7 +285,14 @@ internal fun ExpenseLedgerScreen(
               placeholder = "搜索这个月的备注",
             )
             category?.let { filter ->
-              AppSecondaryButton("${filter.label} · 清除筛选", onClick = { category = null })
+              AppSecondaryButton("${categories.expenseCategoryLabel(filter)} · 清除筛选", onClick = { category = null })
+            }
+            if (paymentMethods.isNotEmpty()) {
+              ExpenseChoice(
+                "支付方式筛选", paymentFilter,
+                listOf(null to "全部支付方式") + paymentMethods.map { it to it },
+                onSelect = { paymentFilter = it },
+              )
             }
           }
         }
@@ -233,7 +304,7 @@ internal fun ExpenseLedgerScreen(
         summary.entriesByDate.forEach { (date, entries) ->
           item(key = "day-$date") {
             Text(
-              "$date · 合计 ¥${formatExpenseAmount(entries.sumOf(ExpenseEntry::amountCents))}",
+              "$date · 净支出 ¥${formatExpenseAmount(entries.sumOf(ExpenseEntry::netCents))}",
               style = MaterialTheme.typography.titleSmall,
               modifier = Modifier.padding(horizontal = 4.dp),
             )
@@ -241,12 +312,14 @@ internal fun ExpenseLedgerScreen(
           items(entries, key = ExpenseEntry::id) { entry ->
             AppPanel {
               AppActionRow(
-                title = entry.category.label,
-                subtitle = entry.note.takeIf { it.isNotBlank() },
+                title = if (entry.kind == ExpenseKind.Spending) categories.expenseCategoryLabel(entry.categoryId)
+                  else "${entry.kind.label} · ${categories.expenseCategoryLabel(entry.categoryId)}",
+                subtitle = listOf(entry.paymentMethod, entry.note).filter(String::isNotBlank).joinToString(" · ").ifBlank { null },
                 enabled = !state.busy,
                 onClick = { openEditor(entry) },
                 trailingContent = {
-                  Text("¥${formatExpenseAmount(entry.amountCents)}", style = MaterialTheme.typography.titleSmall)
+                  val sign = if (entry.kind == ExpenseKind.Spending) "" else "+"
+                  Text("${sign}¥${formatExpenseAmount(entry.amountCents)}", style = MaterialTheme.typography.titleSmall)
                 },
               )
             }
@@ -258,8 +331,8 @@ internal fun ExpenseLedgerScreen(
 
   pendingDelete?.let { entry ->
     AppConfirmDialog(
-      title = "删除这笔支出？",
-      detail = "${entry.date} · ${entry.category.label} · ¥${formatExpenseAmount(entry.amountCents)}",
+      title = "删除这笔${entry.kind.label}？",
+      detail = "${entry.date} · ${categories.expenseCategoryLabel(entry.categoryId)} · ¥${formatExpenseAmount(entry.amountCents)}",
       confirmLabel = "删除",
       icon = Icons.Outlined.DeleteOutline,
       danger = true,
@@ -277,6 +350,11 @@ internal fun ExpenseLedgerScreen(
 private fun ExpenseEditor(
   draft: ExpenseDraft,
   today: LocalDate,
+  categories: List<ExpenseCategory>,
+  templates: List<ExpensePreset>,
+  paymentMethods: List<String>,
+  linkedPurchase: ExpenseEntry?,
+  returnRemaining: Long?,
   busy: Boolean,
   error: String?,
   onClearError: () -> Unit,
@@ -284,32 +362,52 @@ private fun ExpenseEditor(
   onClose: () -> Unit,
   onSave: (ExpenseEntry) -> Unit,
   onDelete: () -> Unit,
+  onRegisterReturn: (ExpenseEntry, ExpenseKind) -> Unit,
 ) {
-  var pickingCategory by remember { mutableStateOf(false) }
   var pickingDate by remember { mutableStateOf(false) }
   var submitted by remember { mutableStateOf(false) }
   val amountCents = remember(draft.amount) { parseExpenseCents(draft.amount) }
   val date = remember(draft.date, today) {
-    runCatching { LocalDate.parse(draft.date.trim()) }.getOrNull()
-      ?.takeIf { it.year > 0 && !it.isAfter(today) }
+    parseExpenseDate(draft.date)?.takeIf { !it.isAfter(today) }
   }
 
   AppPanel {
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
       Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(
-          if (draft.original == null) "记一笔" else "编辑支出",
+          when {
+            draft.original != null -> "编辑${draft.kind.label}"
+            draft.kind != ExpenseKind.Spending -> "登记${draft.kind.label}"
+            else -> "记一笔"
+          },
           style = MaterialTheme.typography.titleMedium,
           modifier = Modifier.weight(1f),
         )
         if (draft.original != null) {
           AppHeaderIconButton(
             Icons.Outlined.DeleteOutline,
-            "删除这笔支出",
+            "删除这笔${draft.kind.label}",
             onClick = onDelete,
             enabled = !busy,
             iconTint = MaterialTheme.colorScheme.error,
           )
+        }
+      }
+      if (draft.original == null && draft.kind == ExpenseKind.Spending && templates.isNotEmpty()) {
+        ExpenseChoice("常用模板", null, templates.map { it.id to it.name }, enabled = !busy) { id ->
+          templates.firstOrNull { it.id == id }?.let {
+            onChange(draft.copy(
+              amount = formatExpenseAmount(it.amountCents), categoryId = it.categoryId,
+              note = it.note, paymentMethod = it.paymentMethod,
+            ))
+          }
+        }
+      }
+      if (draft.kind != ExpenseKind.Spending && linkedPurchase != null) {
+        Text("原支出 ${linkedPurchase.date} · ¥${formatExpenseAmount(linkedPurchase.amountCents)}",
+          style = MaterialTheme.typography.bodyMedium)
+        returnRemaining?.let {
+          Text("最多可登记 ¥${formatExpenseAmount(it)}", style = MaterialTheme.typography.bodySmall)
         }
       }
       AppTextField(
@@ -321,17 +419,15 @@ private fun ExpenseEditor(
         enabled = !busy,
         errorMessage = "请输入大于 0 的金额，最多两位小数。".takeIf { submitted && amountCents == null },
       )
-      AppSelectField(
-        label = "分类",
-        value = draft.category,
-        options = categoryOptions,
-        onValueChange = { onChange(draft.copy(category = it)) },
-        expanded = pickingCategory,
-        onExpandedChange = { pickingCategory = it },
-        enabled = !busy,
-      )
-      if (submitted && draft.category == null) {
-        Text("请选择分类。", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+      if (draft.kind == ExpenseKind.Spending) {
+        ExpenseCategoryChoice(categories, draft.categoryId, !busy) { onChange(draft.copy(categoryId = it)) }
+        if (submitted && draft.categoryId == null) {
+          Text("请选择分类。", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        }
+        ExpensePaymentField(draft.paymentMethod, paymentMethods, !busy) { onChange(draft.copy(paymentMethod = it)) }
+      } else if (draft.original == null) {
+        val returnKinds = listOf(ExpenseKind.Refund, ExpenseKind.Reimbursement)
+        AppSegmentedControl(returnKinds, draft.kind, { onChange(draft.copy(kind = it)) }, ExpenseKind::label, enabled = !busy)
       }
       AppTextField(
         value = draft.date,
@@ -365,7 +461,7 @@ private fun ExpenseEditor(
           text = "保存",
           onClick = {
             submitted = true
-            val category = draft.category
+            val category = draft.categoryId
             if (amountCents != null && date != null && category != null) {
               onSave(
                 ExpenseEntry(
@@ -375,12 +471,22 @@ private fun ExpenseEditor(
                   category,
                   draft.note.trim(),
                   draft.original?.backupId.orEmpty(),
+                  draft.paymentMethod.trim(),
+                  draft.kind,
+                  draft.parentBackupId,
+                  draft.sourceKey,
                 ),
               )
             }
           },
           modifier = Modifier.weight(1f),
           loading = busy,
+        )
+      }
+      if (draft.original?.kind == ExpenseKind.Spending && (returnRemaining ?: 0) > 0) {
+        AppSecondaryButton(
+          "登记退款或报销", onClick = { onRegisterReturn(draft.original, ExpenseKind.Refund) },
+          enabled = !busy, modifier = Modifier.fillMaxWidth(),
         )
       }
     }

@@ -1,0 +1,98 @@
+package cn.pxyb.mycontrol.ui.feature.expenses
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import cn.pxyb.mycontrol.data.EXPENSE_PAYMENT_MAX_LENGTH
+import cn.pxyb.mycontrol.data.ExpenseCategory
+import cn.pxyb.mycontrol.data.ExpenseEntry
+import cn.pxyb.mycontrol.data.ExpenseLedgerSettings
+import cn.pxyb.mycontrol.data.defaultExpensePayments
+import cn.pxyb.mycontrol.ui.components.dialog.AppDialog
+import cn.pxyb.mycontrol.ui.components.display.AppActionRow
+import cn.pxyb.mycontrol.ui.components.input.AppSelectField
+import cn.pxyb.mycontrol.ui.components.input.AppSelectOption
+import cn.pxyb.mycontrol.ui.components.input.AppTextField
+import cn.pxyb.mycontrol.ui.components.layout.AppHeaderIconButton
+
+@Composable
+internal fun <T> ExpenseChoice(
+  label: String,
+  value: T?,
+  options: List<Pair<T, String>>,
+  enabled: Boolean = true,
+  onSelect: (T) -> Unit,
+) {
+  var expanded by remember { mutableStateOf(false) }
+  AppSelectField(
+    label = label, value = value,
+    options = options.map { (id, title) -> AppSelectOption(id, title) },
+    onValueChange = onSelect, expanded = expanded, onExpandedChange = { expanded = it },
+    enabled = enabled,
+  )
+}
+
+@Composable
+internal fun ExpenseCategoryChoice(
+  categories: List<ExpenseCategory>,
+  value: String?,
+  enabled: Boolean,
+  onSelect: (String) -> Unit,
+) {
+  val options = categories.filter { !it.archived || it.id == value }
+  ExpenseChoice("分类", value, options.map { it.id to it.label }, enabled, onSelect)
+}
+
+internal fun ledgerPaymentOptions(entries: List<ExpenseEntry>, settings: ExpenseLedgerSettings): List<String> =
+  (defaultExpensePayments + entries.map(ExpenseEntry::paymentMethod) +
+    settings.templates.map { it.paymentMethod } + settings.recurring.map { it.preset.paymentMethod })
+    .filter(String::isNotBlank).distinct()
+
+@Composable
+internal fun ExpensePaymentField(value: String, suggestions: List<String>, enabled: Boolean, onChange: (String) -> Unit) {
+  var picking by remember { mutableStateOf(false) }
+  AppTextField(
+    value = value,
+    onValueChange = { onChange(it.take(EXPENSE_PAYMENT_MAX_LENGTH)) },
+    label = "支付方式（选填）",
+    placeholder = "选择或输入支付方式",
+    enabled = enabled,
+    trailingIcon = {
+      AppHeaderIconButton(Icons.Outlined.ExpandMore, "选择支付方式", onClick = { picking = true }, enabled = enabled)
+    },
+  )
+  if (picking) {
+    AppDialog(title = "支付方式", onDismissRequest = { picking = false }) {
+      Column(
+        Modifier.fillMaxWidth().heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        (listOf("") + suggestions).forEach { method ->
+          AppActionRow(
+            title = method.ifBlank { "留空" },
+            onClick = { picking = false; onChange(method) },
+          )
+        }
+      }
+    }
+  }
+}
+
+@Composable
+internal fun ExpenseInputError(message: String) {
+  Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+}
