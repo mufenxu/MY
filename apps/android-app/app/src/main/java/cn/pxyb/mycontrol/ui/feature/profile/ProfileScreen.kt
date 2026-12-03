@@ -175,7 +175,7 @@ fun ProfileScreen(
                     onClick = onOpenNotificationSettings,
                 )
                 AppDivider()
-                AppActionRow("应用设置", subtitle = "外观、系统权限与数据同步", icon = Icons.Outlined.Settings, onClick = onOpenSettings)
+                AppActionRow("应用设置", subtitle = "外观、数据同步与键盘操作", icon = Icons.Outlined.Settings, onClick = onOpenSettings)
                 AppDivider()
                 AppSwitchRow("AI 小助手", assistantButtonVisible, onAssistantButtonVisibleChange, subtitle = "显示底部助手入口")
             }
@@ -219,7 +219,7 @@ fun ProfileScreen(
         title = "我的", onBack = {}, showBack = false,
         contentPadding = contentPadding, listState = listState,
         refreshing = state.refreshing, onRefresh = onRefresh,
-        header = { ModernProfileHeader(onOpenQrLogin, state.unreadAlerts, onOpenNotifications, onOpenSettings) },
+        header = { ModernProfileHeader(onOpenQrLogin, state.unreadAlerts, onOpenNotifications) },
     ) {
             if (!isTablet) item(key = "profile-account") {
                 ModernProfileCard(user.username, user.role, BuildConfig.VERSION_NAME)
@@ -465,15 +465,11 @@ private fun ModernProfileHeader(
     onOpenQrLogin: () -> Unit,
     unreadCount: Int,
     onOpenNotifications: () -> Unit,
-    onOpenSettings: () -> Unit,
 ) {
     cn.pxyb.mycontrol.ui.components.layout.AppSecondaryHeader(
         title = "我的", subtitle = "账号、工具与个人偏好", showBack = false, onBack = {},
         actions = {
             AppNotificationButton(unreadCount = unreadCount, onClick = onOpenNotifications, shape = CircleShape)
-            cn.pxyb.mycontrol.ui.components.layout.AppHeaderIconButton(
-                icon = Icons.Outlined.Settings, contentDescription = "应用设置", onClick = onOpenSettings,
-            )
             cn.pxyb.mycontrol.ui.components.layout.AppHeaderIconButton(
                 icon = AppScanIcon, contentDescription = "扫码登录", onClick = onOpenQrLogin,
             )

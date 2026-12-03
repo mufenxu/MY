@@ -18,20 +18,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Backup
-import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Chair
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Email
-import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.MeetingRoom
 import androidx.compose.material.icons.outlined.Newspaper
-import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Security
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.WaterDrop
@@ -66,7 +62,6 @@ import cn.pxyb.mycontrol.ui.components.display.QuickActionGlassTile
 import cn.pxyb.mycontrol.ui.components.input.AppSwitch
 import cn.pxyb.mycontrol.ui.components.interaction.pressFeedback
 import cn.pxyb.mycontrol.ui.components.layout.glassCardColor
-import cn.pxyb.mycontrol.ui.navigation.MainTab
 import cn.pxyb.mycontrol.ui.navigation.WorkspaceDestination
 import cn.pxyb.mycontrol.ui.theme.ColorTokens
 import cn.pxyb.mycontrol.ui.theme.isAppInDarkTheme
@@ -86,19 +81,15 @@ private data class QuickActionVisual(
 
 @Composable
 private fun homeQuickActionVisual(action: HomeQuickAction): QuickActionVisual = when (action) {
-    HomeQuickAction.Today -> QuickActionVisual(Icons.Outlined.CalendarMonth, ColorTokens.Blue.foreground)
-    HomeQuickAction.Notifications -> QuickActionVisual(Icons.Outlined.Notifications, ColorTokens.Pink.foreground)
     HomeQuickAction.DailyNews -> QuickActionVisual(Icons.Outlined.Newspaper, ColorTokens.Teal.foreground)
     HomeQuickAction.Scenes -> QuickActionVisual(Icons.Outlined.Tune, ColorTokens.Purple.foreground)
     HomeQuickAction.Reservation -> QuickActionVisual(Icons.Outlined.MeetingRoom, ColorTokens.Blue.foreground)
     HomeQuickAction.FreeClassrooms -> QuickActionVisual(Icons.Outlined.School, ColorTokens.Sky.foreground)
     HomeQuickAction.SeatReservation -> QuickActionVisual(Icons.Outlined.Chair, ColorTokens.Green.foreground)
     HomeQuickAction.WaterValve -> QuickActionVisual(Icons.Outlined.WaterDrop, ColorTokens.Sky.foreground)
-    HomeQuickAction.Devices -> QuickActionVisual(Icons.Outlined.Hub, ColorTokens.Sky.foreground)
     HomeQuickAction.Diagnostics -> QuickActionVisual(Icons.Outlined.Speed, ColorTokens.Amber.foreground)
     HomeQuickAction.Backup -> QuickActionVisual(Icons.Outlined.Backup, ColorTokens.Teal.foreground)
     HomeQuickAction.GoogleAccounts -> QuickActionVisual(Icons.Outlined.Email, ColorTokens.Indigo.foreground)
-    HomeQuickAction.Operations -> QuickActionVisual(Icons.Outlined.Settings, MaterialTheme.colorScheme.onSurfaceVariant)
     HomeQuickAction.Account -> QuickActionVisual(Icons.Outlined.Security, ColorTokens.Green.foreground)
     HomeQuickAction.MediaDownload -> QuickActionVisual(Icons.Outlined.Download, ColorTokens.Indigo.foreground)
 }
@@ -106,36 +97,18 @@ private fun homeQuickActionVisual(action: HomeQuickAction): QuickActionVisual = 
 @Composable
 internal fun homeQuickActionSpec(
     action: HomeQuickAction,
-    onSelectTab: (MainTab) -> Unit,
     onRunDiagnostics: () -> Unit,
     onTriggerBackup: () -> Unit,
     onOpenGoogleAccountDesk: () -> Unit,
-    onOpenOperations: () -> Unit,
     onOpenWorkspace: (WorkspaceDestination) -> Unit,
     onOpenReservation: () -> Unit,
     onOpenFreeClassrooms: () -> Unit,
     onOpenSeatReservation: () -> Unit,
     onOpenWaterValve: () -> Unit,
     onOpenDailyNews: () -> Unit,
-    onOpenSearch: () -> Unit,
-    onOpenQrLogin: () -> Unit,
     onOpenAccountManagement: () -> Unit,
     onOpenMediaDownload: () -> Unit,
 ): HomeQuickActionSpec = when (action) {
-    HomeQuickAction.Today -> HomeQuickActionSpec(
-        icon = Icons.Outlined.CalendarMonth,
-        label = "日程",
-        accent = ColorTokens.Blue.foreground,
-        accentPale = ColorTokens.Blue.container,
-    ) { onOpenWorkspace(WorkspaceDestination.Today) }
-
-    HomeQuickAction.Notifications -> HomeQuickActionSpec(
-        icon = Icons.Outlined.Notifications,
-        label = "通知中心",
-        accent = ColorTokens.Pink.foreground,
-        accentPale = ColorTokens.Pink.container,
-    ) { onOpenWorkspace(WorkspaceDestination.Notifications) }
-
     HomeQuickAction.DailyNews -> HomeQuickActionSpec(
         icon = Icons.Outlined.Newspaper,
         label = "每日新闻",
@@ -183,13 +156,6 @@ internal fun homeQuickActionSpec(
         onClick = onOpenWaterValve,
     )
 
-    HomeQuickAction.Devices -> HomeQuickActionSpec(
-        icon = Icons.Outlined.Hub,
-        label = "设备控制",
-        accent = ColorTokens.Sky.foreground,
-        accentPale = ColorTokens.Sky.container,
-    ) { onSelectTab(MainTab.Tools) }
-
     HomeQuickAction.Diagnostics -> HomeQuickActionSpec(
         icon = Icons.Outlined.Speed,
         label = "一键巡检",
@@ -212,14 +178,6 @@ internal fun homeQuickActionSpec(
         accent = ColorTokens.Indigo.foreground,
         accentPale = ColorTokens.Indigo.container,
         onClick = onOpenGoogleAccountDesk,
-    )
-
-    HomeQuickAction.Operations -> HomeQuickActionSpec(
-        icon = Icons.Outlined.Settings,
-        label = "系统状态",
-        accent = MaterialTheme.colorScheme.onSurfaceVariant,
-        accentPale = MaterialTheme.colorScheme.surfaceContainerLow,
-        onClick = onOpenOperations,
     )
 
     HomeQuickAction.Account -> HomeQuickActionSpec(
@@ -246,7 +204,7 @@ internal fun QuickActionsDialog(
     onDismiss: () -> Unit,
     onSave: (List<HomeQuickAction>, Set<HomeQuickAction>) -> Unit,
 ) {
-    var localOrder by remember(order) { mutableStateOf(order.filterNot { it == HomeQuickAction.Today }) }
+    var localOrder by remember(order) { mutableStateOf(order) }
     var localHidden by remember(hidden) { mutableStateOf(hidden) }
     val visibleCount = localOrder.count { it !in localHidden }
     val dark = isAppInDarkTheme()
@@ -254,7 +212,7 @@ internal fun QuickActionsDialog(
         onDismissRequest = onDismiss,
         icon = Icons.Outlined.Edit,
         title = "调整快捷操作",
-        subtitle = "已显示 $visibleCount 项 · 日程已在首页展示",
+        subtitle = "已显示 $visibleCount 项",
         modifier = Modifier.heightIn(max = 700.dp),
         footer = {
             Row(
@@ -268,12 +226,7 @@ internal fun QuickActionsDialog(
                 )
                 AppDialogPrimaryButton(
                     text = "保存配置",
-                    onClick = {
-                        val savedOrder = localOrder.toMutableList()
-                        val todayIndex = order.indexOf(HomeQuickAction.Today)
-                        if (todayIndex >= 0) savedOrder.add(todayIndex.coerceAtMost(savedOrder.size), HomeQuickAction.Today)
-                        onSave(savedOrder, localHidden)
-                    },
+                    onClick = { onSave(localOrder, localHidden) },
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -407,19 +360,15 @@ private fun QuickActionArrowButton(
 }
 
 private fun homeQuickActionLabel(action: HomeQuickAction): String = when (action) {
-    HomeQuickAction.Today -> "日程"
-    HomeQuickAction.Notifications -> "通知中心"
     HomeQuickAction.DailyNews -> "每日新闻"
     HomeQuickAction.Scenes -> "场景与自动化"
     HomeQuickAction.Reservation -> "研讨间预约"
     HomeQuickAction.FreeClassrooms -> "空闲教室"
     HomeQuickAction.SeatReservation -> "座位预约"
     HomeQuickAction.WaterValve -> "饮水机"
-    HomeQuickAction.Devices -> "设备控制"
     HomeQuickAction.Diagnostics -> "系统自检"
     HomeQuickAction.Backup -> "数据备份"
     HomeQuickAction.GoogleAccounts -> "Google 邮箱台账"
-    HomeQuickAction.Operations -> "系统状态"
     HomeQuickAction.Account -> "账号与安全"
     HomeQuickAction.MediaDownload -> "视频下载"
 }

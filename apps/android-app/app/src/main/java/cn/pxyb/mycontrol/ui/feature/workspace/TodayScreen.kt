@@ -251,7 +251,7 @@ fun TodayScreen(
             listOf(
                 CampusWorkspaceSection.Today to "日程",
                 CampusWorkspaceSection.Todos to "个人待办",
-                CampusWorkspaceSection.Timetable to "本学期课表",
+                CampusWorkspaceSection.Timetable to "课表",
                 CampusWorkspaceSection.Campus to "校园服务",
             ).forEach { (section, label) ->
                 AppFilterChip(label = label, selected = campusSection == section, onClick = { campusSection = section })
@@ -462,7 +462,7 @@ fun TodayScreen(
     AppSubPage(
         title = when (campusSection) {
             CampusWorkspaceSection.Today -> "日程"
-            CampusWorkspaceSection.Timetable -> "本学期课表"
+            CampusWorkspaceSection.Timetable -> "课表"
             CampusWorkspaceSection.Campus -> "校园服务"
             CampusWorkspaceSection.Todos -> "个人待办"
         },
@@ -507,13 +507,15 @@ fun TodayScreen(
                     loading = refreshing,
                 )
             }
-            AppHeaderIconButton(
-                icon = Icons.Outlined.CalendarMonth,
-                contentDescription = "同步到 Android 日历",
-                onClick = { confirmCalendarSync = true },
-                enabled = !state.calendarSyncing,
-                loading = state.calendarSyncing,
-            )
+            if (campusSection == CampusWorkspaceSection.Today || campusSection == CampusWorkspaceSection.Timetable) {
+                AppHeaderIconButton(
+                    icon = Icons.Outlined.CalendarMonth,
+                    contentDescription = "同步到 Android 日历",
+                    onClick = { confirmCalendarSync = true },
+                    enabled = !state.calendarSyncing,
+                    loading = state.calendarSyncing,
+                )
+            }
         },
     ) {
         workspaceHeaderContent()

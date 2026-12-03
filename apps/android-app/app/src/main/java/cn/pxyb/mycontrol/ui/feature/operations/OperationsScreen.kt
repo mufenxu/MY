@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
@@ -80,6 +81,8 @@ private enum class OperationsTab(val label: String) {
     Maintenance("维护"),
 }
 
+private enum class MaintenanceSection { Projects, Network, Resources, Backup }
+
 @Composable
 fun OperationsScreen(
     state: OperationsUiState,
@@ -101,6 +104,7 @@ fun OperationsScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var selectedTab by rememberSaveable { mutableStateOf(OperationsTab.Overview) }
+    var maintenanceSection by rememberSaveable { mutableStateOf<MaintenanceSection?>(null) }
     var openingServiceId by remember { mutableStateOf<String?>(null) }
     var serviceOpenError by remember { mutableStateOf<String?>(null) }
     val services = remember(state.overview?.services) {
@@ -175,6 +179,13 @@ fun OperationsScreen(
     val contentLimit = if (useTwoPaneLayout()) 8 else 6
     val listState = rememberLazyListState()
 
+    fun selectTab(tab: OperationsTab, section: MaintenanceSection? = null) {
+        if (selectedTab == tab && maintenanceSection == section) return
+        selectedTab = tab
+        maintenanceSection = section
+        listState.requestScrollToItem(0)
+    }
+
     services.firstOrNull { it.id == focusedId }?.let { service ->
         cn.pxyb.mycontrol.ui.components.dialog.AppDialog(
             title = service.name,
@@ -232,7 +243,7 @@ fun OperationsScreen(
             AppSegmentedControl(
                 options = OperationsTab.entries,
                 selected = selectedTab,
-                onSelect = { selectedTab = it },
+                onSelect = { selectTab(it) },
                 label = { it.label },
                 count = { tab -> if (tab == OperationsTab.Overview) attentionCount else null },
             )
@@ -240,13 +251,74 @@ fun OperationsScreen(
 
         when (selectedTab) {
             OperationsTab.Overview -> {
+                val statusRows: List<Pair<Boolean, @Composable () -> Unit>> = listOf(
+                    Pair(serviceIssueCount > 0, @Composable {
+                        AppActionRow(
+                            title = "服务监控",
+                            subtitle = when {
+                                state.overview == null -> "暂未获取服务数据"
+                                serviceIssueCount > 0 -> "$serviceIssueCount 项服务异常，共 $monitoredServices 项"
+                                else -> "$healthyServices 项健康，共 $monitoredServices 项"
+                            },
+                            icon = Icons.Outlined.Hub,
+                            onClick = { selectTab(OperationsTab.Services) },
+                            trailingContent = {
+                                AppStatusBadge(
+                                    when {
+                                        state.overview == null -> "unknown"
+                                        serviceIssueCount == 0 -> "healthy"
+                                        else -> "unhealthy"
+                                    },
+                                )
+                            },
+                        )
+                    }),
+                    Pair(networkNeedsAttention, @Composable {
+                        AppActionRow(
+                            title = "网络连接",
+                            subtitle = state.networkHealth.message ?: state.networkHealth.gatewayUrl.ifBlank { "查看 DNS 与 API 连通性" },
+                            icon = Icons.Outlined.Wifi,
+                            onClick = { selectTab(OperationsTab.Maintenance, MaintenanceSection.Network) },
+                            trailingContent = {
+                                Text(
+                                    networkStatusLabel(state.networkHealth.status),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = networkStatusColor(state.networkHealth.status),
+                                )
+                            },
+                        )
+                    }),
+                    Pair(backupNeedsAttention, @Composable {
+                        AppActionRow(
+                            title = "备份健康",
+                            subtitle = state.backup?.ageHours?.let { "最近备份距今 ${"%.1f".format(it)} 小时" } ?: "等待首次备份结果",
+                            icon = Icons.Outlined.Backup,
+                            onClick = { selectTab(OperationsTab.Maintenance, MaintenanceSection.Backup) },
+                            trailingContent = { AppStatusBadge(state.backup?.rpoState ?: "unknown") },
+                        )
+                    }),
+                    Pair(false, @Composable {
+                        AppActionRow(
+                            title = "在线设备",
+                            subtitle = if (state.iot == null) "暂未获取设备数据" else "$onlineDevices 台在线，共 $totalDevices 台",
+                            icon = Icons.Outlined.Hub,
+                        )
+                    }),
+                )
+                val (attentionRows, normalRows) = statusRows.partition { (needsAttention) -> needsAttention }
                 if (attentionCount > 0) {
                     item(key = "attention-title", contentType = "section") {
-                        AppSectionHeader(
-                            title = "需要关注",
-                            subtitle = "异常与待办已自动置顶",
-                            tag = attentionCount.toString(),
-                        )
+                        AppSectionHeader(title = "需要关注")
+                    }
+                    if (attentionRows.isNotEmpty()) {
+                        item(key = "attention-status", contentType = "card") {
+                            AppGroupedCard {
+                                attentionRows.forEachIndexed { index, (_, row) ->
+                                    if (index > 0) AppDivider()
+                                    row()
+                                }
+                            }
+                        }
                     }
                     items(
                         items = unresolvedIncidents.take(contentLimit),
@@ -260,48 +332,6 @@ fun OperationsScreen(
                             onMute = { muteTarget = incident },
                             onResolve = { resolveTarget = incident },
                         )
-                    }
-                    if (serviceIssueCount > 0) {
-                        item(key = "attention-services", contentType = "attention") {
-                            AppPanel {
-                                AppActionRow(
-                                    title = "服务状态异常",
-                                    subtitle = "$serviceIssueCount 项服务需要检查运行指标",
-                                    icon = Icons.Outlined.Hub,
-                                    iconTint = ColorTokens.Red.foreground,
-                                    onClick = { selectedTab = OperationsTab.Services },
-                                    trailingContent = { AppStatusBadge("unhealthy") },
-                                )
-                            }
-                        }
-                    }
-                    if (networkNeedsAttention) {
-                        item(key = "attention-network", contentType = "attention") {
-                            AppPanel {
-                                AppActionRow(
-                                    title = "网络连接需要检查",
-                                    subtitle = state.networkHealth.message ?: "远程服务器连通性异常",
-                                    icon = Icons.Outlined.Wifi,
-                                    iconTint = ColorTokens.Red.foreground,
-                                    onClick = { selectedTab = OperationsTab.Maintenance },
-                                    trailingContent = { AppStatusBadge(state.networkHealth.status) },
-                                )
-                            }
-                        }
-                    }
-                    if (backupNeedsAttention) {
-                        item(key = "attention-backup", contentType = "attention") {
-                            AppPanel {
-                                AppActionRow(
-                                    title = "备份健康需要检查",
-                                    subtitle = state.backup?.latestName ?: "最近备份状态未确认",
-                                    icon = Icons.Outlined.Backup,
-                                    iconTint = ColorTokens.Amber.foreground,
-                                    onClick = { selectedTab = OperationsTab.Maintenance },
-                                    trailingContent = { AppStatusBadge(state.backup?.rpoState ?: "unknown") },
-                                )
-                            }
-                        }
                     }
                     items(
                         items = upcomingResources.take(2),
@@ -317,7 +347,7 @@ fun OperationsScreen(
                                     title = "查看全部到期资源",
                                     subtitle = "共 ${upcomingResources.size} 项，按到期时间排序",
                                     icon = Icons.Outlined.ErrorOutline,
-                                    onClick = { selectedTab = OperationsTab.Maintenance },
+                                    onClick = { selectTab(OperationsTab.Maintenance, MaintenanceSection.Resources) },
                                 )
                             }
                         }
@@ -329,56 +359,10 @@ fun OperationsScreen(
                 }
                 item(key = "overview", contentType = "card") {
                     AppGroupedCard {
-                        AppActionRow(
-                            title = "服务监控",
-                            subtitle = if (state.overview == null) "暂未获取服务数据" else "$healthyServices 项健康，共 $monitoredServices 项",
-                            icon = Icons.Outlined.Hub,
-                            onClick = { selectedTab = OperationsTab.Services },
-                            trailingContent = {
-                                AppStatusBadge(
-                                    when {
-                                        state.overview == null -> "unknown"
-                                        serviceIssueCount == 0 -> "healthy"
-                                        else -> "unhealthy"
-                                    },
-                                )
-                            },
-                        )
-                        AppDivider()
-                        AppActionRow(
-                            title = "在线设备",
-                            subtitle = if (state.iot == null) "暂未获取设备数据" else "$onlineDevices 台在线，共 $totalDevices 台",
-                            icon = Icons.Outlined.Hub,
-                            trailingContent = {
-                                Text(
-                                    "$onlineDevices/$totalDevices",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = if (state.iot != null && onlineDevices == totalDevices) ColorTokens.Green.foreground else ColorTokens.Amber.foreground,
-                                )
-                            },
-                        )
-                        AppDivider()
-                        AppActionRow(
-                            title = "网络连接",
-                            subtitle = state.networkHealth.message ?: state.networkHealth.gatewayUrl.ifBlank { "查看 DNS 与 API 连通性" },
-                            icon = Icons.Outlined.Wifi,
-                            onClick = { selectedTab = OperationsTab.Maintenance },
-                            trailingContent = {
-                                Text(
-                                    networkStatusLabel(state.networkHealth.status),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = networkStatusColor(state.networkHealth.status),
-                                )
-                            },
-                        )
-                        AppDivider()
-                        AppActionRow(
-                            title = "备份健康",
-                            subtitle = state.backup?.ageHours?.let { "最近备份距今 ${"%.1f".format(it)} 小时" } ?: "等待首次备份结果",
-                            icon = Icons.Outlined.Backup,
-                            onClick = { selectedTab = OperationsTab.Maintenance },
-                            trailingContent = { AppStatusBadge(state.backup?.rpoState ?: "unknown") },
-                        )
+                        normalRows.forEachIndexed { index, (_, row) ->
+                            if (index > 0) AppDivider()
+                            row()
+                        }
                     }
                 }
 
@@ -457,77 +441,81 @@ fun OperationsScreen(
             }
 
             OperationsTab.Maintenance -> {
-                item(key = "projects", contentType = "card") {
-                    AppGroupedCard {
-                        AppActionRow(
-                            title = "项目与发布",
-                            subtitle = "GitHub 项目、Android 发布、CT8 任务与容器镜像",
-                            icon = Icons.Outlined.Code,
-                            onClick = onOpenProjects,
-                        )
-                        AppDivider()
-                        AppActionRow(
-                            title = "环境变量对照表",
-                            subtitle = "服务器 .env 各参数的中文含义与用途",
-                            icon = Icons.Outlined.Tune,
-                            onClick = onOpenEnvReference,
-                        )
+                val projectsItems: LazyListScope.() -> Unit = {
+                    item(key = "projects", contentType = "card") {
+                        AppGroupedCard {
+                            AppActionRow(
+                                title = "项目与发布",
+                                subtitle = "GitHub 项目、Android 发布、CT8 任务与容器镜像",
+                                icon = Icons.Outlined.Code,
+                                onClick = onOpenProjects,
+                            )
+                            AppDivider()
+                            AppActionRow(
+                                title = "环境变量对照表",
+                                subtitle = "服务器 .env 各参数的中文含义与用途",
+                                icon = Icons.Outlined.Tune,
+                                onClick = onOpenEnvReference,
+                            )
+                        }
                     }
                 }
 
-                item(key = "checks-title", contentType = "section") {
-                    AppSectionHeader(title = "检查与连通性", subtitle = "通知、DNS 与 API 状态")
-                }
-                item(key = "checks", contentType = "card") {
-                    AppPanel {
-                        Column {
-                            OperationsStatusRow(
-                                icon = Icons.Outlined.NotificationsActive,
-                                iconTint = if (state.unreadAlerts == 0) ColorTokens.Green.foreground else ColorTokens.Red.foreground,
-                                iconBackground = if (state.unreadAlerts == 0) ColorTokens.Green.container else ColorTokens.Red.container,
-                                title = "通知中心",
-                                subtitle = if (state.unreadAlerts == 0) "当前没有未读提醒" else "${state.unreadAlerts} 条未读提醒需要查看",
-                                onClick = onOpenNotifications,
-                                trailing = "查看",
-                            )
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
-                            OperationsStatusRow(
-                                icon = Icons.Outlined.Wifi,
-                                iconTint = ColorTokens.Blue.foreground,
-                                iconBackground = ColorTokens.Sky.container,
-                                title = "远程服务器连通性",
-                                subtitle = state.networkHealth.message
-                                    ?: state.networkHealth.gatewayUrl.ifBlank { "测量 DNS 解析与 API 响应延迟" },
-                                busy = state.networkHealth.status == "measuring",
-                                onClick = onMeasureNetwork,
-                                trailing = networkStatusLabel(state.networkHealth.status),
-                            )
-                            if (state.networkHealth.checks.isNotEmpty()) {
+                val networkItems: LazyListScope.() -> Unit = {
+                    item(key = "checks-title", contentType = "section") {
+                        AppSectionHeader(title = "检查与连通性", subtitle = "通知、DNS 与 API 状态")
+                    }
+                    item(key = "checks", contentType = "card") {
+                        AppPanel {
+                            Column {
+                                OperationsStatusRow(
+                                    icon = Icons.Outlined.NotificationsActive,
+                                    iconTint = if (state.unreadAlerts == 0) ColorTokens.Green.foreground else ColorTokens.Red.foreground,
+                                    iconBackground = if (state.unreadAlerts == 0) ColorTokens.Green.container else ColorTokens.Red.container,
+                                    title = "通知中心",
+                                    subtitle = if (state.unreadAlerts == 0) "当前没有未读提醒" else "${state.unreadAlerts} 条未读提醒需要查看",
+                                    onClick = onOpenNotifications,
+                                    trailing = "查看",
+                                )
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
-                                Column(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    state.networkHealth.checks.forEach { check ->
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        ) {
-                                            Icon(
-                                                imageVector = if (check.ok) Icons.Outlined.CheckCircle else Icons.Outlined.ErrorOutline,
-                                                contentDescription = null,
-                                                tint = if (check.ok) ColorTokens.Green.foreground else ColorTokens.Red.foreground,
-                                                modifier = Modifier.size(16.dp),
-                                            )
-                                            Text(check.label, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
-                                            Text(
-                                                check.detail,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
+                                OperationsStatusRow(
+                                    icon = Icons.Outlined.Wifi,
+                                    iconTint = ColorTokens.Blue.foreground,
+                                    iconBackground = ColorTokens.Sky.container,
+                                    title = "远程服务器连通性",
+                                    subtitle = state.networkHealth.message
+                                        ?: state.networkHealth.gatewayUrl.ifBlank { "测量 DNS 解析与 API 响应延迟" },
+                                    busy = state.networkHealth.status == "measuring",
+                                    onClick = onMeasureNetwork,
+                                    trailing = networkStatusLabel(state.networkHealth.status),
+                                )
+                                if (state.networkHealth.checks.isNotEmpty()) {
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        state.networkHealth.checks.forEach { check ->
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (check.ok) Icons.Outlined.CheckCircle else Icons.Outlined.ErrorOutline,
+                                                    contentDescription = null,
+                                                    tint = if (check.ok) ColorTokens.Green.foreground else ColorTokens.Red.foreground,
+                                                    modifier = Modifier.size(16.dp),
+                                                )
+                                                Text(check.label, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
+                                                Text(
+                                                    check.detail,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -536,67 +524,79 @@ fun OperationsScreen(
                     }
                 }
 
-                item(key = "resources-title", contentType = "section") {
-                    AppSectionHeader(title = "资源与续期", subtitle = "域名、证书和个人资源")
-                }
-                if (state.refreshing && upcomingResources.isEmpty()) {
-                    item(key = "resources-loading", contentType = "loading") {
-                        AppSkeletonList(
-                            rowCount = 2,
-                            leadingSize = 36.dp,
-                            lineWidths = listOf(0.4f, 0.66f),
-                        )
+                val resourceItems: LazyListScope.() -> Unit = {
+                    item(key = "resources-title", contentType = "section") {
+                        AppSectionHeader(title = "资源与续期", subtitle = "域名、证书和个人资源")
                     }
-                } else if (upcomingResources.isEmpty()) {
-                    item(key = "resources-empty", contentType = "empty") {
-                        AppEmptyState("近期没有资源到期", detail = "资源接近提醒日期后会显示在这里。")
-                    }
-                } else {
-                    items(
-                        items = upcomingResources.take(contentLimit),
-                        key = { "resource:${it.first.id}" },
-                        contentType = { "resource" },
-                    ) { (resource, days) ->
-                        OperationsResourceCard(resource = resource, days = days)
+                    if (state.refreshing && upcomingResources.isEmpty()) {
+                        item(key = "resources-loading", contentType = "loading") {
+                            AppSkeletonList(
+                                rowCount = 2,
+                                leadingSize = 36.dp,
+                                lineWidths = listOf(0.4f, 0.66f),
+                            )
+                        }
+                    } else if (upcomingResources.isEmpty()) {
+                        item(key = "resources-empty", contentType = "empty") {
+                            AppEmptyState("近期没有资源到期", detail = "资源接近提醒日期后会显示在这里。")
+                        }
+                    } else {
+                        items(
+                            items = upcomingResources.take(contentLimit),
+                            key = { "resource:${it.first.id}" },
+                            contentType = { "resource" },
+                        ) { (resource, days) ->
+                            OperationsResourceCard(resource = resource, days = days)
+                        }
                     }
                 }
 
-                item(key = "backup-title", contentType = "section") {
-                    AppSectionHeader(title = "备份健康", subtitle = "恢复仍在桌面控制台完成")
-                }
-                item(key = "backup", contentType = "card") {
-                    val backup = state.backup
-                    AppPanel {
-                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                AppIconTile(
-                                    Icons.Outlined.Backup,
-                                    if (backup?.rpoState == "healthy") ColorTokens.Green.foreground else ColorTokens.Amber.foreground,
-                                    if (backup?.rpoState == "healthy") ColorTokens.Green.container else ColorTokens.Amber.container,
-                                )
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(backup?.latestName ?: "尚无可恢复备份", style = MaterialTheme.typography.titleMedium)
-                                    Text(
-                                        backup?.ageHours?.let { "距今 ${"%.1f".format(it)} 小时 · RPO ${backup.rpoHours} 小时" }
-                                            ?: "等待首次备份结果",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                val backupItems: LazyListScope.() -> Unit = {
+                    item(key = "backup-title", contentType = "section") {
+                        AppSectionHeader(title = "备份健康", subtitle = "恢复仍在桌面控制台完成")
+                    }
+                    item(key = "backup", contentType = "card") {
+                        val backup = state.backup
+                        AppPanel {
+                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    AppIconTile(
+                                        Icons.Outlined.Backup,
+                                        if (backup?.rpoState == "healthy") ColorTokens.Green.foreground else ColorTokens.Amber.foreground,
+                                        if (backup?.rpoState == "healthy") ColorTokens.Green.container else ColorTokens.Amber.container,
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(backup?.latestName ?: "尚无可恢复备份", style = MaterialTheme.typography.titleMedium)
+                                        Text(
+                                            backup?.ageHours?.let { "距今 ${"%.1f".format(it)} 小时 · RPO ${backup.rpoHours} 小时" }
+                                                ?: "等待首次备份结果",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    AppStatusBadge(backup?.rpoState ?: "unknown")
+                                }
+                                if (canOperate && backup?.canBackup == true) {
+                                    AppButton(
+                                        text = if ("backup" in state.busyActions) "备份提交中..." else "立即备份",
+                                        onClick = { confirmBackup = true },
+                                        icon = Icons.Outlined.Backup,
+                                        enabled = !state.busyActions.blocksAction("backup"),
+                                        modifier = Modifier.fillMaxWidth(),
                                     )
                                 }
-                                AppStatusBadge(backup?.rpoState ?: "unknown")
-                            }
-                            if (canOperate && backup?.canBackup == true) {
-                                AppButton(
-                                    text = if ("backup" in state.busyActions) "备份提交中..." else "立即备份",
-                                    onClick = { confirmBackup = true },
-                                    icon = Icons.Outlined.Backup,
-                                    enabled = !state.busyActions.blocksAction("backup"),
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
                             }
                         }
                     }
                 }
+
+                listOf(
+                    MaintenanceSection.Projects to projectsItems,
+                    MaintenanceSection.Network to networkItems,
+                    MaintenanceSection.Resources to resourceItems,
+                    MaintenanceSection.Backup to backupItems,
+                ).sortedByDescending { (section) -> section == maintenanceSection }
+                    .forEach { (_, sectionItems) -> sectionItems() }
             }
         }
     }

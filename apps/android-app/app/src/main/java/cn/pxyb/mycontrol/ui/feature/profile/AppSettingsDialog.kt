@@ -30,7 +30,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,6 +58,13 @@ import cn.pxyb.mycontrol.ui.components.layout.useTwoPaneLayout
 import cn.pxyb.mycontrol.ui.components.filter.AppSegmentedControl
 import cn.pxyb.mycontrol.util.DateTimeUtils.formatRelativeSyncTime
 
+private enum class SettingsSection(val title: String, val icon: ImageVector) {
+    Appearance("外观", Icons.Outlined.DarkMode),
+    Notifications("通知", Icons.Outlined.NotificationsActive),
+    Sync("数据同步", Icons.Outlined.CloudSync),
+    Keyboard("键盘操作", Icons.Outlined.Keyboard),
+}
+
 @Composable
 internal fun AppSettingsDialog(
     profile: ProfileUiState,
@@ -65,7 +72,6 @@ internal fun AppSettingsDialog(
     themePreference: AppThemePreference,
     initialSetup: Boolean,
     onRequestNotifications: () -> Unit,
-    onOpenNotificationSettings: () -> Unit,
     onForceFullSync: () -> Unit,
     onThemePreferenceChange: (AppThemePreference) -> Unit,
     onDismiss: () -> Unit,
@@ -74,17 +80,16 @@ internal fun AppSettingsDialog(
     val refreshingCount = syncStates.count(SectionLoadState::refreshing)
     val failedCount = syncStates.count { !it.error.isNullOrBlank() }
     val latestSync = syncStates.mapNotNull(SectionLoadState::updatedAtMillis).maxOrNull()
-    var selectedSection by rememberSaveable { mutableIntStateOf(0) }
-    val sections = listOf(
-        "外观" to Icons.Outlined.DarkMode,
-        "通知" to Icons.Outlined.NotificationsActive,
-        "数据同步" to Icons.Outlined.CloudSync,
-        "键盘操作" to Icons.Outlined.Keyboard,
-    )
-    val sectionContent: @Composable (Int) -> Unit = { section ->
-        SettingsSectionTitle(sections[section].second, sections[section].first)
+    var selectedSection by rememberSaveable { mutableStateOf(SettingsSection.Appearance) }
+    val sections = if (initialSetup) {
+        listOf(SettingsSection.Appearance, SettingsSection.Notifications, SettingsSection.Sync)
+    } else {
+        listOf(SettingsSection.Appearance, SettingsSection.Sync, SettingsSection.Keyboard)
+    }
+    val sectionContent: @Composable (SettingsSection) -> Unit = { section ->
+        AppSectionHeader(title = section.title, icon = section.icon)
         when (section) {
-            0 -> AppSegmentedControl(
+            SettingsSection.Appearance -> AppSegmentedControl(
                 options = AppThemePreference.entries,
                 selected = themePreference,
                 onSelect = onThemePreferenceChange,
@@ -96,19 +101,14 @@ internal fun AppSettingsDialog(
                     }
                 },
             )
-            1 -> if (initialSetup) SettingsStatusRow(
+            SettingsSection.Notifications -> SettingsStatusRow(
                 title = "系统通知权限",
                 detail = if (notificationsEnabled) "已开启" else "未开启",
                 healthy = notificationsEnabled,
                 actionLabel = if (notificationsEnabled) null else "去开启",
                 onAction = onRequestNotifications,
-            ) else AppActionRow(
-                title = "通知设置",
-                subtitle = "通知权限、免打扰、业务订阅与每日简报",
-                icon = Icons.Outlined.NotificationsActive,
-                onClick = onOpenNotificationSettings,
             )
-            2 -> SettingsStatusRow(
+            SettingsSection.Sync -> SettingsStatusRow(
                 title = when {
                     refreshingCount > 0 -> "$refreshingCount 个模块正在同步"
                     failedCount > 0 -> "$failedCount 个模块同步异常"
@@ -123,7 +123,7 @@ internal fun AppSettingsDialog(
                 actionLabel = if (refreshingCount == 0) "立即同步" else null,
                 onAction = onForceFullSync,
             )
-            3 -> {
+            SettingsSection.Keyboard -> {
                 AppDetailRow(label = "全局搜索", value = "Ctrl + K")
                 AppDetailRow(label = "切换主页面", value = "Ctrl + 1 / 2 / 3 / 4")
                 AppDetailRow(label = "应用设置", value = "Ctrl + ,")
@@ -142,7 +142,7 @@ internal fun AppSettingsDialog(
         onDismissRequest = onDismiss,
         icon = if (initialSetup) Icons.Outlined.CheckCircle else Icons.Outlined.Settings,
         title = if (initialSetup) "完成初始配置" else "应用设置",
-        subtitle = if (initialSetup) "确认外观、通知与数据同步状态" else "外观、权限与同步集中管理",
+        subtitle = if (initialSetup) "确认外观、通知与数据同步状态" else "外观、数据同步与键盘操作",
         size = if (initialSetup) AppDialogSize.Form else AppDialogSize.Workspace,
         footer = {
             AppDialogPrimaryButton(
@@ -162,17 +162,17 @@ internal fun AppSettingsDialog(
                         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(end = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        sections.forEachIndexed { index, (title, icon) ->
+                        sections.forEach { section ->
                             AppPanel {
                                 AppActionRow(
-                                    title = title,
-                                    icon = icon,
+                                    title = section.title,
+                                    icon = section.icon,
                                     modifier = Modifier
-                                        .background(if (selectedSection == index) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent)
-                                        .semantics { selected = selectedSection == index; role = Role.Tab },
-                                    onClick = { selectedSection = index },
+                                        .background(if (selectedSection == section) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent)
+                                        .semantics { selected = selectedSection == section; role = Role.Tab },
+                                    onClick = { selectedSection = section },
                                     trailingContent = {
-                                        if (selectedSection == index) Icon(Icons.Outlined.CheckCircle, contentDescription = "已选中")
+                                        if (selectedSection == section) Icon(Icons.Outlined.CheckCircle, contentDescription = "已选中")
                                     },
                                 )
                             }
@@ -191,15 +191,10 @@ internal fun AppSettingsDialog(
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                (if (initialSetup) 0..2 else sections.indices).forEach { sectionContent(it) }
+                sections.forEach { sectionContent(it) }
             }
         }
     }
-}
-
-@Composable
-private fun SettingsSectionTitle(icon: ImageVector, title: String) {
-    AppSectionHeader(title = title, icon = icon)
 }
 
 @Composable

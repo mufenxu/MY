@@ -106,7 +106,7 @@ internal fun CampusOverviewSection(
                 onOpenFreeClassrooms = onOpenFreeClassrooms,
                 onOpenReservation = onOpenReservation,
                 onOpenLibrarySeatReservation = onOpenLibrarySeatReservation,
-                onOpenWaterValve = onOpenWaterValve,
+                onOpenWaterValve = onOpenWaterValve.takeIf { overview.waterCode.isNullOrBlank() },
                 onOpenChaoxing = onOpenChaoxing,
             )
         },
@@ -468,7 +468,7 @@ private fun CampusQuickToolsGrid(
     onOpenFreeClassrooms: () -> Unit,
     onOpenReservation: () -> Unit,
     onOpenLibrarySeatReservation: () -> Unit,
-    onOpenWaterValve: () -> Unit,
+    onOpenWaterValve: (() -> Unit)?,
     onOpenChaoxing: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -481,7 +481,9 @@ private fun CampusQuickToolsGrid(
                 QuickToolItem(Icons.Outlined.MeetingRoom, "空闲教室", ColorTokens.Green.foreground, ColorTokens.Green.container, Modifier.weight(1f), onOpenFreeClassrooms)
                 QuickToolItem(Icons.Outlined.CalendarMonth, "研讨间预约", ColorTokens.Blue.foreground, ColorTokens.Blue.container, Modifier.weight(1f), onOpenReservation)
                 QuickToolItem(Icons.Outlined.Chair, "座位预约", ColorTokens.Teal.foreground, ColorTokens.Teal.container, Modifier.weight(1f), onOpenLibrarySeatReservation)
-                QuickToolItem(Icons.Outlined.WaterDrop, "饮水机", MaterialTheme.colorScheme.tertiary, MaterialTheme.colorScheme.tertiaryContainer, Modifier.weight(1f), onOpenWaterValve)
+                if (onOpenWaterValve != null) {
+                    QuickToolItem(Icons.Outlined.WaterDrop, "饮水机", MaterialTheme.colorScheme.tertiary, MaterialTheme.colorScheme.tertiaryContainer, Modifier.weight(1f), onOpenWaterValve)
+                }
             }
             AppDivider()
             AppActionRow("学习通签到", subtitle = "课程活动、位置签到与官方记录", icon = Icons.Outlined.School, onClick = onOpenChaoxing)

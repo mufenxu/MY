@@ -149,7 +149,7 @@ internal fun HomeScheduleCard(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             AppSecondaryButton(
-                text = "本周课表",
+                text = "课表",
                 onClick = { onOpenWorkspace(WorkspaceDestination.Timetable) },
             )
             AppSecondaryButton(

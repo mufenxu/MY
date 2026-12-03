@@ -5,30 +5,23 @@ import androidx.compose.runtime.Immutable
 import android.content.Context
 
 enum class HomeQuickAction {
-    Today,
-    Notifications,
-    DailyNews,
-    Scenes,
-    Reservation,
     FreeClassrooms,
     SeatReservation,
+    Reservation,
     WaterValve,
-    Devices,
+    DailyNews,
+    Scenes,
+    Account,
+    MediaDownload,
     Diagnostics,
     Backup,
     GoogleAccounts,
-    Operations,
-    Account,
-    MediaDownload,
 }
 
-internal val DEFAULT_HIDDEN_HOME_QUICK_ACTIONS: Set<HomeQuickAction> = setOf(
-    HomeQuickAction.Today,
-    HomeQuickAction.Devices,
-    HomeQuickAction.Diagnostics,
-    HomeQuickAction.Backup,
-    HomeQuickAction.Operations,
-    HomeQuickAction.GoogleAccounts,
+internal val DEFAULT_HIDDEN_HOME_QUICK_ACTIONS: Set<HomeQuickAction> = HomeQuickAction.entries.toSet() - setOf(
+    HomeQuickAction.FreeClassrooms,
+    HomeQuickAction.SeatReservation,
+    HomeQuickAction.Reservation,
 )
 
 @Immutable
@@ -50,6 +43,8 @@ class HomePreferences(context: Context) {
         val hidden = if (hasSavedPreferences) {
             preferences.getStringSet(KEY_HIDDEN, emptySet()).orEmpty()
                 .mapNotNullTo(mutableSetOf()) { value -> HomeQuickAction.entries.firstOrNull { it.name == value } }
+                .takeUnless { it.containsAll(HomeQuickAction.entries) }
+                ?: DEFAULT_HIDDEN_HOME_QUICK_ACTIONS
         } else {
             DEFAULT_HIDDEN_HOME_QUICK_ACTIONS
         }

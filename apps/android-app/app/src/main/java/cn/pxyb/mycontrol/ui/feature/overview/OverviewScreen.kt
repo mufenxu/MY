@@ -62,7 +62,6 @@ import cn.pxyb.mycontrol.ui.components.layout.quickActionColumnCount
 import cn.pxyb.mycontrol.ui.components.layout.useTwoPaneLayout
 import cn.pxyb.mycontrol.ui.components.layout.AppSectionColumns
 import cn.pxyb.mycontrol.ui.isRefreshing
-import cn.pxyb.mycontrol.ui.navigation.MainTab
 import cn.pxyb.mycontrol.ui.navigation.WorkspaceDestination
 import cn.pxyb.mycontrol.ui.openPlatformWebLink
 import cn.pxyb.mycontrol.ui.sectionError
@@ -78,7 +77,6 @@ import java.net.SocketTimeoutException
 fun OverviewScreen(
     state: OverviewUiState,
     contentPadding: PaddingValues,
-    onSelectTab: (MainTab) -> Unit,
     onRefresh: () -> Unit,
     onRunDiagnostics: () -> Unit,
     onTriggerBackup: () -> Unit,
@@ -119,7 +117,7 @@ fun OverviewScreen(
     val quickActionWidth = if (isTablet) (width - AppPageHorizontalPadding * 2 - 24.dp) / 2.6f else width
     val quickActionColumns = quickActionColumnCount(quickActionWidth, LocalDensity.current.fontScale)
     val quickActionRows = remember(state.homeQuickActionOrder, state.hiddenHomeQuickActions, quickActionColumns) {
-        state.homeQuickActionOrder.filterNot { it == HomeQuickAction.Today || it in state.hiddenHomeQuickActions }.chunked(quickActionColumns)
+        state.homeQuickActionOrder.filterNot { it in state.hiddenHomeQuickActions }.chunked(quickActionColumns)
     }
     val visibleQuickActionRows = if (showAllQuickActions) quickActionRows else quickActionRows.take(1)
     val applicationRows = remember(state.externalApplications) { state.externalApplications.chunked(2) }
@@ -225,16 +223,16 @@ fun OverviewScreen(
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                             row.forEach { action ->
                                 val spec = homeQuickActionSpec(
-                                    action, onSelectTab, onRunDiagnostics, { confirmBackup = true },
-                                    onOpenGoogleAccountDesk, onOpenOperations, onOpenWorkspace,
+                                    action, onRunDiagnostics, { confirmBackup = true },
+                                    onOpenGoogleAccountDesk, onOpenWorkspace,
                                     onOpenReservation, onOpenFreeClassrooms, onOpenSeatReservation,
-                                    onOpenWaterValve, onOpenDailyNews, onOpenSearch, onOpenQrLogin,
+                                    onOpenWaterValve, onOpenDailyNews,
                                     onOpenAccountManagement,
                                     onOpenMediaDownload,
                                 )
                                 QuickAction(spec.icon, spec.label, spec.accent, spec.accentPale, Modifier.weight(1f), spec.onClick)
                             }
-                            repeat(quickActionColumns - row.size) { Spacer(Modifier.weight(1f)) }
+                            repeat(quickActionRows.first().size - row.size) { Spacer(Modifier.weight(1f)) }
                         }
                     }
                 }

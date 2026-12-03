@@ -535,7 +535,6 @@ internal fun AuthenticatedShell(
                         onFocusConsumed = viewModel::consumeSearchTarget,
                         state = overviewState,
                         contentPadding = contentPadding,
-                        onSelectTab = navigateToTab,
                         onRefresh = onRefresh,
                         onRunDiagnostics = viewModel::runDiagnostics,
                         onTriggerBackup = { viewModel.triggerBackup(onSensitiveActionConfirmation) },
@@ -859,10 +858,6 @@ internal fun AuthenticatedShell(
                     themePreference = themePreference,
                     initialSetup = initialSetupOpen,
                     onRequestNotifications = onRequestNotifications,
-                    onOpenNotificationSettings = {
-                        settingsOpen = false
-                        navigateToSubScreen(AppRoute.NotificationSettings)
-                    },
                     onForceFullSync = viewModel::forceFullSync,
                     onThemePreferenceChange = onThemePreferenceChange,
                     onDismiss = {
