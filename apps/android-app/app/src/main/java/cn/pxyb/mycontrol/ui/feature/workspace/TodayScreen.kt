@@ -66,20 +66,19 @@ import cn.pxyb.mycontrol.ui.components.layout.appGridItems
 import cn.pxyb.mycontrol.ui.components.layout.appContentWidth
 import cn.pxyb.mycontrol.ui.components.layout.ProvideAppContentLayout
 import cn.pxyb.mycontrol.ui.components.layout.useTwoPaneLayout
-import cn.pxyb.mycontrol.ui.feature.campus.CampusOverviewSection
 import cn.pxyb.mycontrol.ui.feature.campus.timetable.CourseCard
 import cn.pxyb.mycontrol.ui.feature.campus.timetable.TermTimetable
 import cn.pxyb.mycontrol.ui.feature.todos.TodoCard
 import cn.pxyb.mycontrol.ui.feature.todos.TodoEditorDialog
+import cn.pxyb.mycontrol.ui.navigation.AppRoute
 import cn.pxyb.mycontrol.ui.navigation.WorkspaceDestination
-import cn.pxyb.mycontrol.ui.sectionError
 import cn.pxyb.mycontrol.ui.theme.ColorTokens
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
 private const val TODO_DELETE_UNDO_WINDOW_MS = 5_000L
 
-private enum class CampusWorkspaceSection { Today, Timetable, Campus, Todos }
+private enum class WorkspaceSection { Today, Timetable, Todos }
 
 @Composable
 fun TodayScreen(
@@ -94,12 +93,8 @@ fun TodayScreen(
     onDeleteTodo: (String) -> Unit,
     onSyncCalendar: () -> Unit,
     onOpenNotifications: () -> Unit,
-    onOpenFreeClassrooms: () -> Unit,
     onOpenReservation: () -> Unit,
     onOpenLibrarySeatReservation: () -> Unit,
-    onOpenWaterValve: () -> Unit,
-    onOpenChaoxing: () -> Unit,
-    onOpenSchoolAccountLogin: () -> Unit = {},
     onConsumeSharedDraft: () -> Unit,
     onOpenFeature: (String) -> Unit = {},
     initialSection: WorkspaceDestination = WorkspaceDestination.Today,
@@ -131,48 +126,45 @@ fun TodayScreen(
         pendingDeleteTodoId = id
     }
     var confirmCalendarSync by remember { mutableStateOf(false) }
-    var campusSection by rememberSaveable(initialSection) {
+    var workspaceSection by rememberSaveable(initialSection) {
         mutableStateOf(when (initialSection) {
-            WorkspaceDestination.Timetable -> CampusWorkspaceSection.Timetable
-            WorkspaceDestination.Campus -> CampusWorkspaceSection.Campus
-            WorkspaceDestination.Todos -> CampusWorkspaceSection.Todos
-            else -> CampusWorkspaceSection.Today
+            WorkspaceDestination.Timetable -> WorkspaceSection.Timetable
+            WorkspaceDestination.Todos -> WorkspaceSection.Todos
+            else -> WorkspaceSection.Today
         })
     }
     var selectedDate by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
-    val visibleDestination = when (campusSection) {
-        CampusWorkspaceSection.Today -> WorkspaceDestination.Today
-        CampusWorkspaceSection.Timetable -> WorkspaceDestination.Timetable
-        CampusWorkspaceSection.Campus -> WorkspaceDestination.Campus
-        CampusWorkspaceSection.Todos -> WorkspaceDestination.Todos
+    val visibleDestination = when (workspaceSection) {
+        WorkspaceSection.Today -> WorkspaceDestination.Today
+        WorkspaceSection.Timetable -> WorkspaceDestination.Timetable
+        WorkspaceSection.Todos -> WorkspaceDestination.Todos
     }
-    val sections = when (campusSection) {
-        CampusWorkspaceSection.Timetable -> listOf(cn.pxyb.mycontrol.ui.DataSection.Campus)
-        CampusWorkspaceSection.Todos -> listOf(cn.pxyb.mycontrol.ui.DataSection.Todos)
-        CampusWorkspaceSection.Campus -> listOf(cn.pxyb.mycontrol.ui.DataSection.CampusGpa, cn.pxyb.mycontrol.ui.DataSection.CampusLife, cn.pxyb.mycontrol.ui.DataSection.CampusEnergy, cn.pxyb.mycontrol.ui.DataSection.CampusFreeClassrooms)
-        CampusWorkspaceSection.Today -> listOf(cn.pxyb.mycontrol.ui.DataSection.Campus, cn.pxyb.mycontrol.ui.DataSection.Todos, cn.pxyb.mycontrol.ui.DataSection.Resources)
+    val sections = when (workspaceSection) {
+        WorkspaceSection.Timetable -> listOf(cn.pxyb.mycontrol.ui.DataSection.Campus)
+        WorkspaceSection.Todos -> listOf(cn.pxyb.mycontrol.ui.DataSection.Todos)
+        WorkspaceSection.Today -> listOf(cn.pxyb.mycontrol.ui.DataSection.Campus, cn.pxyb.mycontrol.ui.DataSection.Todos, cn.pxyb.mycontrol.ui.DataSection.Resources)
     }.mapNotNull { state.sectionLoadStates[it] }
     val refreshing = sections.any { it.refreshing }
     val sectionError = sections.mapNotNull { it.error }.firstOrNull()
     val cachedAtMillis = sections.filter { it.fromCache }.mapNotNull { it.cachedAtMillis }.minOrNull()
-    LaunchedEffect(campusSection) {
+    LaunchedEffect(workspaceSection) {
         onSectionChange(visibleDestination)
-        if (campusSection == CampusWorkspaceSection.Today) onRefreshAgenda()
+        if (workspaceSection == WorkspaceSection.Today) onRefreshAgenda()
     }
     LaunchedEffect(searchTarget, state.todoSnapshot.tasks) {
         if (searchTarget?.destination == cn.pxyb.mycontrol.ui.feature.search.SearchDestination.Todos) {
             val task = state.todoSnapshot.tasks.firstOrNull { it.id == searchTarget.focusId } ?: return@LaunchedEffect
-            campusSection = CampusWorkspaceSection.Todos
+            workspaceSection = WorkspaceSection.Todos
             editingTodoId = task.id
             onSearchTargetConsumed()
         }
     }
     val refreshWorkspace = {
         onRefresh()
-        if (campusSection == CampusWorkspaceSection.Today) onRefreshAgenda()
+        if (workspaceSection == WorkspaceSection.Today) onRefreshAgenda()
     }
     LaunchedEffect(state.sharedTodoDraft) {
-        if (!state.sharedTodoDraft.isNullOrBlank()) {
+        if (initialSection != WorkspaceDestination.Timetable && !state.sharedTodoDraft.isNullOrBlank()) {
             editingTodoId = null
             addingTodo = true
         }
@@ -233,8 +225,9 @@ fun TodayScreen(
     val pageListState = rememberLazyListState()
     val attentionListState = rememberLazyListState()
     LaunchedEffect(searchTarget) {
-        if (searchTarget?.destination == cn.pxyb.mycontrol.ui.feature.search.SearchDestination.Timetable) {
-            campusSection = CampusWorkspaceSection.Timetable
+        if (initialSection == WorkspaceDestination.Timetable &&
+            searchTarget?.destination == cn.pxyb.mycontrol.ui.feature.search.SearchDestination.Timetable
+        ) {
             pageListState.scrollToItem(0)
         }
     }
@@ -249,12 +242,10 @@ fun TodayScreen(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             listOf(
-                CampusWorkspaceSection.Today to "日程",
-                CampusWorkspaceSection.Todos to "个人待办",
-                CampusWorkspaceSection.Timetable to "课表",
-                CampusWorkspaceSection.Campus to "校园服务",
+                WorkspaceSection.Today to "日程",
+                WorkspaceSection.Todos to "个人待办",
             ).forEach { (section, label) ->
-                AppFilterChip(label = label, selected = campusSection == section, onClick = { campusSection = section })
+                AppFilterChip(label = label, selected = workspaceSection == section, onClick = { workspaceSection = section })
             }
         }
     }
@@ -271,7 +262,7 @@ fun TodayScreen(
             )
         }
     }
-    val wideTimetable = campusSection == CampusWorkspaceSection.Timetable && isTablet
+    val wideTimetable = workspaceSection == WorkspaceSection.Timetable && isTablet
 
     val todoItems: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
         item(key = "todos-title", contentType = "section") {
@@ -309,9 +300,7 @@ fun TodayScreen(
 
     @Composable
     fun featureLinks() {
-        val routes = cn.pxyb.mycontrol.ui.navigation.AppRoute
-        val entries = if (campusSection == CampusWorkspaceSection.Campus) listOf("电费账单与提醒" to routes.Energy, "成绩与学分" to routes.Grades)
-            else listOf("截图转待办" to routes.Screenshot, "学习计时" to routes.Study)
+        val entries = listOf("截图转待办" to AppRoute.Screenshot, "学习计时" to AppRoute.Study)
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             entries.forEach { (label, route) ->
                 cn.pxyb.mycontrol.ui.components.button.AppSecondaryButton(text = label, onClick = { onOpenFeature(route) })
@@ -326,10 +315,11 @@ fun TodayScreen(
         ).joinToString(" · ")
 
     val workspaceHeaderContent: LazyListScope.() -> Unit = {
-        if (cachedAtMillis != null || state.pendingTodoMutations > 0) {
+        val hasPendingTodos = workspaceSection != WorkspaceSection.Timetable && state.pendingTodoMutations > 0
+        if (cachedAtMillis != null || hasPendingTodos) {
             item(key = "today-offline", contentType = "banner") {
                 AppFeedbackBanner(
-                    message = if (state.pendingTodoMutations > 0) {
+                    message = if (hasPendingTodos) {
                         "${state.pendingTodoMutations} 项更改已保存在本机，联网后自动同步。"
                     } else {
                         "当前展示缓存，更新于 ${cn.pxyb.mycontrol.util.DateTimeUtils.formatStandardTime(cachedAtMillis)}。${if (refreshing) "正在获取最新数据。" else "联网后将自动更新。"}"
@@ -341,14 +331,14 @@ fun TodayScreen(
         }
         sectionError?.let { message ->
             item(key = "today-error", contentType = "banner") {
-                AppFeedbackBanner("部分今日数据暂不可用：$message", error = true, onRetry = refreshWorkspace)
+                AppFeedbackBanner(message, error = true, onRetry = refreshWorkspace)
             }
         }
 
-        item(key = "workspace-sections", contentType = "filter") {
-            workspaceTabs()
+        if (workspaceSection != WorkspaceSection.Timetable) {
+            item(key = "workspace-sections", contentType = "filter") { workspaceTabs() }
+            item(key = "workspace-features") { featureLinks() }
         }
-        item(key = "workspace-features") { featureLinks() }
     }
 
     val agendaContent: LazyListScope.() -> Unit = {
@@ -361,10 +351,10 @@ fun TodayScreen(
             onRefresh = refreshWorkspace,
             onOpen = { kind ->
                 when (kind) {
-                    "课程" -> campusSection = CampusWorkspaceSection.Timetable
+                    "课程" -> onOpenFeature(AppRoute.Timetable)
                     "研讨间" -> onOpenReservation()
                     "座位" -> onOpenLibrarySeatReservation()
-                    else -> campusSection = CampusWorkspaceSection.Todos
+                    else -> workspaceSection = WorkspaceSection.Todos
                 }
             },
             wide = isTablet,
@@ -460,15 +450,14 @@ fun TodayScreen(
 
     Box(Modifier.fillMaxSize()) {
     AppSubPage(
-        title = when (campusSection) {
-            CampusWorkspaceSection.Today -> "日程"
-            CampusWorkspaceSection.Timetable -> "课表"
-            CampusWorkspaceSection.Campus -> "校园服务"
-            CampusWorkspaceSection.Todos -> "个人待办"
+        title = when (workspaceSection) {
+            WorkspaceSection.Today -> "日程"
+            WorkspaceSection.Timetable -> "课表"
+            WorkspaceSection.Todos -> "个人待办"
         },
-        subtitle = workspaceSubtitle,
+        subtitle = if (workspaceSection == WorkspaceSection.Timetable) state.timetable?.currentCalendarText.orEmpty() else workspaceSubtitle,
         listState = pageListState,
-        body = if (isTablet && campusSection == CampusWorkspaceSection.Today) ({ topPadding ->
+        body = if (isTablet && workspaceSection == WorkspaceSection.Today) ({ topPadding ->
             Row(Modifier.fillMaxSize()) {
                 ProvideAppContentLayout(Modifier.weight(1.6f).fillMaxHeight()) {
                     AppSubPage(
@@ -496,7 +485,7 @@ fun TodayScreen(
         }) else null,
         contentPadding = contentPadding,
         onBack = onBack,
-        refreshing = refreshing || (campusSection == CampusWorkspaceSection.Today && agendaState.loading),
+        refreshing = refreshing || (workspaceSection == WorkspaceSection.Today && agendaState.loading),
         onRefresh = refreshWorkspace,
         actions = {
             if (wideTimetable) {
@@ -507,7 +496,7 @@ fun TodayScreen(
                     loading = refreshing,
                 )
             }
-            if (campusSection == CampusWorkspaceSection.Today || campusSection == CampusWorkspaceSection.Timetable) {
+            if (workspaceSection == WorkspaceSection.Today || workspaceSection == WorkspaceSection.Timetable) {
                 AppHeaderIconButton(
                     icon = Icons.Outlined.CalendarMonth,
                     contentDescription = "同步到 Android 日历",
@@ -520,25 +509,14 @@ fun TodayScreen(
     ) {
         workspaceHeaderContent()
 
-        when (campusSection) {
-            CampusWorkspaceSection.Today -> {
+        when (workspaceSection) {
+            WorkspaceSection.Today -> {
                 agendaContent()
                 attentionContent()
             }
-            CampusWorkspaceSection.Todos -> todoItems()
-            CampusWorkspaceSection.Timetable -> item(key = "timetable", contentType = "workspace") {
+            WorkspaceSection.Todos -> todoItems()
+            WorkspaceSection.Timetable -> item(key = "timetable", contentType = "workspace") {
                 timetableContent(Modifier, false)
-            }
-            CampusWorkspaceSection.Campus -> item(key = "campus-overview", contentType = "workspace") {
-                CampusOverviewSection(
-                    overview = state.campusOverview,
-                    onOpenFreeClassrooms = onOpenFreeClassrooms,
-                    onOpenReservation = onOpenReservation,
-                    onOpenLibrarySeatReservation = onOpenLibrarySeatReservation,
-                    onOpenWaterValve = onOpenWaterValve,
-                    onOpenChaoxing = onOpenChaoxing,
-                    onOpenSchoolAccountLogin = onOpenSchoolAccountLogin,
-                )
             }
         }
     }

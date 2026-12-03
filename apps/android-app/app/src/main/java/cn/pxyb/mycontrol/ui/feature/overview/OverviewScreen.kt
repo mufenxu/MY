@@ -28,6 +28,7 @@ import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -93,6 +94,7 @@ fun OverviewScreen(
     onOpenWaterValve: () -> Unit = {},
     onOpenAccountManagement: () -> Unit = {},
     onOpenMediaDownload: () -> Unit = {},
+    onOpenExpenseLedger: () -> Unit = {},
     onOpenTodo: (TodoTask) -> Unit,
     onSetTodoCompleted: (String, Boolean, () -> Unit) -> Unit,
     onUpdateQuickActions: (List<HomeQuickAction>, Set<HomeQuickAction>) -> Unit,
@@ -229,6 +231,7 @@ fun OverviewScreen(
                                     onOpenWaterValve, onOpenDailyNews,
                                     onOpenAccountManagement,
                                     onOpenMediaDownload,
+                                    onOpenExpenseLedger,
                                 )
                                 QuickAction(spec.icon, spec.label, spec.accent, spec.accentPale, Modifier.weight(1f), spec.onClick)
                             }
@@ -278,6 +281,16 @@ fun OverviewScreen(
                     leading = { HomeScheduleCard(state, onOpenWorkspace, onOpenTodo, onSetTodoCompleted) },
                     trailing = quickActions,
                 )
+            }
+            item(key = "campus-services") {
+                AppPanel {
+                    AppActionRow(
+                        title = "校园服务",
+                        subtitle = "课表、预约和校园生活",
+                        icon = Icons.Outlined.School,
+                        onClick = { onOpenWorkspace(WorkspaceDestination.Campus) },
+                    )
+                }
             }
             item(key = "status-summary") { statusSummary() }
             if (state.externalApplications.isNotEmpty() || state.externalApplicationsLoading) {

@@ -557,6 +557,7 @@ internal fun AuthenticatedShell(
                         },
                         onOpenAccountManagement = viewModel::openAccountManagement,
                         onOpenMediaDownload = { navigateToSubScreen(AppRoute.MediaDownload) },
+                        onOpenExpenseLedger = { navigateToSubScreen(AppRoute.ExpenseLedger) },
                         onOpenTodo = { task -> viewModel.openGlobalSearchResult(todoSearchItem(task)) },
                         onSetTodoCompleted = viewModel.todos::setCompleted,
                         onUpdateQuickActions = viewModel::updateHomeQuickActions,
@@ -773,6 +774,7 @@ internal fun AuthenticatedShell(
                     )
                 }
                 campusRoutes(routeContext)
+                personalRoutes(routeContext)
                 composable(AppRoute.Scenes) {
                     val scenesState by viewModel.scenesState.collectAsStateWithLifecycle()
                     ScenesScreen(

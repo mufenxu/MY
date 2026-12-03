@@ -13,6 +13,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
+import cn.pxyb.mycontrol.ui.feature.campus.CampusServiceScreen
 import cn.pxyb.mycontrol.ui.feature.campus.FreeClassroomScreen
 import cn.pxyb.mycontrol.ui.feature.campus.chaoxing.ChaoxingScreen
 import cn.pxyb.mycontrol.ui.feature.campus.library.LibrarySeatReservationScreen
@@ -28,7 +29,7 @@ import kotlinx.coroutines.launch
 
 /** 校园与个人工作区路由：日程/课表/待办、学习、电费、成绩、空教室、学习通、水阀、空间与座位预约。 */
 internal fun NavGraphBuilder.campusRoutes(shell: ShellRouteContext) = with(shell) {
-    (listOf(WorkspaceDestination.Today, WorkspaceDestination.Timetable, WorkspaceDestination.Campus, WorkspaceDestination.Todos)
+    (listOf(WorkspaceDestination.Today, WorkspaceDestination.Timetable, WorkspaceDestination.Todos)
         .map { it.route() to it } + (AppRoute.Agenda to WorkspaceDestination.Today)).forEach { (route, destination) ->
         composable(route) {
             val todayState by viewModel.todayState.collectAsStateWithLifecycle()
@@ -70,25 +71,35 @@ internal fun NavGraphBuilder.campusRoutes(shell: ShellRouteContext) = with(shell
                     }
                 },
                 onOpenNotifications = { navigateToTab(MainTab.Notifications) },
-                onOpenFreeClassrooms = {
-                    navigateToSubScreen(AppRoute.FreeClassrooms)
-                },
                 onOpenReservation = {
                     navigateToSubScreen(AppRoute.Reservation)
                 },
                 onOpenLibrarySeatReservation = {
                     navigateToSubScreen(AppRoute.LibrarySeatReservation)
                 },
-                onOpenWaterValve = {
-                    navigateToSubScreen(AppRoute.CampusWaterValve)
-                },
-                onOpenChaoxing = { navigateToSubScreen(AppRoute.Chaoxing) },
-                onOpenSchoolAccountLogin = viewModel::openSchoolAccountLogin,
                 onConsumeSharedDraft = viewModel::consumeSharedTodoDraft,
                 onOpenFeature = navigateToSubScreen,
                 initialSection = destination,
             )
         }
+    }
+    composable(AppRoute.Campus) {
+        val todayState by viewModel.todayState.collectAsStateWithLifecycle()
+        CampusServiceScreen(
+            state = todayState,
+            contentPadding = contentPadding,
+            onBack = navigateBackFromSubScreen,
+            onRefresh = { viewModel.refreshWorkspaceSection(WorkspaceDestination.Campus, force = true) },
+            onOpenTimetable = { navigateToSubScreen(AppRoute.Timetable) },
+            onOpenGrades = { navigateToSubScreen(AppRoute.Grades) },
+            onOpenChaoxing = { navigateToSubScreen(AppRoute.Chaoxing) },
+            onOpenFreeClassrooms = { navigateToSubScreen(AppRoute.FreeClassrooms) },
+            onOpenReservation = { navigateToSubScreen(AppRoute.Reservation) },
+            onOpenLibrarySeats = { navigateToSubScreen(AppRoute.LibrarySeatReservation) },
+            onOpenEnergy = { navigateToSubScreen(AppRoute.Energy) },
+            onOpenWaterValve = { navigateToSubScreen(AppRoute.CampusWaterValve) },
+            onOpenSchoolAccountLogin = viewModel::openSchoolAccountLogin,
+        )
     }
     composable(AppRoute.Study) {
         val study by viewModel.study.state.collectAsStateWithLifecycle()

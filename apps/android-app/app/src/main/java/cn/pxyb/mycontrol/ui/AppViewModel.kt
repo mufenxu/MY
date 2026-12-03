@@ -45,6 +45,7 @@ import cn.pxyb.mycontrol.data.SecurityData
 import cn.pxyb.mycontrol.data.SessionStore
 import cn.pxyb.mycontrol.data.TodoRepository
 import cn.pxyb.mycontrol.data.TodoSnapshot
+import cn.pxyb.mycontrol.data.accountStorageScope
 import cn.pxyb.mycontrol.data.TodoTask
 import cn.pxyb.mycontrol.data.activeUnreadCount
 import cn.pxyb.mycontrol.data.isSnoozedAt
@@ -66,6 +67,7 @@ import cn.pxyb.mycontrol.ui.feature.campus.reservation.ReservationStateHolder
 import cn.pxyb.mycontrol.ui.feature.campus.reservation.campusReservationRedirect
 import cn.pxyb.mycontrol.ui.feature.campus.toFreeClassroomUiState
 import cn.pxyb.mycontrol.ui.feature.campus.water.WaterValveStateHolder
+import cn.pxyb.mycontrol.ui.feature.expenses.ExpenseLedgerStateHolder
 import cn.pxyb.mycontrol.ui.feature.google.GoogleAccountsStateHolder
 import cn.pxyb.mycontrol.ui.feature.google.toGoogleAccountDeskUiState
 import cn.pxyb.mycontrol.ui.feature.media.MediaDownloadStateHolder
@@ -293,6 +295,12 @@ class AppViewModel(
         onSessionExpired = ::forceReauthentication,
     )
     val mediaDownloadState = mediaDownload.state
+    internal val expenseLedger = ExpenseLedgerStateHolder(
+        viewModelScope,
+        container.expenseLedgerStore,
+        account = { accountStorageScope(mutableState.value.takeIf { it.canRunRequest() }?.user?.username) },
+        onSessionExpired = ::forceReauthentication,
+    )
     val unicom = cn.pxyb.mycontrol.ui.feature.unicom.UnicomStateHolder(
         viewModelScope, api.unicom,
         canRun = { mutableState.value.canRunRequest() },
@@ -974,6 +982,7 @@ class AppViewModel(
         networkRecoveryJob = null
         agenda.cancelPending()
         study.cancelPending()
+        expenseLedger.reset()
         energy.cancelPending()
         grades.cancelPending()
         screenshot.cancelPending()
@@ -1870,7 +1879,10 @@ class AppViewModel(
         when (destination) {
             WorkspaceDestination.Timetable -> refreshCampusTimetable(force)
             WorkspaceDestination.Todos -> refreshTodos(force)
-            WorkspaceDestination.Campus -> refreshCampusOverview(force)
+            WorkspaceDestination.Campus -> {
+                refreshCampusTimetable(force)
+                refreshCampusOverview(force)
+            }
             WorkspaceDestination.Today -> refreshToday(force)
             else -> Unit
         }

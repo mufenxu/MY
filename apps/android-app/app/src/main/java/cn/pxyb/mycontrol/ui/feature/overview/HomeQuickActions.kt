@@ -17,6 +17,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.Chair
 import androidx.compose.material.icons.outlined.Download
@@ -92,6 +93,7 @@ private fun homeQuickActionVisual(action: HomeQuickAction): QuickActionVisual = 
     HomeQuickAction.GoogleAccounts -> QuickActionVisual(Icons.Outlined.Email, ColorTokens.Indigo.foreground)
     HomeQuickAction.Account -> QuickActionVisual(Icons.Outlined.Security, ColorTokens.Green.foreground)
     HomeQuickAction.MediaDownload -> QuickActionVisual(Icons.Outlined.Download, ColorTokens.Indigo.foreground)
+    HomeQuickAction.ExpenseLedger -> QuickActionVisual(Icons.AutoMirrored.Outlined.ReceiptLong, ColorTokens.Teal.foreground)
 }
 
 @Composable
@@ -108,6 +110,7 @@ internal fun homeQuickActionSpec(
     onOpenDailyNews: () -> Unit,
     onOpenAccountManagement: () -> Unit,
     onOpenMediaDownload: () -> Unit,
+    onOpenExpenseLedger: () -> Unit,
 ): HomeQuickActionSpec = when (action) {
     HomeQuickAction.DailyNews -> HomeQuickActionSpec(
         icon = Icons.Outlined.Newspaper,
@@ -194,6 +197,14 @@ internal fun homeQuickActionSpec(
         accent = ColorTokens.Indigo.foreground,
         accentPale = ColorTokens.Indigo.container,
         onClick = onOpenMediaDownload,
+    )
+
+    HomeQuickAction.ExpenseLedger -> HomeQuickActionSpec(
+        icon = Icons.AutoMirrored.Outlined.ReceiptLong,
+        label = "记一笔",
+        accent = ColorTokens.Teal.foreground,
+        accentPale = ColorTokens.Teal.container,
+        onClick = onOpenExpenseLedger,
     )
 }
 
@@ -371,6 +382,7 @@ private fun homeQuickActionLabel(action: HomeQuickAction): String = when (action
     HomeQuickAction.GoogleAccounts -> "Google 邮箱台账"
     HomeQuickAction.Account -> "账号与安全"
     HomeQuickAction.MediaDownload -> "视频下载"
+    HomeQuickAction.ExpenseLedger -> "记一笔"
 }
 
 @Composable

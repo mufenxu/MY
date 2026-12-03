@@ -8,6 +8,7 @@ enum class HomeQuickAction {
     FreeClassrooms,
     SeatReservation,
     Reservation,
+    ExpenseLedger,
     WaterValve,
     DailyNews,
     Scenes,
@@ -22,6 +23,7 @@ internal val DEFAULT_HIDDEN_HOME_QUICK_ACTIONS: Set<HomeQuickAction> = HomeQuick
     HomeQuickAction.FreeClassrooms,
     HomeQuickAction.SeatReservation,
     HomeQuickAction.Reservation,
+    HomeQuickAction.ExpenseLedger,
 )
 
 @Immutable

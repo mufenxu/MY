@@ -4,8 +4,6 @@ import cn.pxyb.mycontrol.ui.components.feedback.AppFeedbackType
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,7 +50,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cn.pxyb.mycontrol.assistant.buildPersonalAssistantSnapshot
 import cn.pxyb.mycontrol.data.TodoTask
-import cn.pxyb.mycontrol.ui.components.button.AppSecondaryButton
 import cn.pxyb.mycontrol.ui.components.display.AppDivider
 import cn.pxyb.mycontrol.ui.components.display.AppActionRow
 import cn.pxyb.mycontrol.ui.components.feedback.AppFeedbackBanner
@@ -141,21 +138,6 @@ internal fun HomeScheduleCard(
                     }
                 }
             }
-        }
-        // 首页是仪表盘，不是「概览/课表/校园」三页签的容器：这里只放两个正经的二级入口，
-        // 不做选中态、不冒充 Tab，点哪个就明确跳到哪个子页。
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            AppSecondaryButton(
-                text = "课表",
-                onClick = { onOpenWorkspace(WorkspaceDestination.Timetable) },
-            )
-            AppSecondaryButton(
-                text = "校园服务",
-                onClick = { onOpenWorkspace(WorkspaceDestination.Campus) },
-            )
         }
         OverviewSectionTitle("待办", icon = Icons.Outlined.Checklist, trailing = {
             HomeTextAction("查看全部", onClick = { onOpenWorkspace(WorkspaceDestination.Todos) })

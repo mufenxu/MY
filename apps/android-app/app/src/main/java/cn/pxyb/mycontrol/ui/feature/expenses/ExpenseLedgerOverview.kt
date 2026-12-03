@@ -1,0 +1,157 @@
+package cn.pxyb.mycontrol.ui.feature.expenses
+
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import cn.pxyb.mycontrol.data.ExpenseCategory
+import cn.pxyb.mycontrol.data.ExpenseLedgerSummary
+import cn.pxyb.mycontrol.data.formatExpenseAmount
+import cn.pxyb.mycontrol.ui.components.button.AppDialogPrimaryButton
+import cn.pxyb.mycontrol.ui.components.button.AppDialogSecondaryButton
+import cn.pxyb.mycontrol.ui.components.dialog.AppDialog
+import cn.pxyb.mycontrol.ui.components.display.AppActionRow
+import cn.pxyb.mycontrol.ui.components.feedback.AppLinearProgressIndicator
+import cn.pxyb.mycontrol.ui.components.input.AppSelectField
+import cn.pxyb.mycontrol.ui.components.input.AppSelectOption
+import cn.pxyb.mycontrol.ui.components.layout.AppHeaderIconButton
+import cn.pxyb.mycontrol.ui.components.layout.AppPanel
+import java.text.NumberFormat
+import java.time.LocalDate
+import java.time.YearMonth
+import java.util.Locale
+
+@Composable
+internal fun ExpenseMonthSummary(
+  month: YearMonth,
+  months: List<YearMonth>,
+  currentMonth: YearMonth,
+  summary: ExpenseLedgerSummary,
+  enabled: Boolean,
+  onMonthChange: (YearMonth) -> Unit,
+) {
+  var choosingMonth by remember { mutableStateOf(false) }
+  val options = remember(months, currentMonth) {
+    months.map { option ->
+      val dateLabel = "${option.year}年${option.monthValue}月"
+      AppSelectOption(option, if (option == currentMonth) "$dateLabel · 本月" else dateLabel)
+    }
+  }
+  AppPanel {
+    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      AppSelectField(
+        label = "查账月份",
+        value = month,
+        options = options,
+        onValueChange = onMonthChange,
+        expanded = choosingMonth,
+        onExpandedChange = { choosingMonth = it },
+        enabled = enabled,
+      )
+      Text("当月支出", style = MaterialTheme.typography.labelLarge)
+      Text("¥${formatExpenseAmount(summary.monthCents)}", style = MaterialTheme.typography.headlineMedium)
+      if (month == currentMonth) {
+        Text("今日支出 ¥${formatExpenseAmount(summary.todayCents)}", style = MaterialTheme.typography.bodyMedium)
+      }
+    }
+  }
+}
+
+@Composable
+internal fun ExpenseCategorySummary(
+  summary: ExpenseLedgerSummary,
+  onSelect: (ExpenseCategory) -> Unit,
+) {
+  val formatter = remember {
+    NumberFormat.getPercentInstance(Locale.SIMPLIFIED_CHINESE).apply { maximumFractionDigits = 1 }
+  }
+  val categories = remember(summary.categoryTotals) { summary.categoryTotals.entries.sortedByDescending { it.value } }
+  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    categories.forEach { (category, cents) ->
+      val ratio = cents.toDouble() / summary.monthCents
+      AppPanel {
+        Column {
+          AppActionRow(
+            title = category.label,
+            subtitle = "占当月支出的 ${formatter.format(ratio)}",
+            onClick = { onSelect(category) },
+            trailingContent = {
+              Text("¥${formatExpenseAmount(cents)}", style = MaterialTheme.typography.titleSmall)
+            },
+          )
+          AppLinearProgressIndicator(
+            progress = { ratio.toFloat() },
+            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+            animateProgress = false,
+          )
+        }
+      }
+    }
+  }
+}
+
+@Composable
+internal fun ExpenseBackupAction(
+  today: LocalDate,
+  enabled: Boolean,
+  onExport: (Uri) -> Unit,
+  onRestore: (Uri) -> Unit,
+) {
+  var open by remember { mutableStateOf(false) }
+  val exportPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) {
+    it?.let(onExport)
+  }
+  val restorePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
+    it?.let(onRestore)
+  }
+  AppHeaderIconButton(Icons.Outlined.FolderOpen, "备份与恢复", onClick = { open = true }, enabled = enabled)
+  if (open) {
+    AppDialog(
+      title = "备份与恢复",
+      icon = Icons.Outlined.FolderOpen,
+      onDismissRequest = { open = false },
+      footer = {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+          AppDialogSecondaryButton(
+            text = "从备份恢复",
+            modifier = Modifier.weight(1f),
+            enabled = enabled,
+            onClick = {
+              open = false
+              restorePicker.launch(arrayOf("application/json", "application/octet-stream", "text/plain"))
+            },
+          )
+          AppDialogPrimaryButton(
+            text = "导出备份",
+            modifier = Modifier.weight(1f),
+            enabled = enabled,
+            onClick = {
+              open = false
+              exportPicker.launch("MY-记账备份-$today.json")
+            },
+          )
+        }
+      },
+    ) {
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("导出当前账号的全部支出。备份文件中可直接查看金额和备注。", style = MaterialTheme.typography.bodyMedium)
+        Text("恢复时合并到当前账号，同一笔记录以本机版本为准。", style = MaterialTheme.typography.bodyMedium)
+      }
+    }
+  }
+}
