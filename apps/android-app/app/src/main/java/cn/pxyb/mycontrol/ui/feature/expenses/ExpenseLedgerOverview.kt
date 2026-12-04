@@ -98,12 +98,14 @@ internal fun ExpenseCategorySummary(
         if (gross > 0) add("原支出占比 ${formatter.format(ratio)}")
         if (total.returnedCents > 0) add("抵扣 ¥${formatExpenseAmount(total.returnedCents)}")
       }.joinToString(" · ")
+      val label = categories.expenseCategoryLabel(category)
       AppPanel {
         Column {
           AppActionRow(
-            title = categories.expenseCategoryLabel(category),
+            title = label,
             subtitle = detail,
             onClick = { onSelect(category) },
+            leadingContent = { ExpenseCategoryIcon(category, label) },
             trailingContent = {
               Text("¥${formatExpenseAmount(total.netCents)}", style = MaterialTheme.typography.titleSmall)
             },

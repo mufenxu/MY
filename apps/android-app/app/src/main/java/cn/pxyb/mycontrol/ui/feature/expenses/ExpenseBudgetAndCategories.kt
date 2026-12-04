@@ -84,8 +84,13 @@ internal fun ExpenseCategoryManager(
     }
     categories.forEach { category ->
       AppPanel {
-        AppActionRow(category.label, subtitle = "已停用".takeIf { category.archived },
-          enabled = !busy, onClick = { draft = category })
+        AppActionRow(
+          category.label,
+          subtitle = "已停用".takeIf { category.archived },
+          enabled = !busy,
+          onClick = { draft = category },
+          leadingContent = { ExpenseCategoryIcon(category.id, category.label) },
+        )
       }
     }
   }

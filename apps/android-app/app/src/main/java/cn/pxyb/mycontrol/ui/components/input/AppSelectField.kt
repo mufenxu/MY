@@ -55,6 +55,7 @@ fun <T> AppSelectField(
     enabled: Boolean = true,
     icon: ImageVector? = null,
     externalLabel: Boolean = false,
+    optionLeadingContent: (@Composable (AppSelectOption<T>) -> Unit)? = null,
 ) {
     val haptics = LocalHapticFeedback.current
     val selectedOption = options.firstOrNull { it.value == value }
@@ -97,6 +98,7 @@ fun <T> AppSelectField(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
+                                optionLeadingContent?.invoke(option)
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(option.label, style = MaterialTheme.typography.bodyLarge,
                                         color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,

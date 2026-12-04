@@ -45,6 +45,7 @@ internal fun <T> ExpenseChoice(
   enabled: Boolean = true,
   modifier: Modifier = Modifier,
   externalLabel: Boolean = false,
+  optionLeadingContent: (@Composable (AppSelectOption<T>) -> Unit)? = null,
   onSelect: (T) -> Unit,
 ) {
   var expanded by remember { mutableStateOf(false) }
@@ -53,6 +54,7 @@ internal fun <T> ExpenseChoice(
     options = options.map { (id, title) -> AppSelectOption(id, title) },
     onValueChange = onSelect, expanded = expanded, onExpandedChange = { expanded = it },
     enabled = enabled, modifier = modifier, externalLabel = externalLabel,
+    optionLeadingContent = optionLeadingContent,
   )
 }
 
@@ -66,7 +68,10 @@ internal fun ExpenseCategoryChoice(
   onSelect: (String) -> Unit,
 ) {
   val options = categories.filter { !it.archived || it.id == value }
-  ExpenseChoice("分类", value, options.map { it.id to it.label }, enabled, modifier, externalLabel, onSelect)
+  ExpenseChoice(
+    "分类", value, options.map { it.id to it.label }, enabled, modifier, externalLabel,
+    optionLeadingContent = { ExpenseCategoryIcon(it.value, it.label) }, onSelect = onSelect,
+  )
 }
 
 internal fun ledgerPaymentOptions(entries: List<ExpenseEntry>, settings: ExpenseLedgerSettings): List<String> =

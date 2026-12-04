@@ -40,6 +40,7 @@ import cn.pxyb.mycontrol.data.dueExpenseBills
 import cn.pxyb.mycontrol.data.expenseBudgetUsage
 import cn.pxyb.mycontrol.data.expenseCategoryLabel
 import cn.pxyb.mycontrol.data.expenseLedgerSummary
+import cn.pxyb.mycontrol.data.expenseMonthTrend
 import cn.pxyb.mycontrol.data.formatExpenseAmount
 import cn.pxyb.mycontrol.data.parseExpenseCents
 import cn.pxyb.mycontrol.data.parseExpenseDate
@@ -100,6 +101,7 @@ internal fun ExpenseLedgerScreen(
   var pendingDelete by remember { mutableStateOf<ExpenseEntry?>(null) }
   var selectedMonth by rememberSaveable { mutableStateOf(reportMonth?.toString()) }
   var selectedDay by rememberSaveable { mutableStateOf<String?>(null) }
+  var trendDateFilter by rememberSaveable { mutableStateOf<String?>(null) }
   var view by rememberSaveable { mutableStateOf(ExpenseView.Details) }
   var category by rememberSaveable { mutableStateOf<String?>(null) }
   var paymentFilter by rememberSaveable { mutableStateOf<String?>(null) }
@@ -109,6 +111,7 @@ internal fun ExpenseLedgerScreen(
   val currentMonth = YearMonth.from(today)
   val month = selectedMonth?.let(YearMonth::parse) ?: currentMonth
   val showMonthDetails = reportMonth != null
+  val trendDate = trendDateFilter?.let(LocalDate::parse)
   val date = expenseCalendarDate(month, today, selectedDay?.let(LocalDate::parse))
   val canRecord = !state.busy && !date.isAfter(today)
   val settings = state.settings
@@ -148,6 +151,7 @@ internal fun ExpenseLedgerScreen(
   fun selectMonth(next: YearMonth) {
     selectedMonth = next.takeUnless { it == currentMonth }?.toString()
     selectedDay = null
+    trendDateFilter = null
     category = null
     paymentFilter = null
     noteQuery = ""
@@ -257,6 +261,15 @@ internal fun ExpenseLedgerScreen(
       item(key = "summary") {
         ExpenseMonthSummary(month, months, currentMonth, summary, enabled = !state.busy, onMonthChange = ::selectMonth)
       }
+      if (summary.categoryTotals.isNotEmpty()) {
+        item(key = "trend") {
+          val trend = remember(state.entries, month, today) { expenseMonthTrend(state.entries, month, today) }
+          ExpenseMonthTrendPanel(month, trend, enabled = !state.busy) {
+            trendDateFilter = it.toString()
+            view = ExpenseView.Details
+          }
+        }
+      }
       if (budgets.isNotEmpty()) {
         item(key = "budgets") {
           ExpenseBudgetSummary(budgets, categories, settings.budgetWarnings) { onOpenTools(ExpenseTool.Budgets, month) }
@@ -280,6 +293,7 @@ internal fun ExpenseLedgerScreen(
         item(key = "categories") {
           ExpenseCategorySummary(summary, categories) {
             category = it
+            trendDateFilter = null
             paymentFilter = null
             noteQuery = ""
             view = ExpenseView.Details
@@ -293,6 +307,9 @@ internal fun ExpenseLedgerScreen(
               onQueryChange = { noteQuery = it },
               placeholder = "搜索这个月的备注",
             )
+            trendDate?.let {
+              AppSecondaryButton("${expenseDayLabel(it)} · 显示整月", onClick = { trendDateFilter = null })
+            }
             category?.let { filter ->
               AppSecondaryButton("${categories.expenseCategoryLabel(filter)} · 清除筛选", onClick = { category = null })
             }
@@ -305,12 +322,14 @@ internal fun ExpenseLedgerScreen(
             }
           }
         }
-        if (summary.entriesByDate.isEmpty()) {
+        val detailDates = if (trendDate == null) summary.entriesByDate
+          else summary.entriesByDate.filterKeys { it == trendDate }
+        if (detailDates.isEmpty()) {
           item(key = "no-results") {
             AppEmptyState(title = "没有符合条件的支出")
           }
         }
-        summary.entriesByDate.forEach { (entryDate, entries) ->
+        detailDates.forEach { (entryDate, entries) ->
           item(key = "day-$entryDate") {
             ExpenseDayHeading(expenseDayLabel(entryDate), dailyNet.getValue(entryDate))
           }
@@ -407,6 +426,7 @@ private fun ExpenseLedgerEntry(entry: ExpenseEntry, categories: List<ExpenseCate
         .filterNotNull().joinToString(" · ").ifBlank { null },
       enabled = enabled,
       onClick = onClick,
+      leadingContent = { ExpenseCategoryIcon(entry.categoryId, category) },
       trailingContent = {
         val sign = if (isSpending) "−" else "+"
         Text("$sign¥${formatExpenseAmount(entry.amountCents)}", style = MaterialTheme.typography.titleSmall)

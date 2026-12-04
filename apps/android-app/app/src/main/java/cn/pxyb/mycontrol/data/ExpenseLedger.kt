@@ -93,6 +93,12 @@ internal data class ExpenseLedgerSummary(
   val monthReturnedCents: Long get() = categoryTotals.values.sumOf(ExpenseCategoryTotal::returnedCents)
 }
 
+internal data class ExpenseMonthTrend(
+  val dailyCents: List<Long>,
+  val cumulativeCents: List<Long>,
+  val previousCumulativeCents: List<Long>,
+)
+
 internal data class ExpenseBudgetUsage(val budget: ExpenseBudget, val usedCents: Long) {
   val remainingCents: Long get() = budget.amountCents - usedCents
   val nearLimit: Boolean get() = usedCents >= budget.amountCents - budget.amountCents / 5
@@ -145,6 +151,31 @@ internal fun expenseLedgerSummary(
       },
     entriesByDate = filtered.groupBy(ExpenseEntry::date),
   )
+}
+
+internal fun expenseMonthTrend(entries: List<ExpenseEntry>, month: YearMonth, today: LocalDate): ExpenseMonthTrend {
+  val start = month.atDay(1)
+  val through = minOf(today, month.atEndOfMonth())
+  if (through.isBefore(start)) return ExpenseMonthTrend(emptyList(), emptyList(), emptyList())
+
+  val previousMonth = month.minusMonths(1)
+  val previousStart = previousMonth.atDay(1)
+  val netByDate = entries.asSequence()
+    .filter { it.date >= previousStart && it.date <= through }
+    .groupingBy(ExpenseEntry::date)
+    .fold(0L) { total, entry -> total + entry.netCents }
+
+  fun dailyAmounts(period: YearMonth, days: Int): List<Long> =
+    List(days) { netByDate[period.atDay(it + 1)] ?: 0L }
+
+  val daily = dailyAmounts(month, through.dayOfMonth)
+  val previous = if (netByDate.keys.any { it < start }) {
+    dailyAmounts(previousMonth, minOf(through.dayOfMonth, previousMonth.lengthOfMonth()))
+      .runningFold(0L, Long::plus).drop(1)
+  } else {
+    emptyList()
+  }
+  return ExpenseMonthTrend(daily, daily.runningFold(0L, Long::plus).drop(1), previous)
 }
 
 internal fun expenseBudgetUsage(
