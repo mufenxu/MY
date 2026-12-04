@@ -51,6 +51,7 @@ fun AppActionRow(
     iconTint: Color = MaterialTheme.colorScheme.primary,
     enabled: Boolean = true,
     onClick: (() -> Unit)? = null,
+    leadingContent: (@Composable () -> Unit)? = null,
     trailingContent: (@Composable () -> Unit)? = {
         Icon(
             imageVector = Icons.AutoMirrored.Outlined.ArrowForwardIos,
@@ -89,7 +90,9 @@ fun AppActionRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (icon != null) {
+        if (leadingContent != null) {
+            leadingContent()
+        } else if (icon != null) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,

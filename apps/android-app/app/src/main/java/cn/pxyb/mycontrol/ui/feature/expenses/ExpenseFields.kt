@@ -1,13 +1,19 @@
 package cn.pxyb.mycontrol.ui.feature.expenses
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.CreditCard
 import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.Payments
+import androidx.compose.material.icons.outlined.RemoveCircleOutline
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -16,7 +22,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import cn.pxyb.mycontrol.R
 import cn.pxyb.mycontrol.data.EXPENSE_PAYMENT_MAX_LENGTH
 import cn.pxyb.mycontrol.data.ExpenseCategory
 import cn.pxyb.mycontrol.data.ExpenseEntry
@@ -94,8 +102,29 @@ internal fun ExpensePaymentField(
         verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         (listOf("") + suggestions).forEach { method ->
+          val name = method.trim()
+          val logo = when {
+            name.startsWith("微信") || name in listOf("零钱", "零钱通") || name.equals("WeChat Pay", ignoreCase = true) ->
+              R.drawable.expense_payment_wechat
+            name.startsWith("支付宝") || name in listOf("余额宝", "花呗", "蚂蚁花呗") || name.equals("Alipay", ignoreCase = true) ->
+              R.drawable.expense_payment_alipay
+            else -> null
+          }
+          val icon = when {
+            logo != null -> null
+            name.isEmpty() -> Icons.Outlined.RemoveCircleOutline
+            name.startsWith("现金") -> Icons.Outlined.Payments
+            "银行" in name || "借记卡" in name || "信用卡" in name || "储蓄卡" in name -> Icons.Outlined.CreditCard
+            else -> Icons.Outlined.AccountBalanceWallet
+          }
           AppActionRow(
             title = method.ifBlank { "留空" },
+            icon = icon,
+            leadingContent = logo?.let { resource ->
+              @Composable {
+                Image(painterResource(resource), contentDescription = null, modifier = Modifier.size(24.dp))
+              }
+            },
             onClick = { picking = false; onChange(method) },
           )
         }
