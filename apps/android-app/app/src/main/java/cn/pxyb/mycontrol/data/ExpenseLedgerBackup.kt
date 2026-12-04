@@ -12,7 +12,8 @@ import org.json.JSONObject
 import org.json.JSONTokener
 
 private const val BACKUP_FORMAT = "my-expense-ledger"
-private const val BACKUP_VERSION = 2
+private const val BASE_BACKUP_VERSION = 2
+private const val ACCOUNT_BACKUP_VERSION = 3
 private const val MAX_BACKUP_BYTES = 16 * 1024 * 1024
 private val backupIdPattern = Regex("[0-9a-f]{32}")
 private val sourceKeyPattern = Regex("(?:wechat|alipay):[0-9a-f]{64}|recurring:[0-9a-f]{32}:\\d{4}-\\d{2}-\\d{2}")
@@ -32,6 +33,7 @@ internal fun InputStream.readExpenseBytes(limit: Int, tooLarge: () -> Exception)
 }
 
 internal fun expenseBackupDocument(snapshot: ExpenseLedgerSnapshot): JSONObject {
+  val hasAccounts = snapshot.settings.accounts.isNotEmpty()
   val rows = snapshot.entries.toJsonArray { entry ->
     JSONObject()
       .put("id", entry.backupId)
@@ -43,12 +45,18 @@ internal fun expenseBackupDocument(snapshot: ExpenseLedgerSnapshot): JSONObject 
       .put("kind", entry.kind.name)
       .put("parent", entry.parentBackupId ?: JSONObject.NULL)
       .put("source", entry.sourceKey ?: JSONObject.NULL)
+      .apply {
+        if (hasAccounts) {
+          put("accountId", entry.accountId ?: JSONObject.NULL)
+          put("targetAccountId", entry.targetAccountId ?: JSONObject.NULL)
+        }
+      }
   }
   return JSONObject()
     .put("format", BACKUP_FORMAT)
-    .put("version", BACKUP_VERSION)
+    .put("version", if (hasAccounts) ACCOUNT_BACKUP_VERSION else BASE_BACKUP_VERSION)
     .put("expenses", rows)
-    .put("settings", snapshot.settings.toExpenseSettingsJson())
+    .put("settings", snapshot.settings.toExpenseSettingsJson(hasAccounts))
 }
 
 internal fun encodeExpenseBackup(snapshot: ExpenseLedgerSnapshot): ByteArray = expenseBackupDocument(snapshot)
@@ -75,12 +83,16 @@ internal fun readExpenseBackup(input: InputStream): ExpenseLedgerSnapshot {
 internal fun parseExpenseBackupDocument(document: JSONObject): ExpenseLedgerSnapshot {
   try {
     val version = document.opt("version")
-    if (document.opt("format") != BACKUP_FORMAT || (version != 1 && version != BACKUP_VERSION)) {
+    if (document.opt("format") != BACKUP_FORMAT ||
+      (version != 1 && version != BASE_BACKUP_VERSION && version != ACCOUNT_BACKUP_VERSION)
+    ) {
       throw InvalidExpenseBackup()
     }
+    val hasAccounts = version == ACCOUNT_BACKUP_VERSION
     val settings = if (version == 1) ExpenseLedgerSettings()
-      else parseExpenseSettings(document.getJSONObject("settings"))
+      else parseExpenseSettings(document.getJSONObject("settings"), hasAccounts)
     val categoryIds = settings.allCategories().mapTo(HashSet(), ExpenseCategory::id)
+    val accounts = settings.accounts.associateBy(ExpenseAccount::id)
     val rows = document.getJSONArray("expenses").mapObjects { row ->
       ExpenseEntry(
         date = row.date("date"),
@@ -92,13 +104,17 @@ internal fun parseExpenseBackupDocument(document: JSONObject): ExpenseLedgerSnap
         kind = if (version == 1) ExpenseKind.Spending else ExpenseKind.valueOf(row.text("kind")),
         parentBackupId = row.nullableText("parent")?.also { require(backupIdPattern.matches(it)) },
         sourceKey = row.nullableText("source")?.also { require(sourceKeyPattern.matches(it)) },
-      )
+        accountId = if (hasAccounts) row.nullableText("accountId") else null,
+        targetAccountId = if (hasAccounts) row.nullableText("targetAccountId") else null,
+      ).also { it.validateAccountLinks(accounts) }
     }
     validateBackupEntries(rows)
     return ExpenseLedgerSnapshot(rows, settings)
   } catch (error: JSONException) {
     throw InvalidExpenseBackup(error)
   } catch (error: IllegalArgumentException) {
+    throw InvalidExpenseBackup(error)
+  } catch (error: ExpenseLedgerException) {
     throw InvalidExpenseBackup(error)
   }
 }
@@ -108,8 +124,12 @@ private fun validateBackupEntries(entries: List<ExpenseEntry>) {
   require(entries.map(ExpenseEntry::backupId).toSet().size == entries.size)
   val sourceKeys = entries.mapNotNull(ExpenseEntry::sourceKey)
   require(sourceKeys.toSet().size == sourceKeys.size)
-  require(originals.values.none { it.parentBackupId != null })
-  entries.filter { it.kind != ExpenseKind.Spending }.groupBy(ExpenseEntry::parentBackupId)
+  require(entries.none { !it.kind.isReturn && it.parentBackupId != null })
+  require(entries.none {
+    (it.kind.accountOnly || it.kind == ExpenseKind.Income) &&
+      (it.sourceKey != null || it.categoryId != OTHER_EXPENSE_CATEGORY || it.paymentMethod.isNotEmpty())
+  })
+  entries.filter { it.kind.isReturn }.groupBy(ExpenseEntry::parentBackupId)
     .forEach { (parent, returns) ->
       val original = originals[parent] ?: throw InvalidExpenseBackup()
       if (returns.any { it.date < original.date || it.sourceKey != null } ||
@@ -118,13 +138,13 @@ private fun validateBackupEntries(entries: List<ExpenseEntry>) {
     }
 }
 
-internal fun ExpenseLedgerSettings.toExpenseSettingsJson(): JSONObject = JSONObject()
+private fun ExpenseLedgerSettings.toExpenseSettingsJson(hasAccounts: Boolean): JSONObject = JSONObject()
   .put("categories", categories.toJsonArray {
     JSONObject().put("id", it.id).put("name", it.label).put("archived", it.archived)
   })
-  .put("templates", templates.toJsonArray(ExpensePreset::toJson))
+  .put("templates", templates.toJsonArray { it.toJson(hasAccounts) })
   .put("recurring", recurring.toJsonArray {
-    it.preset.toJson().put("startsOn", it.startsOn.toString())
+    it.preset.toJson(hasAccounts).put("startsOn", it.startsOn.toString())
       .put("frequency", it.frequency.name).put("enabled", it.enabled)
   })
   .put("budgets", budgets.toJsonArray {
@@ -133,8 +153,15 @@ internal fun ExpenseLedgerSettings.toExpenseSettingsJson(): JSONObject = JSONObj
   })
   .put("skippedBills", JSONArray(skippedBills.toList()))
   .put("budgetWarnings", budgetWarnings)
+  .apply {
+    if (hasAccounts) put("accounts", accounts.toJsonArray {
+      JSONObject().put("id", it.id).put("name", it.name).put("type", it.type.name)
+        .put("openingDate", it.openingDate.toString()).put("openingBalanceCents", it.openingBalanceCents)
+        .put("archived", it.archived)
+    })
+  }
 
-internal fun parseExpenseSettings(json: JSONObject): ExpenseLedgerSettings {
+internal fun parseExpenseSettings(json: JSONObject, hasAccounts: Boolean = false): ExpenseLedgerSettings {
   val defaultIds = defaultExpenseCategories.mapTo(HashSet(), ExpenseCategory::id)
   val categories = json.getJSONArray("categories").mapObjects {
     val id = it.text("id")
@@ -144,10 +171,25 @@ internal fun parseExpenseSettings(json: JSONObject): ExpenseLedgerSettings {
     ExpenseCategory(id, it.text("name", EXPENSE_NAME_MAX_LENGTH).also { name -> require(name.isNotBlank()) }, archived)
   }
   val ids = categories.mapTo(defaultIds, ExpenseCategory::id)
-  val templates = json.getJSONArray("templates").mapObjects { it.preset(ids) }
+  val accounts = if (hasAccounts) json.getJSONArray("accounts").mapObjects {
+    ExpenseAccount(
+      id = it.stableId("id"),
+      name = it.text("name", EXPENSE_NAME_MAX_LENGTH).also { name -> require(name.isNotBlank()) },
+      type = ExpenseAccountType.valueOf(it.text("type")),
+      openingDate = it.date("openingDate"),
+      openingBalanceCents = it.integer("openingBalanceCents").also { value ->
+        require(value in -EXPENSE_AMOUNT_MAX_CENTS..EXPENSE_AMOUNT_MAX_CENTS)
+      },
+      archived = it.get("archived") as? Boolean ?: throw IllegalArgumentException(),
+    )
+  } else emptyList()
+  require(!hasAccounts || accounts.isNotEmpty())
+  val accountIds = accounts.mapTo(HashSet(), ExpenseAccount::id)
+  require(accountIds.size == accounts.size)
+  val templates = json.getJSONArray("templates").mapObjects { it.preset(ids, accountIds, hasAccounts) }
   val recurring = json.getJSONArray("recurring").mapObjects {
     ExpenseRecurring(
-      preset = it.preset(ids),
+      preset = it.preset(ids, accountIds, hasAccounts),
       startsOn = it.date("startsOn"),
       frequency = ExpenseFrequency.valueOf(it.text("frequency")),
       enabled = it.get("enabled") as? Boolean ?: throw IllegalArgumentException(),
@@ -171,20 +213,23 @@ internal fun parseExpenseSettings(json: JSONObject): ExpenseLedgerSettings {
   return ExpenseLedgerSettings(
     categories, templates, recurring, budgets, skipped,
     json.get("budgetWarnings") as? Boolean ?: throw IllegalArgumentException(),
+    accounts,
   )
 }
 
-private fun ExpensePreset.toJson() = JSONObject()
+private fun ExpensePreset.toJson(hasAccounts: Boolean) = JSONObject()
   .put("id", id).put("name", name).put("amountCents", amountCents)
   .put("category", categoryId).put("payment", paymentMethod).put("note", note)
+  .apply { if (hasAccounts) put("accountId", accountId ?: JSONObject.NULL) }
 
-private fun JSONObject.preset(categoryIds: Set<String>) = ExpensePreset(
+private fun JSONObject.preset(categoryIds: Set<String>, accountIds: Set<String>, hasAccounts: Boolean) = ExpensePreset(
   id = stableId("id"),
   name = text("name", EXPENSE_NAME_MAX_LENGTH).also { require(it.isNotBlank()) },
   amountCents = cents(),
   categoryId = text("category").also { require(it in categoryIds) },
   paymentMethod = text("payment", EXPENSE_PAYMENT_MAX_LENGTH),
   note = text("note", EXPENSE_NOTE_MAX_LENGTH),
+  accountId = if (hasAccounts) nullableText("accountId").also { require(it == null || it in accountIds) } else null,
 )
 
 private fun <T> Iterable<T>.toJsonArray(convert: (T) -> JSONObject): JSONArray =
@@ -207,8 +252,10 @@ private fun JSONObject.date(key: String): LocalDate {
   return value
 }
 
-private fun JSONObject.cents(): Long = when (val value = get("amountCents")) {
+private fun JSONObject.cents(): Long = integer("amountCents").also { require(it in 1..EXPENSE_AMOUNT_MAX_CENTS) }
+
+private fun JSONObject.integer(key: String): Long = when (val value = get(key)) {
   is Int -> value.toLong()
   is Long -> value
   else -> throw IllegalArgumentException()
-}.also { require(it in 1..EXPENSE_AMOUNT_MAX_CENTS) }
+}

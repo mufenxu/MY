@@ -67,6 +67,9 @@ internal fun ExpenseMonthSummary(
       )
       Text("当月净支出", style = MaterialTheme.typography.labelLarge)
       Text("¥${formatExpenseAmount(summary.monthCents)}", style = MaterialTheme.typography.headlineMedium)
+      if (summary.monthIncomeCents > 0L) {
+        Text("当月收入 ¥${formatExpenseAmount(summary.monthIncomeCents)}", style = MaterialTheme.typography.bodyMedium)
+      }
       if (summary.monthReturnedCents > 0) {
         Text(
           "支出 ¥${formatExpenseAmount(summary.monthGrossCents)} · 抵扣 ¥${formatExpenseAmount(summary.monthReturnedCents)}",

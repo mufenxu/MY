@@ -32,6 +32,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import cn.pxyb.mycontrol.data.EXPENSE_NOTE_MAX_LENGTH
+import cn.pxyb.mycontrol.data.OTHER_EXPENSE_CATEGORY
+import cn.pxyb.mycontrol.data.ExpenseAccount
 import cn.pxyb.mycontrol.data.ExpenseCategory
 import cn.pxyb.mycontrol.data.ExpenseEntry
 import cn.pxyb.mycontrol.data.ExpenseKind
@@ -54,6 +56,7 @@ import cn.pxyb.mycontrol.ui.components.feedback.AppEmptyState
 import cn.pxyb.mycontrol.ui.components.feedback.AppFeedbackBanner
 import cn.pxyb.mycontrol.ui.components.feedback.AppFeedbackType
 import cn.pxyb.mycontrol.ui.components.feedback.AppLoadingState
+import cn.pxyb.mycontrol.ui.components.feedback.LocalAppFeedback
 import cn.pxyb.mycontrol.ui.components.filter.AppSegmentedControl
 import cn.pxyb.mycontrol.ui.components.input.AppSearchBar
 import cn.pxyb.mycontrol.ui.components.input.AppTextField
@@ -65,7 +68,7 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.temporal.ChronoUnit
 
-private data class ExpenseDraft(
+internal data class ExpenseDraft(
   val original: ExpenseEntry? = null,
   val amount: String = original?.let { formatExpenseAmount(it.amountCents) }.orEmpty(),
   val date: String = (original?.date ?: LocalDate.now()).toString(),
@@ -75,6 +78,8 @@ private data class ExpenseDraft(
   val kind: ExpenseKind = original?.kind ?: ExpenseKind.Spending,
   val parentBackupId: String? = original?.parentBackupId,
   val sourceKey: String? = original?.sourceKey,
+  val accountId: String? = original?.accountId,
+  val targetAccountId: String? = original?.targetAccountId,
 )
 
 private enum class ExpenseView(val label: String) {
@@ -95,10 +100,10 @@ internal fun ExpenseLedgerScreen(
   onClearFeedback: () -> Unit,
   onOpenTools: (ExpenseTool, YearMonth) -> Unit,
   onOpenMonthDetails: (YearMonth) -> Unit,
+  onOpenAccounts: () -> Unit,
   reportMonth: YearMonth? = null,
 ) {
   var draft by remember { mutableStateOf<ExpenseDraft?>(null) }
-  var pendingDelete by remember { mutableStateOf<ExpenseEntry?>(null) }
   var selectedMonth by rememberSaveable { mutableStateOf(reportMonth?.toString()) }
   var selectedDay by rememberSaveable { mutableStateOf<String?>(null) }
   var trendDateFilter by rememberSaveable { mutableStateOf<String?>(null) }
@@ -107,6 +112,7 @@ internal fun ExpenseLedgerScreen(
   var paymentFilter by rememberSaveable { mutableStateOf<String?>(null) }
   var noteQuery by remember { mutableStateOf("") }
   val listState = rememberLazyListState()
+  val feedback = LocalAppFeedback.current
   val today = LocalDate.now()
   val currentMonth = YearMonth.from(today)
   val month = selectedMonth?.let(YearMonth::parse) ?: currentMonth
@@ -119,9 +125,10 @@ internal fun ExpenseLedgerScreen(
   val paymentMethods = remember(state.entries, settings.templates, settings.recurring) {
     ledgerPaymentOptions(state.entries, settings)
   }
+  val accountNames = remember(settings.accounts) { settings.accounts.associate { it.id to it.name } }
   val months = remember(state.entries, settings.budgets, currentMonth, month) {
     val available = settings.budgets.mapTo(mutableSetOf(currentMonth, month)) { it.month }
-    state.entries.mapTo(available) { YearMonth.from(it.date) }.sortedDescending()
+    state.entries.filterNot { it.kind.accountOnly }.mapTo(available) { YearMonth.from(it.date) }.sortedDescending()
   }
   val summary = remember(state.entries, today, month, category, noteQuery, paymentFilter) {
     expenseLedgerSummary(state.entries, today, month, category, noteQuery, paymentFilter)
@@ -131,19 +138,6 @@ internal fun ExpenseLedgerScreen(
   }
   val due = remember(settings, state.entries, today) { dueExpenseBills(settings, state.entries, today) }
   val budgets = remember(settings, summary, month) { expenseBudgetUsage(settings, summary, month) }
-  val original = draft?.let { editing ->
-    state.entries.firstOrNull { it.backupId == editing.parentBackupId }
-      ?: editing.original?.takeIf { it.kind == ExpenseKind.Spending }
-  }
-  val returnRemaining = original?.let { purchase ->
-    purchase.amountCents - state.entries.asSequence()
-      .filter { it.parentBackupId == purchase.backupId && it.backupId != draft?.original?.backupId }
-      .sumOf(ExpenseEntry::amountCents)
-  }
-  val closeEditor = {
-    onClearFeedback()
-    draft = null
-  }
   val openEditor: (ExpenseEntry?) -> Unit = { entry ->
     onClearFeedback()
     draft = if (entry == null) ExpenseDraft(date = date.toString()) else ExpenseDraft(original = entry)
@@ -224,6 +218,16 @@ internal fun ExpenseLedgerScreen(
       item(key = "calendar-month-total") {
         ExpenseCalendarMonthTotal(summary.monthCents, enabled = !state.busy) { onOpenMonthDetails(month) }
       }
+      item(key = "accounts") {
+        AppPanel {
+          AppActionRow(
+            title = "资金账户",
+            subtitle = if (settings.accounts.isEmpty()) "添加现金、卡片或电子钱包" else "查看余额和流水",
+            enabled = !state.busy,
+            onClick = onOpenAccounts,
+          )
+        }
+      }
       item(key = "calendar-day-title") {
         val heading = if (date == today) "${expenseDayLabel(date)} · 今天" else expenseDayLabel(date)
         ExpenseDayHeading(heading, dailyNet[date] ?: 0L)
@@ -241,7 +245,7 @@ internal fun ExpenseLedgerScreen(
         }
       }
       items(entries, key = ExpenseEntry::backupId) { entry ->
-        ExpenseLedgerEntry(entry, categories, enabled = !state.busy) { openEditor(entry) }
+        ExpenseLedgerEntry(entry, categories, accountNames, enabled = !state.busy) { openEditor(entry) }
       }
       item(key = "calendar-record") {
         ExpenseCalendarRecordButton(date, enabled = canRecord) { openEditor(null) }
@@ -282,16 +286,16 @@ internal fun ExpenseLedgerScreen(
           AppSegmentedControl(ExpenseView.entries, view, { view = it }, ExpenseView::label)
         }
       }
-      if (summary.categoryTotals.isEmpty()) {
+      if (summary.categoryTotals.isEmpty() && summary.monthIncomeCents == 0L) {
         item(key = "empty-month") {
           AppEmptyState(
-            title = "这个月还没有支出",
+            title = "这个月还没有账目",
             icon = Icons.AutoMirrored.Outlined.ReceiptLong,
             actionText = if (canRecord) "记一笔" else null,
             onAction = if (canRecord) ({ openEditor(null) }) else null,
           )
         }
-      } else if (view == ExpenseView.Categories) {
+      } else if (view == ExpenseView.Categories && summary.categoryTotals.isNotEmpty()) {
         item(key = "categories") {
           ExpenseCategorySummary(summary, categories) {
             category = it
@@ -328,7 +332,7 @@ internal fun ExpenseLedgerScreen(
           else summary.entriesByDate.filterKeys { it == trendDate }
         if (detailDates.isEmpty()) {
           item(key = "no-results") {
-            AppEmptyState(title = "没有符合条件的支出")
+            AppEmptyState(title = "没有符合条件的账目")
           }
         }
         detailDates.forEach { (entryDate, entries) ->
@@ -336,7 +340,7 @@ internal fun ExpenseLedgerScreen(
             ExpenseDayHeading(expenseDayLabel(entryDate), dailyNet.getValue(entryDate))
           }
           items(entries, key = ExpenseEntry::backupId) { entry ->
-            ExpenseLedgerEntry(entry, categories, enabled = !state.busy) { openEditor(entry) }
+            ExpenseLedgerEntry(entry, categories, accountNames, enabled = !state.busy) { openEditor(entry) }
           }
         }
       }
@@ -344,60 +348,104 @@ internal fun ExpenseLedgerScreen(
   }
 
   draft?.let { current ->
-    key(current.original?.backupId, current.parentBackupId) {
-      val title = when {
-        current.original != null -> "编辑${current.kind.label}"
-        current.kind != ExpenseKind.Spending -> "登记退款或报销"
-        else -> "记一笔"
-      }
-      AppDialog(onDismissRequest = closeEditor, title = title, size = AppDialogSize.Form) {
-        ExpenseEditor(
-          draft = current,
-          today = today,
-          categories = categories,
-          templates = settings.templates,
-          paymentMethods = paymentMethods,
-          linkedPurchase = original,
-          returnRemaining = returnRemaining,
-          busy = state.busy,
-          error = state.error,
-          onClearError = onClearFeedback,
-          onChange = { draft = it },
-          onClose = closeEditor,
-          onSave = { entry ->
-            onSave(entry) {
-              selectMonth(YearMonth.from(entry.date))
-              selectedDay = entry.date.toString()
-              view = ExpenseView.Details
-              closeEditor()
-              listState.requestScrollToItem(0)
-            }
-          },
-          onDelete = { pendingDelete = current.original },
-          onRegisterReturn = { purchase, kind ->
-            onClearFeedback()
-            draft = ExpenseDraft(
-              categoryId = purchase.categoryId, paymentMethod = purchase.paymentMethod,
-              kind = kind, parentBackupId = purchase.backupId,
-              amount = returnRemaining?.takeIf { it > 0 }?.let(::formatExpenseAmount).orEmpty(),
-            )
-          },
-        )
-      }
+    ExpenseRecordDialog(
+      draft = current,
+      state = state,
+      categories = categories,
+      paymentMethods = paymentMethods,
+      onSave = onSave,
+      onDelete = onDelete,
+      onClearFeedback = onClearFeedback,
+      onChange = { draft = it },
+      onClose = { draft = null },
+      onSaved = { entry ->
+        if (entry.kind == ExpenseKind.Transfer) feedback.show("已记录转账，可在资金账户查看。", false)
+        selectMonth(YearMonth.from(entry.date))
+        selectedDay = entry.date.toString()
+        view = ExpenseView.Details
+        listState.requestScrollToItem(0)
+      },
+    )
+  }
+}
+
+@Composable
+internal fun ExpenseRecordDialog(
+  draft: ExpenseDraft,
+  state: ExpenseLedgerUiState,
+  categories: List<ExpenseCategory>,
+  paymentMethods: List<String>,
+  onSave: (ExpenseEntry, () -> Unit) -> Unit,
+  onDelete: (String) -> Unit,
+  onClearFeedback: () -> Unit,
+  onChange: (ExpenseDraft) -> Unit,
+  onClose: () -> Unit,
+  onSaved: (ExpenseEntry) -> Unit = {},
+) {
+  var pendingDelete by remember { mutableStateOf<ExpenseEntry?>(null) }
+  val today = LocalDate.now()
+  val original = state.entries.firstOrNull { it.backupId == draft.parentBackupId }
+    ?: draft.original?.takeIf { it.kind == ExpenseKind.Spending }
+  val remaining = original?.let { purchase ->
+    purchase.amountCents - state.entries.asSequence()
+      .filter { it.parentBackupId == purchase.backupId && it.backupId != draft.original?.backupId }
+      .sumOf(ExpenseEntry::amountCents)
+  }
+  val close = {
+    onClearFeedback()
+    onClose()
+  }
+  key(draft.original?.backupId, draft.parentBackupId) {
+    val title = when {
+      draft.original != null -> "编辑${draft.kind.label}"
+      draft.kind.isReturn -> "登记退款或报销"
+      else -> "记一笔"
+    }
+    AppDialog(onDismissRequest = { if (!state.busy) close() }, title = title, size = AppDialogSize.Form) {
+      ExpenseEditor(
+        draft = draft,
+        today = today,
+        categories = categories,
+        templates = state.settings.templates,
+        paymentMethods = paymentMethods,
+        accounts = state.settings.accounts,
+        linkedPurchase = original,
+        returnRemaining = remaining,
+        busy = state.busy,
+        error = state.error,
+        onClearError = onClearFeedback,
+        onChange = onChange,
+        onClose = close,
+        onSave = { entry ->
+          onSave(entry) {
+            close()
+            onSaved(entry)
+          }
+        },
+        onDelete = { pendingDelete = draft.original },
+        onRegisterReturn = { purchase, kind ->
+          onClearFeedback()
+          onChange(ExpenseDraft(
+            categoryId = purchase.categoryId, paymentMethod = purchase.paymentMethod,
+            kind = kind, parentBackupId = purchase.backupId, accountId = purchase.accountId,
+            amount = remaining?.takeIf { it > 0 }?.let(::formatExpenseAmount).orEmpty(),
+          ))
+        },
+      )
     }
   }
-
   pendingDelete?.let { entry ->
+    val description = entry.note.ifBlank { entry.kind.label }
     AppConfirmDialog(
       title = "删除这笔${entry.kind.label}？",
-      detail = "${entry.date} · ${categories.expenseCategoryLabel(entry.categoryId)} · ¥${formatExpenseAmount(entry.amountCents)}",
+      detail = "${entry.date} · $description · ¥${formatExpenseAmount(entry.amountCents)}",
       confirmLabel = "删除",
       icon = Icons.Outlined.DeleteOutline,
       danger = true,
       onDismiss = { pendingDelete = null },
       onConfirm = {
         pendingDelete = null
-        closeEditor()
+        close()
         onDelete(entry.backupId)
       },
     )
@@ -417,14 +465,19 @@ private fun ExpenseDayHeading(label: String, cents: Long) {
 }
 
 @Composable
-private fun ExpenseLedgerEntry(entry: ExpenseEntry, categories: List<ExpenseCategory>, enabled: Boolean, onClick: () -> Unit) {
+private fun ExpenseLedgerEntry(
+  entry: ExpenseEntry, categories: List<ExpenseCategory>, accountNames: Map<String, String>,
+  enabled: Boolean, onClick: () -> Unit,
+) {
   val category = categories.expenseCategoryLabel(entry.categoryId)
-  val name = entry.note.ifBlank { category }
+  val name = entry.note.ifBlank { if (entry.kind == ExpenseKind.Income) entry.kind.label else category }
+  val account = entry.accountId?.let(accountNames::get) ?: "未关联账户".takeIf { accountNames.isNotEmpty() }
   val isSpending = entry.kind == ExpenseKind.Spending
   AppPanel {
     AppActionRow(
-      title = if (isSpending) name else "${entry.kind.label} · $name",
-      subtitle = listOf(category.takeIf { name != category }, entry.paymentMethod.takeIf(String::isNotBlank))
+      title = if (isSpending || name == entry.kind.label) name else "${entry.kind.label} · $name",
+      subtitle = listOf(category.takeIf { name != category && entry.kind != ExpenseKind.Income },
+        account, entry.paymentMethod.takeIf(String::isNotBlank))
         .filterNotNull().joinToString(" · ").ifBlank { null },
       enabled = enabled,
       onClick = onClick,
@@ -444,6 +497,7 @@ private fun ExpenseEditor(
   categories: List<ExpenseCategory>,
   templates: List<ExpensePreset>,
   paymentMethods: List<String>,
+  accounts: List<ExpenseAccount>,
   linkedPurchase: ExpenseEntry?,
   returnRemaining: Long?,
   busy: Boolean,
@@ -457,26 +511,48 @@ private fun ExpenseEditor(
 ) {
   var pickingDate by remember { mutableStateOf(false) }
   var submitted by remember { mutableStateOf(false) }
+  val transfers = draft.kind == ExpenseKind.Transfer
+  val requiresAccount = draft.kind == ExpenseKind.Income || draft.kind.accountOnly
+  val startingAccount = accounts.firstOrNull { it.id == draft.accountId }
+  val targetAccount = accounts.firstOrNull { it.id == draft.targetAccountId }
+  val activeAccounts = accounts.filterNot(ExpenseAccount::archived)
+  val recordKinds = buildList {
+    add(ExpenseKind.Spending)
+    if (activeAccounts.isNotEmpty()) add(ExpenseKind.Income)
+    if (activeAccounts.size >= 2) add(ExpenseKind.Transfer)
+  }
   val amountCents = remember(draft.amount) { parseExpenseCents(draft.amount) }
   val date = remember(draft.date, today) {
     parseExpenseDate(draft.date)?.takeIf { !it.isAfter(today) }
   }
 
+  val requiredAccountsPresent = (!requiresAccount || startingAccount != null) &&
+    (!transfers || (targetAccount != null && startingAccount?.id != targetAccount.id))
+  val beforeOpening = date != null && (listOfNotNull(startingAccount, targetAccount)
+    .any { date < it.openingDate })
+  val accountDateValid = !draft.kind.accountOnly || !beforeOpening
+
   Column(
     Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
+    if (draft.original == null && !draft.kind.isReturn && recordKinds.size > 1) {
+      AppSegmentedControl(recordKinds, draft.kind, { kind ->
+        onChange(draft.copy(kind = kind, targetAccountId = null))
+      }, ExpenseKind::label, enabled = !busy)
+    }
     if (draft.original == null && draft.kind == ExpenseKind.Spending && templates.isNotEmpty()) {
       ExpenseChoice("常用模板", null, templates.map { it.id to it.name }, enabled = !busy) { id ->
         templates.firstOrNull { it.id == id }?.let {
           onChange(draft.copy(
             amount = formatExpenseAmount(it.amountCents), categoryId = it.categoryId,
             note = it.note, paymentMethod = it.paymentMethod,
+            accountId = it.accountId?.takeIf { id -> activeAccounts.any { account -> account.id == id } } ?: draft.accountId,
           ))
         }
       }
     }
-    if (draft.kind != ExpenseKind.Spending && linkedPurchase != null) {
+    if (draft.kind.isReturn && linkedPurchase != null) {
       Text("原支出 ${linkedPurchase.date} · ¥${formatExpenseAmount(linkedPurchase.amountCents)}",
         style = MaterialTheme.typography.bodyMedium)
       returnRemaining?.let {
@@ -486,7 +562,11 @@ private fun ExpenseEditor(
     AppTextField(
       value = draft.amount,
       onValueChange = { onChange(draft.copy(amount = it)) },
-      label = "金额（元）",
+      label = when (draft.kind) {
+        ExpenseKind.BalanceIncrease -> "增加金额（元）"
+        ExpenseKind.BalanceDecrease -> "减少金额（元）"
+        else -> "金额（元）"
+      },
       placeholder = "0.00",
       keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
       enabled = !busy,
@@ -504,9 +584,33 @@ private fun ExpenseEditor(
       if (submitted && draft.categoryId == null) {
         Text("请选择分类。", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
       }
-    } else if (draft.original == null) {
+    } else if (draft.original == null && draft.kind.isReturn) {
       val returnKinds = listOf(ExpenseKind.Refund, ExpenseKind.Reimbursement)
       AppSegmentedControl(returnKinds, draft.kind, { onChange(draft.copy(kind = it)) }, ExpenseKind::label, enabled = !busy)
+    }
+    if (accounts.isNotEmpty()) {
+      val label = when {
+        transfers -> "转出账户"
+        draft.kind == ExpenseKind.Spending -> "付款账户"
+        draft.kind.accountOnly -> "资金账户"
+        else -> "到账账户"
+      }
+      ExpenseAccountChoice(label, accounts, draft.accountId, !busy,
+        optional = !requiresAccount, excludeId = draft.targetAccountId) {
+        onChange(draft.copy(accountId = it))
+      }
+      if (transfers) {
+        ExpenseAccountChoice("转入账户", accounts, draft.targetAccountId, !busy,
+          optional = false, excludeId = draft.accountId) {
+          onChange(draft.copy(targetAccountId = it))
+        }
+      }
+      if (submitted && !requiredAccountsPresent) {
+        ExpenseInputError(if (transfers) "请选两个不同的账户。" else "请选择资金账户。")
+      }
+      if (beforeOpening && !draft.kind.accountOnly) {
+        Text("这笔早于期初日期，只计入历史流水。", style = MaterialTheme.typography.bodySmall)
+      }
     }
     AppTextField(
       value = draft.date,
@@ -523,7 +627,11 @@ private fun ExpenseEditor(
           enabled = !busy,
         )
       },
-      errorMessage = "请输入今天或更早的日期，格式为 YYYY-MM-DD。".takeIf { submitted && date == null },
+      errorMessage = when {
+        submitted && date == null -> "请输入今天或更早的日期，格式为 YYYY-MM-DD。"
+        !accountDateValid -> "日期不能早于所选账户的期初日期。"
+        else -> null
+      },
     )
     AppTextField(
       value = draft.note,
@@ -540,8 +648,8 @@ private fun ExpenseEditor(
         text = "保存",
         onClick = {
           submitted = true
-          val category = draft.categoryId
-          if (amountCents != null && date != null && category != null) {
+          val category = if (draft.kind == ExpenseKind.Spending || draft.kind.isReturn) draft.categoryId else OTHER_EXPENSE_CATEGORY
+          if (amountCents != null && date != null && category != null && requiredAccountsPresent && accountDateValid) {
             onSave(
               ExpenseEntry(
                 date,
@@ -549,10 +657,12 @@ private fun ExpenseEditor(
                 category,
                 draft.note.trim(),
                 draft.original?.backupId.orEmpty(),
-                draft.paymentMethod.trim(),
+                if (draft.kind == ExpenseKind.Spending || draft.kind.isReturn) draft.paymentMethod.trim() else "",
                 draft.kind,
                 draft.parentBackupId,
                 draft.sourceKey,
+                draft.accountId,
+                draft.targetAccountId,
               ),
             )
           }

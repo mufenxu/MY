@@ -26,6 +26,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import cn.pxyb.mycontrol.R
 import cn.pxyb.mycontrol.data.EXPENSE_PAYMENT_MAX_LENGTH
+import cn.pxyb.mycontrol.data.ExpenseAccount
 import cn.pxyb.mycontrol.data.ExpenseCategory
 import cn.pxyb.mycontrol.data.ExpenseEntry
 import cn.pxyb.mycontrol.data.ExpenseLedgerSettings
@@ -72,6 +73,25 @@ internal fun ExpenseCategoryChoice(
     "分类", value, options.map { it.id to it.label }, enabled, modifier, externalLabel,
     optionLeadingContent = { ExpenseCategoryIcon(it.value, it.label) }, onSelect = onSelect,
   )
+}
+
+@Composable
+internal fun ExpenseAccountChoice(
+  label: String,
+  accounts: List<ExpenseAccount>,
+  value: String?,
+  enabled: Boolean,
+  optional: Boolean = true,
+  excludeId: String? = null,
+  onSelect: (String?) -> Unit,
+) {
+  val choices = buildList {
+    if (optional) add(null to "未关联账户")
+    accounts.filter { (!it.archived || it.id == value) && it.id != excludeId }.forEach {
+      add(it.id to if (it.archived) "${it.name} · 已归档" else it.name)
+    }
+  }
+  ExpenseChoice(label, value, choices, enabled = enabled && choices.isNotEmpty(), onSelect = onSelect)
 }
 
 internal fun ledgerPaymentOptions(entries: List<ExpenseEntry>, settings: ExpenseLedgerSettings): List<String> =

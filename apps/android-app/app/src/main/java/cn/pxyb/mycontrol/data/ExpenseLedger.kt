@@ -18,7 +18,11 @@ internal val defaultExpensePayments = listOf("微信", "支付宝", "银行卡",
 internal data class ExpenseCategory(val id: String, val label: String, val archived: Boolean = false)
 
 internal enum class ExpenseKind(val label: String) {
-  Spending("支出"), Refund("退款"), Reimbursement("报销"),
+  Spending("支出"), Refund("退款"), Reimbursement("报销"), Income("收入"),
+  Transfer("转账"), BalanceIncrease("余额调整"), BalanceDecrease("余额调整");
+
+  val isReturn: Boolean get() = this == Refund || this == Reimbursement
+  val accountOnly: Boolean get() = this == Transfer || this == BalanceIncrease || this == BalanceDecrease
 }
 
 internal data class ExpenseEntry(
@@ -31,8 +35,14 @@ internal data class ExpenseEntry(
   val kind: ExpenseKind = ExpenseKind.Spending,
   val parentBackupId: String? = null,
   val sourceKey: String? = null,
+  val accountId: String? = null,
+  val targetAccountId: String? = null,
 ) {
-  val netCents: Long get() = if (kind == ExpenseKind.Spending) amountCents else -amountCents
+  val netCents: Long get() = when {
+    kind == ExpenseKind.Spending -> amountCents
+    kind.isReturn -> -amountCents
+    else -> 0L
+  }
 }
 
 internal data class ExpensePreset(
@@ -42,6 +52,7 @@ internal data class ExpensePreset(
   val categoryId: String,
   val paymentMethod: String = "",
   val note: String = "",
+  val accountId: String? = null,
 )
 
 internal enum class ExpenseFrequency(val label: String) {
@@ -68,6 +79,7 @@ internal data class ExpenseLedgerSettings(
   val budgets: List<ExpenseBudget> = emptyList(),
   val skippedBills: Set<String> = emptySet(),
   val budgetWarnings: Boolean = false,
+  val accounts: List<ExpenseAccount> = emptyList(),
 ) {
   fun allCategories(): List<ExpenseCategory> =
     (defaultExpenseCategories + categories).associateBy(ExpenseCategory::id).values.toList()
@@ -87,6 +99,7 @@ internal data class ExpenseLedgerSummary(
   val monthCents: Long,
   val categoryTotals: Map<String, ExpenseCategoryTotal>,
   val entriesByDate: Map<LocalDate, List<ExpenseEntry>>,
+  val monthIncomeCents: Long,
 ) {
   val monthGrossCents: Long get() = categoryTotals.values.sumOf(ExpenseCategoryTotal::spentCents)
   val monthReturnedCents: Long get() = categoryTotals.values.sumOf(ExpenseCategoryTotal::returnedCents)
@@ -110,10 +123,17 @@ internal const val EXPENSE_AMOUNT_MAX_CENTS = 99_999_999_999L
 
 private val expenseAmountPattern = Regex("""(?:[0-9]{1,9}(?:[.,][0-9]{0,2})?|[.,][0-9]{1,2})""")
 
-internal fun parseExpenseCents(input: String): Long? {
-  val amount = input.trim()
+private fun parseExpenseMagnitude(amount: String): Long? {
   if (!expenseAmountPattern.matches(amount)) return null
-  return amount.replace(',', '.').toBigDecimal().movePointRight(2).longValueExact().takeIf { it > 0 }
+  return amount.replace(',', '.').toBigDecimal().movePointRight(2).longValueExact()
+}
+
+internal fun parseExpenseCents(input: String): Long? = parseExpenseMagnitude(input.trim())?.takeIf { it > 0 }
+
+internal fun parseSignedExpenseCents(input: String): Long? {
+  val amount = input.trim()
+  val cents = parseExpenseMagnitude(amount.removePrefix("-")) ?: return null
+  return if (amount.startsWith("-")) -cents else cents
 }
 
 internal fun formatExpenseAmount(cents: Long): String = BigDecimal.valueOf(cents, 2).toPlainString()
@@ -134,7 +154,7 @@ internal fun expenseLedgerSummary(
   noteQuery: String,
   paymentMethod: String? = null,
 ): ExpenseLedgerSummary {
-  val monthEntries = entries.filter { YearMonth.from(it.date) == month }
+  val monthEntries = entries.filter { !it.kind.accountOnly && YearMonth.from(it.date) == month }
   val search = noteQuery.trim()
   val filtered = monthEntries.filter {
     (category == null || it.categoryId == category) &&
@@ -143,12 +163,13 @@ internal fun expenseLedgerSummary(
   return ExpenseLedgerSummary(
     todayCents = entries.sumOf { if (it.date == today) it.netCents else 0L },
     monthCents = monthEntries.sumOf(ExpenseEntry::netCents),
-    categoryTotals = monthEntries.groupingBy(ExpenseEntry::categoryId)
+    categoryTotals = monthEntries.filter { it.kind != ExpenseKind.Income }.groupingBy(ExpenseEntry::categoryId)
       .fold(ExpenseCategoryTotal()) { total, entry ->
         if (entry.kind == ExpenseKind.Spending) total.copy(spentCents = total.spentCents + entry.amountCents)
         else total.copy(returnedCents = total.returnedCents + entry.amountCents)
       },
     entriesByDate = filtered.groupBy(ExpenseEntry::date),
+    monthIncomeCents = monthEntries.sumOf { if (it.kind == ExpenseKind.Income) it.amountCents else 0L },
   )
 }
 
@@ -160,7 +181,7 @@ internal fun expenseMonthTrend(entries: List<ExpenseEntry>, month: YearMonth, to
   val previousMonth = month.minusMonths(1)
   val previousStart = previousMonth.atDay(1)
   val netByDate = entries.asSequence()
-    .filter { it.date >= previousStart && it.date <= through }
+    .filter { it.netCents != 0L && it.date >= previousStart && it.date <= through }
     .groupingBy(ExpenseEntry::date)
     .fold(0L) { total, entry -> total + entry.netCents }
 
@@ -232,8 +253,16 @@ internal fun ExpenseLedgerSnapshot.saveExpense(entry: ExpenseEntry): ExpenseLedg
   val candidate = existing?.copy(
     date = entry.date, amountCents = entry.amountCents, categoryId = entry.categoryId,
     note = entry.note, paymentMethod = entry.paymentMethod,
+    accountId = entry.accountId, targetAccountId = entry.targetAccountId,
   ) ?: entry.copy(backupId = newExpenseId())
   validateEntry(candidate, settings)
+  val accounts = settings.accounts.associateBy(ExpenseAccount::id)
+  candidate.validateAccountLinks(accounts)
+  val original = if (candidate.kind.isReturn) entries.firstOrNull { it.backupId == candidate.parentBackupId } else null
+  if ((accounts[candidate.accountId]?.archived == true && candidate.accountId != existing?.accountId
+      && candidate.accountId != original?.accountId) ||
+    (accounts[candidate.targetAccountId]?.archived == true && candidate.targetAccountId != existing?.targetAccountId)
+  ) throw ExpenseLedgerException("请选择可用的资金账户。")
   if (candidate.sourceKey != null && existing == null &&
     (candidate.sourceKey in settings.skippedBills || entries.any { it.sourceKey == candidate.sourceKey })
   ) throw ExpenseLedgerException("这期账单已处理。")
@@ -244,11 +273,10 @@ internal fun ExpenseLedgerSnapshot.saveExpense(entry: ExpenseEntry): ExpenseLedg
       throw ExpenseLedgerException("金额和日期需要与已登记的退款、报销相容。")
     }
     candidate
-  } else {
-    val original = entries.firstOrNull { it.backupId == candidate.parentBackupId }
+  } else if (candidate.kind.isReturn) {
     validateExpenseReturn(candidate, original, entries.filter { it.parentBackupId == candidate.parentBackupId })
     candidate.linkTo(requireNotNull(original))
-  }
+  } else candidate
 
   val updated = if (existing == null) listOf(saved) + entries else entries.map {
     when {
@@ -269,9 +297,12 @@ internal fun ExpenseLedgerSnapshot.removeExpense(id: String): ExpenseLedgerSnaps
 
 internal fun ExpenseLedgerSnapshot.importExpenses(imported: List<ExpenseEntry>): ExpenseRestoreResult {
   val known = entries.mapNotNullTo(HashSet(), ExpenseEntry::sourceKey)
+  val accounts = settings.accounts.associateBy(ExpenseAccount::id)
   val added = buildList {
     for (entry in imported) {
       validateEntry(entry, settings)
+      entry.validateAccountLinks(accounts)
+      if (accounts[entry.accountId]?.archived == true) throw ExpenseLedgerException("请选择可用的资金账户。")
       check(entry.backupId.isEmpty() && entry.kind == ExpenseKind.Spending && entry.sourceKey != null)
       if (known.add(entry.sourceKey)) add(entry.copy(backupId = newExpenseId()))
     }
@@ -291,21 +322,33 @@ internal fun ExpenseLedgerSnapshot.mergeBackup(backup: ExpenseLedgerSnapshot): E
     budgets = (settings.budgets + backup.settings.budgets).distinctBy { it.month to it.categoryId },
     skippedBills = settings.skippedBills + backup.settings.skippedBills,
     budgetWarnings = if (settings == ExpenseLedgerSettings()) backup.settings.budgetWarnings else settings.budgetWarnings,
+    accounts = (settings.accounts + backup.settings.accounts).distinctBy(ExpenseAccount::id),
   )
+  val accounts = mergedSettings.accounts.associateBy(ExpenseAccount::id)
   val byId = entries.associateBy(ExpenseEntry::backupId)
   val bySource = entries.filter { it.sourceKey != null }.associateBy(ExpenseEntry::sourceKey)
   val parents = HashMap<String, ExpenseEntry>()
   val added = LinkedHashMap<String, ExpenseEntry>()
   var skipped = 0
   var conflicts = 0
-  for (entry in backup.entries.filter { it.kind == ExpenseKind.Spending }) {
+  for (entry in backup.entries.filterNot { it.kind.isReturn }) {
     val existing = byId[entry.backupId] ?: bySource[entry.sourceKey]
-    parents[entry.backupId] = existing ?: entry
-    if (existing == null) added[entry.backupId] = entry else skipped++
+    if (existing != null) {
+      if (entry.kind == ExpenseKind.Spending) parents[entry.backupId] = existing
+      skipped++
+      continue
+    }
+    try {
+      entry.validateAccountLinks(accounts)
+      if (entry.kind == ExpenseKind.Spending) parents[entry.backupId] = entry
+      added[entry.backupId] = entry
+    } catch (_: ExpenseLedgerException) {
+      conflicts++
+    }
   }
   val returns = entries.filter { it.parentBackupId != null }
     .groupBy(ExpenseEntry::parentBackupId).mapValuesTo(HashMap()) { it.value.toMutableList() }
-  for (entry in backup.entries.filter { it.kind != ExpenseKind.Spending }) {
+  for (entry in backup.entries.filter { it.kind.isReturn }) {
     if (entry.backupId in byId) {
       skipped++
       continue
@@ -336,4 +379,9 @@ private fun validateEntry(entry: ExpenseEntry, settings: ExpenseLedgerSettings) 
   require(entry.amountCents in 1..EXPENSE_AMOUNT_MAX_CENTS && entry.date.year in 1..9999)
   require(entry.note.length <= EXPENSE_NOTE_MAX_LENGTH && entry.paymentMethod.length <= EXPENSE_PAYMENT_MAX_LENGTH)
   if (settings.allCategories().none { it.id == entry.categoryId }) throw ExpenseLedgerException("请选择有效的支出分类。")
+  require((entry.parentBackupId != null) == entry.kind.isReturn)
+  require(entry.sourceKey == null || entry.kind == ExpenseKind.Spending)
+  if (entry.kind.accountOnly || entry.kind == ExpenseKind.Income) {
+    require(entry.categoryId == OTHER_EXPENSE_CATEGORY && entry.paymentMethod.isEmpty())
+  }
 }

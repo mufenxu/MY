@@ -22,6 +22,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import cn.pxyb.mycontrol.data.EXPENSE_NAME_MAX_LENGTH
 import cn.pxyb.mycontrol.data.EXPENSE_NOTE_MAX_LENGTH
+import cn.pxyb.mycontrol.data.ExpenseAccount
 import cn.pxyb.mycontrol.data.ExpenseCategory
 import cn.pxyb.mycontrol.data.ExpenseDueBill
 import cn.pxyb.mycontrol.data.ExpenseEntry
@@ -57,6 +58,7 @@ private data class PresetDraft(
   val startsOn: String = LocalDate.now().toString(),
   val frequency: ExpenseFrequency = ExpenseFrequency.Monthly,
   val enabled: Boolean = true,
+  val accountId: String? = null,
 )
 
 @Composable
@@ -106,6 +108,11 @@ internal fun ExpensePresetManager(
           ExpenseAmountField(current.amount, !busy) { draft = current.copy(amount = it) }
           ExpenseCategoryChoice(categories, category, !busy) { draft = current.copy(category = it) }
           ExpensePaymentField(current.payment, payments, !busy) { draft = current.copy(payment = it) }
+          if (settings.accounts.isNotEmpty()) {
+            ExpenseAccountChoice("付款账户", settings.accounts, current.accountId, !busy) {
+              draft = current.copy(accountId = it)
+            }
+          }
           AppTextField(current.note, { draft = current.copy(note = it.take(EXPENSE_NOTE_MAX_LENGTH)) },
             label = "备注（选填）", enabled = !busy)
           if (recurring) {
@@ -124,7 +131,7 @@ internal fun ExpensePresetManager(
             category != null && dateValid, onSave = {
               val preset = ExpensePreset(
                 current.id, current.name.trim(), requireNotNull(cents), requireNotNull(category),
-                current.payment.trim(), current.note.trim(),
+                current.payment.trim(), current.note.trim(), current.accountId,
               )
               onChange({ latest ->
                 if (recurring) {
@@ -150,6 +157,7 @@ internal fun ExpensePresetManager(
           title = preset.name,
           subtitle = buildList {
             add(categories.expenseCategoryLabel(preset.categoryId))
+            settings.accounts.firstOrNull { it.id == preset.accountId }?.let { add(it.name) }
             if (plan != null) add(if (plan.enabled) "${plan.frequency.label} · 首期 ${plan.startsOn}" else "已暂停")
           }.joinToString(" · "),
           enabled = !busy,
@@ -158,6 +166,7 @@ internal fun ExpensePresetManager(
               preset.id, preset.name, formatExpenseAmount(preset.amountCents), preset.categoryId,
               preset.paymentMethod, preset.note, (plan?.startsOn ?: LocalDate.now()).toString(),
               plan?.frequency ?: ExpenseFrequency.Monthly, plan?.enabled ?: true,
+              preset.accountId,
             )
           },
           trailingContent = { ExpenseMoney(preset.amountCents) },
@@ -184,6 +193,7 @@ internal fun ExpenseBillEditor(
   bill: ExpenseDueBill,
   today: LocalDate,
   busy: Boolean,
+  accounts: List<ExpenseAccount>,
   onCancel: () -> Unit,
   onSave: (ExpenseEntry) -> Unit,
   onSkip: () -> Unit,
@@ -192,6 +202,9 @@ internal fun ExpenseBillEditor(
   var date by remember(bill.key) { mutableStateOf(bill.date.toString()) }
   var amount by remember(bill.key) { mutableStateOf(formatExpenseAmount(preset.amountCents)) }
   var note by remember(bill.key) { mutableStateOf(preset.note) }
+  var accountId by remember(bill.key) {
+    mutableStateOf(preset.accountId?.takeIf { id -> accounts.any { it.id == id && !it.archived } })
+  }
   val paidOn = parseExpenseDate(date)?.takeIf { it <= today }
   val cents = parseExpenseCents(amount)
   AppPanel {
@@ -201,10 +214,13 @@ internal fun ExpenseBillEditor(
       ExpenseAmountField(amount, !busy) { amount = it }
       ExpenseToolDateField("实际付款日", date, today, !busy, allowFuture = false,
         error = "请输入今天或更早的日期。".takeIf { paidOn == null }) { date = it }
+      if (accounts.isNotEmpty()) {
+        ExpenseAccountChoice("付款账户", accounts, accountId, !busy) { accountId = it }
+      }
       AppTextField(note, { note = it.take(EXPENSE_NOTE_MAX_LENGTH) }, label = "备注（选填）", enabled = !busy)
       ExpenseEditorButtons(onCancel, busy, cents != null && paidOn != null) {
         onSave(ExpenseEntry(requireNotNull(paidOn), requireNotNull(cents), preset.categoryId,
-          note.trim().ifBlank { preset.name }, paymentMethod = preset.paymentMethod, sourceKey = bill.key))
+          note.trim().ifBlank { preset.name }, paymentMethod = preset.paymentMethod, sourceKey = bill.key, accountId = accountId))
       }
       AppSecondaryButton("跳过本期", onClick = onSkip, enabled = !busy, modifier = Modifier.fillMaxWidth())
     }
@@ -234,7 +250,7 @@ internal fun ExpenseEditorButtons(onCancel: () -> Unit, busy: Boolean, valid: Bo
 }
 
 @Composable
-private fun ExpenseToolDateField(
+internal fun ExpenseToolDateField(
   label: String,
   value: String,
   today: LocalDate,

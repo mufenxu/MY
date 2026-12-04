@@ -6,6 +6,8 @@ import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
+import cn.pxyb.mycontrol.ui.feature.expenses.ExpenseAccountDetailsScreen
+import cn.pxyb.mycontrol.ui.feature.expenses.ExpenseAccountsScreen
 import cn.pxyb.mycontrol.ui.feature.expenses.ExpenseLedgerScreen
 import cn.pxyb.mycontrol.ui.feature.expenses.ExpenseToolsScreen
 
@@ -20,6 +22,21 @@ internal fun NavGraphBuilder.personalRoutes(shell: ShellRouteContext) {
     val ledger = shell.viewModel.expenseLedger
     val state by ledger.state.collectAsStateWithLifecycle()
     ExpenseToolsScreen(state, ledger, shell.contentPadding, shell.navigateBackFromSubScreen)
+  }
+  composable(AppRoute.ExpenseAccounts) {
+    val ledger = shell.viewModel.expenseLedger
+    val state by ledger.state.collectAsStateWithLifecycle()
+    LaunchedEffect(ledger) { if (!state.loaded) ledger.load() }
+    ExpenseAccountsScreen(state, ledger, shell.contentPadding, shell.navigateBackFromSubScreen) { id ->
+      ledger.openAccountDetails(id)
+      shell.navigateToSubScreen(AppRoute.ExpenseAccountDetails)
+    }
+  }
+  composable(AppRoute.ExpenseAccountDetails) {
+    val ledger = shell.viewModel.expenseLedger
+    val state by ledger.state.collectAsStateWithLifecycle()
+    LaunchedEffect(ledger) { if (!state.loaded) ledger.load() }
+    ExpenseAccountDetailsScreen(state, ledger, shell.contentPadding, shell.navigateBackFromSubScreen)
   }
 }
 
@@ -48,6 +65,7 @@ private fun ExpenseLedgerRoute(shell: ShellRouteContext, showMonthDetails: Boole
       ledger.openMonthDetails(month)
       shell.navigateToSubScreen(AppRoute.ExpenseMonthDetails)
     },
+    onOpenAccounts = { shell.navigateToSubScreen(AppRoute.ExpenseAccounts) },
     reportMonth = state.reportMonth.takeIf { showMonthDetails },
   )
 }

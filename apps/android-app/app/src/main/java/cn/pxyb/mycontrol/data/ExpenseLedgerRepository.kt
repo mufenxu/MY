@@ -76,6 +76,6 @@ internal class ExpenseLedgerRepository(
     }
 
   private companion object {
-    const val PATH = "/api/platform/v1/expense-ledgers/me"
+    const val PATH = "/api/platform/v2/expense-ledgers/me"
   }
 }

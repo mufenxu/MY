@@ -8,6 +8,7 @@ import { loadConfig } from '../src/config.js';
 import { withFetchServer } from '../test-support/fetch-server.js';
 
 const path = '/api/platform/v1/expense-ledgers/me';
+const accountPath = '/api/platform/v2/expense-ledgers/me';
 const migrationId = 'e'.repeat(32);
 const entry = {
   id: 'a'.repeat(32), date: '2026-11-01', amountCents: 2500, category: 'Food',
@@ -51,7 +52,7 @@ test('expense ledgers persist per account with atomic revisions and idempotent l
   const config = { ...loadConfig({ NODE_ENV: 'development' }), sessionSecret, authDisabled: false, requireMfa: false };
   const mongoClient = { db: () => ({ collection: () => collection }) };
   const server = () => createApp({ config, authStore, sessionRegistry, mongoClient });
-  const request = (origin, user, body) => fetch(origin + path, {
+  const request = (origin, user, body, route = path) => fetch(origin + route, {
     method: body ? 'PUT' : 'GET',
     headers: {
       ...(user ? { Cookie: `${SESSION_COOKIE_NAME}=${tokens[user]}` } : {}),
@@ -91,5 +92,30 @@ test('expense ledgers persist per account with atomic revisions and idempotent l
     assert.equal(alice.headers.get('cache-control'), 'no-store');
     assert.deepEqual((await alice.json()).data, { revision: 2, ledger: ledger([]), migrations: [migrationId] });
     assert.deepEqual((await (await request(origin, 'bob')).json()).data.ledger, ledger([entry]));
+  });
+
+  await withFetchServer(server(), async (origin) => {
+    const read = await request(origin, 'bob', undefined, accountPath);
+    assert.equal(read.status, 200);
+    assert.deepEqual((await read.json()).data.ledger, ledger([entry]));
+    const wallet = { id: 'b'.repeat(32), name: '微信零钱', type: 'Wallet', openingDate: '2026-11-01',
+      openingBalanceCents: 10000, archived: false };
+    const bank = { ...wallet, id: 'c'.repeat(32), name: '储蓄卡', type: 'DebitCard' };
+    const transfer = { id: 'd'.repeat(32), date: '2026-11-01', amountCents: 1500, category: 'Other', note: '',
+      payment: '', kind: 'Transfer', parent: null, source: null, accountId: wallet.id, targetAccountId: bank.id };
+    const versionThree = {
+      ...ledger([transfer, { ...entry, accountId: null, targetAccountId: null }]), version: 3,
+      settings: { ...ledger([]).settings, accounts: [wallet, bank] },
+    };
+    const body = { revision: 1, ledger: versionThree };
+    const sameAccount = { ...body, ledger: { ...versionThree, expenses: [{ ...transfer, targetAccountId: wallet.id }] } };
+    assert.equal((await request(origin, 'bob', sameAccount, accountPath)).status, 400);
+    assert.equal((await request(origin, 'bob', body, accountPath)).status, 200);
+    assert.equal((await request(origin, 'bob')).status, 426);
+    const downgrade = { revision: 2, ledger: ledger([entry]) };
+    assert.equal((await request(origin, 'bob', downgrade)).status, 426);
+    assert.equal((await request(origin, 'bob', downgrade, accountPath)).status, 426);
+    assert.deepEqual((await (await request(origin, 'bob', undefined, accountPath)).json()).data.ledger, versionThree);
+    assert.deepEqual((await (await request(origin, 'alice')).json()).data.ledger, ledger([]));
   });
 });

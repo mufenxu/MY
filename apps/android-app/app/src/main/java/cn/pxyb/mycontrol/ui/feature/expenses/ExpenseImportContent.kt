@@ -56,6 +56,10 @@ internal fun LazyListScope.expenseImportContent(
           style = MaterialTheme.typography.bodyMedium)
         Text("收入、退款、未付款及缺少有效金额或单号的记录计入跳过。",
           style = MaterialTheme.typography.bodySmall)
+        if (state.settings.accounts.isNotEmpty()) {
+          ExpenseAccountChoice("本次导入的付款账户", state.settings.accounts, state.importAccountId, !state.busy,
+            onSelect = ledger::setImportAccount)
+        }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
           AppSecondaryButton("取消", ledger::discardImport, Modifier.weight(1f), enabled = !state.busy)
           AppButton("导入 ${selected} 笔", ledger::confirmImport, Modifier.weight(1f),

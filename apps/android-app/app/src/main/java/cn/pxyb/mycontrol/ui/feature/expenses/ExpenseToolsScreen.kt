@@ -78,7 +78,7 @@ internal fun ExpenseToolsScreen(
         confirming?.let { bill ->
           item(key = "confirm-${bill.key}") {
             ExpenseBillEditor(
-              bill, today, state.busy, onCancel = { confirming = null },
+              bill, today, state.busy, state.settings.accounts, onCancel = { confirming = null },
               onSave = { entry -> ledger.save(entry) { confirming = null } },
               onSkip = {
                 ledger.updateSettings({ it.copy(skippedBills = it.skippedBills + bill.key) }) { confirming = null }
