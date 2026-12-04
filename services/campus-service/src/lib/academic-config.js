@@ -11,6 +11,7 @@ const JWXS_CURRICULUM_URL = `${JWXS_ORIGIN}/student/courseSelect/thisSemesterCur
 const JWXS_CURRENT_TIMETABLE_URL = `${JWXS_ORIGIN}/student/courseSelect/thisSemesterCurriculum/index`;
 
 const JWXS_CURRENT_SCHEDULE_URL = `${JWXS_ORIGIN}/student/courseSelect/thisSemesterCurriculum/ajaxStudentSchedule/callback`;
+export const JWXS_EXPERIMENTS_URL = `${JWXS_CURRENT_TIMETABLE_URL}/queryExperiment`;
 
 const JWXS_SCHOOL_CALENDAR_URL = `${JWXS_ORIGIN}/indexCalendar`;
 

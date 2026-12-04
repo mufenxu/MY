@@ -77,6 +77,7 @@ internal fun RescheduleReservationDialog(
     var title by rememberSaveable(reservation.id) { mutableStateOf(reservation.title) }
     var content by rememberSaveable(reservation.id) { mutableStateOf(RESCHEDULE_DEFAULT_CONTENT) }
     var mobile by rememberSaveable(reservation.id) { mutableStateOf("") }
+    var participants by rememberSaveable(reservation.id) { mutableStateOf("") }
     var requestToConfirm by remember(reservation.id) { mutableStateOf<CampusReservationRequest?>(null) }
     var spaceDropdownOpen by remember { mutableStateOf(false) }
     var datePickerOpen by remember { mutableStateOf(false) }
@@ -92,12 +93,14 @@ internal fun RescheduleReservationDialog(
     }
     val queryText = "$targetDate $startTime - $endTime"
     val queryResultText = availableSpacesQueryText?.takeIf { it == queryText }
-    val targetSpaceName = spaceOptions.firstOrNull { it.id == targetSpaceId }?.name ?: reservation.spaceName
+    val targetSpace = spaceOptions.firstOrNull { it.id == targetSpaceId }
+    val targetSpaceName = targetSpace?.name ?: reservation.spaceName
+    val policy = targetSpace?.bookingPolicy
     val targetLocalDate = remember(targetDate) {
         runCatching { LocalDate.parse(targetDate.trim(), DateTimeFormatter.ISO_LOCAL_DATE) }.getOrNull()
     }
     val dateValid = targetLocalDate != null && !targetLocalDate.isBefore(today) && !targetLocalDate.isAfter(today.plusDays(3))
-    val durationValid = isReservationDurationValid(startTime, endTime)
+    val durationValid = isReservationDurationValid(startTime, endTime, policy?.minMinutes ?: 60, policy?.maxMinutes ?: 240)
     val nowMinutes = remember { LocalTime.now().let { it.hour * 60 + it.minute } }
     val startMinutes = parseTimeMinutes(startTime, allowEndOfDay = true)
     val startInFuture = targetLocalDate != null && (
@@ -114,6 +117,7 @@ internal fun RescheduleReservationDialog(
         !availableSpacesLoading &&
         dateValid &&
         durationValid &&
+        policy?.requiresOfficial != true &&
         startInFuture &&
         targetSpaceId > 0 &&
         targetFree &&
@@ -139,6 +143,7 @@ internal fun RescheduleReservationDialog(
                 title = title.trim(),
                 content = content.trim(),
                 mobile = mobile.trim(),
+                participants = if (policy?.minPeople == 1) "" else participants,
             )
         },
     ) {
@@ -294,6 +299,16 @@ internal fun RescheduleReservationDialog(
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
         )
+
+        if ((policy?.minPeople ?: 1) > 1 && policy?.requiresOfficial != true) {
+            AppTextField(
+                value = participants,
+                onValueChange = { participants = it },
+                label = "参与成员学号",
+                placeholder = "用逗号分隔",
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
 
         AppTextField(
             value = content,

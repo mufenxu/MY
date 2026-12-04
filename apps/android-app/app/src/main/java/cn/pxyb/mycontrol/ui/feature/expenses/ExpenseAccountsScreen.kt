@@ -138,6 +138,7 @@ internal fun ExpenseAccountDetailsScreen(
   ledger: ExpenseLedgerStateHolder,
   contentPadding: PaddingValues,
   onBack: () -> Unit,
+  onTrackReceivable: (ExpenseEntry) -> Unit,
 ) {
   val id = state.selectedAccountId
   if (id == null) {
@@ -237,9 +238,8 @@ internal fun ExpenseAccountDetailsScreen(
   if (account != null && adjusting) ExpenseAccountAdjustment(account, state, ledger) { adjusting = false }
   draft?.let {
     val categories = remember(state.settings.categories) { state.settings.allCategories() }
-    val payments = remember(state.entries, state.settings) { ledgerPaymentOptions(state.entries, state.settings) }
-    ExpenseRecordDialog(it, state, categories, payments, ledger::save, ledger::delete, ledger::clearFeedback,
-      onChange = { next -> draft = next }, onClose = { draft = null })
+    ExpenseRecordDialog(it, state, categories, ledger::save, ledger::delete, ledger::clearFeedback,
+      onChange = { next -> draft = next }, onClose = { draft = null }, onTrackReceivable = onTrackReceivable)
   }
 }
 
@@ -250,7 +250,7 @@ private fun UnlinkedExpensesScreen(
   padding: PaddingValues,
   onBack: () -> Unit,
 ) {
-  var month by remember { mutableStateOf<YearMonth?>(null) }
+  var month by remember(state.unlinkedMonth) { mutableStateOf(state.unlinkedMonth) }
   var payment by remember { mutableStateOf<String?>(null) }
   var selected by remember { mutableStateOf(emptySet<String>()) }
   var accountId by remember { mutableStateOf<String?>(null) }
@@ -283,8 +283,8 @@ private fun UnlinkedExpensesScreen(
             ExpenseChoice("月份", month, listOf(null to "全部月份") + months.map { it to it.toString() }, !state.busy) {
               month = it
             }
-            ExpenseChoice("支付方式", payment,
-              listOf(null to "全部支付方式") + payments.map { it to it.ifBlank { "未填写" } }, !state.busy) {
+            ExpenseChoice("原支付方式", payment,
+              listOf(null to "全部") + payments.map { it to it.ifBlank { "未填写" } }, !state.busy) {
               payment = it
             }
             if (accounts.isEmpty()) {
@@ -414,7 +414,7 @@ private fun ExpenseAccountAdjustment(
 }
 
 @Composable
-private fun AccountBalanceField(label: String, value: String, enabled: Boolean, onChange: (String) -> Unit) {
+internal fun AccountBalanceField(label: String, value: String, enabled: Boolean, onChange: (String) -> Unit) {
   AppTextField(value, { onChange(it.take(16)) }, label = label, placeholder = "欠款填负数", enabled = enabled,
     errorMessage = "请输入金额，最多两位小数。".takeIf { value.isNotBlank() && parseSignedExpenseCents(value) == null })
 }

@@ -53,7 +53,7 @@ private data class PresetDraft(
   val name: String = "",
   val amount: String = "",
   val category: String? = null,
-  val payment: String = "",
+  val legacyPaymentMethod: String = "",
   val note: String = "",
   val startsOn: String = LocalDate.now().toString(),
   val frequency: ExpenseFrequency = ExpenseFrequency.Monthly,
@@ -65,7 +65,6 @@ private data class PresetDraft(
 internal fun ExpensePresetManager(
   settings: ExpenseLedgerSettings,
   categories: List<ExpenseCategory>,
-  payments: List<String>,
   busy: Boolean,
   recurring: Boolean,
   onChange: ChangeExpenseSettings,
@@ -107,7 +106,6 @@ internal fun ExpensePresetManager(
             label = "名称", enabled = !busy)
           ExpenseAmountField(current.amount, !busy) { draft = current.copy(amount = it) }
           ExpenseCategoryChoice(categories, category, !busy) { draft = current.copy(category = it) }
-          ExpensePaymentField(current.payment, payments, !busy) { draft = current.copy(payment = it) }
           if (settings.accounts.isNotEmpty()) {
             ExpenseAccountChoice("付款账户", settings.accounts, current.accountId, !busy) {
               draft = current.copy(accountId = it)
@@ -131,7 +129,7 @@ internal fun ExpensePresetManager(
             category != null && dateValid, onSave = {
               val preset = ExpensePreset(
                 current.id, current.name.trim(), requireNotNull(cents), requireNotNull(category),
-                current.payment.trim(), current.note.trim(), current.accountId,
+                current.legacyPaymentMethod, current.note.trim(), current.accountId,
               )
               onChange({ latest ->
                 if (recurring) {
@@ -157,7 +155,9 @@ internal fun ExpensePresetManager(
           title = preset.name,
           subtitle = buildList {
             add(categories.expenseCategoryLabel(preset.categoryId))
-            settings.accounts.firstOrNull { it.id == preset.accountId }?.let { add(it.name) }
+            val accountLabel = settings.accounts.firstOrNull { it.id == preset.accountId }?.name
+              ?: preset.paymentMethod.takeIf(String::isNotBlank)
+            accountLabel?.let { add(it) }
             if (plan != null) add(if (plan.enabled) "${plan.frequency.label} · 首期 ${plan.startsOn}" else "已暂停")
           }.joinToString(" · "),
           enabled = !busy,

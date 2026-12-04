@@ -922,12 +922,22 @@ private fun JSONObject.optionalSeatInt(vararg keys: String): Int {
     return 0
 }
 
-private fun JSONObject.toCampusReservationSpace(): CampusReservationSpace? {
+internal fun JSONObject.toCampusReservationSpace(): CampusReservationSpace? {
     val id = campusReservationSpaceId()
     if (id <= 0) return null
     return CampusReservationSpace(
         id = id,
         name = campusReservationSpaceName() ?: "空间 $id",
+        bookingPolicy = optJSONObject("bookingPolicy")?.let { policy ->
+            CampusReservationBookingPolicy(
+                minPeople = policy.optInt("minPeople", 1),
+                maxPeople = policy.optInt("maxPeople", 1),
+                minMinutes = policy.optInt("minMinutes", 60),
+                maxMinutes = policy.optInt("maxMinutes", 240),
+                advanceDays = policy.optInt("advanceDays", 3),
+                requiresOfficial = policy.optBoolean("requiresOfficial"),
+            )
+        },
     )
 }
 
@@ -1271,6 +1281,9 @@ internal fun JSONObject.toCampusAutoReservationTask(): CampusAutoReservationTask
                     areaId = obj.optInt("areaId", obj.optInt("area_id", 0)),
                     startTime = obj.optString("startTime", obj.optString("start_time", "09:00")),
                     endTime = obj.optString("endTime", obj.optString("end_time", "11:00")),
+                    participants = obj.optJSONArray("participants")?.let { members ->
+                        (0 until members.length()).joinToString(",") { members.optString(it) }
+                    } ?: obj.optString("participants"),
                 )
             )
         }
@@ -1366,6 +1379,7 @@ internal fun CampusAutoReservationTask.toJson(): JSONObject = JSONObject().apply
                 put("areaId", candidate.areaId)
                 put("startTime", candidate.startTime)
                 put("endTime", candidate.endTime)
+                if (candidate.participants.isNotBlank()) put("participants", candidate.participants)
             }
         )
     }

@@ -9,7 +9,7 @@
   if (!document.querySelector("link[data-libroom-page]")) {
     const stylesheet = document.createElement("link");
     stylesheet.rel = "stylesheet";
-    stylesheet.href = "./libroom-page.css?v=20261107-libroom-v2";
+    stylesheet.href = "./libroom-page.css?v=20261204-participants";
     stylesheet.dataset.libroomPage = "1";
     document.head.append(stylesheet);
   }
@@ -21,6 +21,7 @@
         <label class="libroom-wide"><span>预约空间</span><select id="libroomSpace" required><option value="">正在加载空间...</option></select><small id="libroomSpaceSchedule" class="libroom-space-schedule">选择空间和日期后查询空闲时段。</small></label>
         <label><span>预约日期</span><input id="libroomDate" type="date" required></label>
         <div class="libroom-time"><label><span>开始时间</span><input id="libroomStart" type="time" min="08:00" max="21:45" step="900" value="09:00" required></label><label><span>结束时间</span><input id="libroomEnd" type="time" min="08:00" max="21:45" step="900" value="11:00" required></label></div>
+        <div id="libroomParticipantsField" class="libroom-wide" hidden><label><span>参与成员学号（用逗号分隔）</span><input id="libroomParticipants" maxlength="600"></label></div>
         <label class="libroom-wide"><span>申请主题</span><input id="libroomTitle" maxlength="80" placeholder="例如：个人课程研读" required></label>
         <label class="libroom-wide"><span>申请内容</span><textarea id="libroomContent" maxlength="500" rows="4" placeholder="简要说明使用研讨间的用途" required></textarea></label>
         <label><span>联系电话</span><input id="libroomMobile" inputmode="numeric" maxlength="11" pattern="\\d{11}" placeholder="11 位手机号" required></label>
@@ -40,6 +41,7 @@
     form: mount.querySelector("#libroomForm"), space: mount.querySelector("#libroomSpace"), date: mount.querySelector("#libroomDate"),
     start: mount.querySelector("#libroomStart"), end: mount.querySelector("#libroomEnd"), title: mount.querySelector("#libroomTitle"),
     content: mount.querySelector("#libroomContent"), mobile: mount.querySelector("#libroomMobile"), open: mount.querySelector("#libroomOpen"),
+    participants: mount.querySelector("#libroomParticipants"), participantsField: mount.querySelector("#libroomParticipantsField"),
     query: mount.querySelector("#libroomQueryButton"), free: mount.querySelector("#libroomFreeButton"), rules: mount.querySelector("#libroomRules"),
     spaceSchedule: mount.querySelector("#libroomSpaceSchedule"), freeSpaces: mount.querySelector("#libroomFreeSpaces"),
     availability: mount.querySelector("#libroomAvailability"), confirm: mount.querySelector("#libroomConfirmPanel"), summary: mount.querySelector("#libroomSummary"),
@@ -133,7 +135,13 @@
   }
 
   function updateSelectedSpaceSchedule() {
-    nodes.spaceSchedule.textContent = "选择空间和日期后查询该空间当天空闲时段。";
+    const policy = spaces.find((space) => space.id === Number(nodes.space.value))?.policy;
+    nodes.date.max = localDate(policy?.advanceDays ?? 3);
+    nodes.participantsField.hidden = !policy || policy.minPeople <= 1 || policy.requiresOfficial;
+    nodes.spaceSchedule.textContent = policy?.requiresOfficial
+      ? "请使用学校预约系统办理。大型研讨间可提前 30 天，至少提前 1 个工作日申请。"
+      : policy ? `每次 ${policy.minMinutes}–${policy.maxMinutes} 分钟，${policy.minPeople}–${policy.maxPeople} 人（含申请人）。`
+        : "选择空间和日期后查询该空间当天空闲时段。";
   }
 
   function hideConfirmation() {
@@ -155,7 +163,7 @@
   function spaceOption(space) {
     const id = Number(space.id ?? space.area_id ?? space.areaId);
     const name = space.name ?? space.area_name ?? space.areaName ?? space.title ?? space.room_name ?? `空间 ${id}`;
-    return { id, name: String(name) };
+    return { id, name: String(name), policy: space.bookingPolicy };
   }
 
   async function loadSpaces() {
@@ -298,7 +306,8 @@
   function reservationFromForm() {
     return {
       areaId: Number(nodes.space.value), date: nodes.date.value, startTime: nodes.start.value, endTime: nodes.end.value,
-      title: nodes.title.value.trim(), content: nodes.content.value.trim(), mobile: nodes.mobile.value.trim(), open: nodes.open.checked
+      title: nodes.title.value.trim(), content: nodes.content.value.trim(), mobile: nodes.mobile.value.trim(), open: nodes.open.checked,
+      participants: nodes.participantsField.hidden ? [] : nodes.participants.value.split(/[,，\s]+/).filter(Boolean)
     };
   }
 
@@ -313,8 +322,13 @@
     });
     const slotKey = `${nodes.date.value}|${nodes.start.value}|${nodes.end.value}`;
     const provenBySlot = freeSlotProof.key === slotKey && freeSlotProof.ids.has(Number(nodes.space.value));
-    const validDuration = start !== null && end !== null && end - start >= 60 && end - start <= 240;
-    const message = (inWindow || provenBySlot) && validDuration ? "" : windows.length ? `请选择 ${windowText(windows)} 内 1 至 4 小时的预约时段。` : "请先查询该空间的空闲时段，或点击“查该时段空闲房间”。";
+    const policy = spaces.find((space) => space.id === Number(nodes.space.value))?.policy;
+    const min = policy?.minMinutes ?? 60;
+    const max = policy?.maxMinutes ?? 240;
+    const validDuration = start !== null && end !== null && end - start >= min && end - start <= max;
+    const message = policy?.requiresOfficial ? "请使用学校预约系统办理该空间的预约。"
+      : !validDuration ? `该空间的预约时长需为 ${min} 至 ${max} 分钟。`
+        : inWindow || provenBySlot ? "" : windows.length ? `请选择 ${windowText(windows)} 内的预约时段。` : "请先查询该空间的空闲时段，或点击“查该时段空闲房间”。";
     nodes.start.setCustomValidity(message);
     nodes.end.setCustomValidity(message);
     return !message;

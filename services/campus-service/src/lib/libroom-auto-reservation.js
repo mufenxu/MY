@@ -1,3 +1,5 @@
+import { normalizeLibroomParticipants } from "./libroom.js";
+
 const TIME_ZONE = "Asia/Shanghai";
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_PATTERN = /^([01]\d|2[0-3]):([0-5]\d)$/;
@@ -63,10 +65,12 @@ function timeMinutes(value) {
 }
 
 function cloneCandidate(candidate) {
+  const participants = normalizeLibroomParticipants(candidate.participants);
   return {
     areaId: Number(candidate.areaId ?? candidate.area_id),
     startTime: String(candidate.startTime ?? candidate.start_time ?? "").trim(),
-    endTime: String(candidate.endTime ?? candidate.end_time ?? "").trim()
+    endTime: String(candidate.endTime ?? candidate.end_time ?? "").trim(),
+    ...(participants.length ? { participants } : {})
   };
 }
 
@@ -292,7 +296,8 @@ export async function executeAutoReservationCandidates({
       }
       const input = {
         areaId: candidate.areaId, date, startTime: candidate.startTime, endTime: candidate.endTime,
-        title: task.title, content: task.content, mobile: task.mobile, open: task.open
+        title: task.title, content: task.content, mobile: task.mobile, open: task.open,
+        ...(candidate.participants?.length ? { participants: candidate.participants } : {})
       };
       const startedAtMs = Date.now();
       let requestedAt = null;

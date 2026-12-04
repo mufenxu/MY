@@ -3089,7 +3089,7 @@ function renderTimetable() {
     : (currentWeek ? `第${currentWeek}周` : (timetable.currentCalendarText || "--"));
   nodes.timetableTermText.textContent = timetable.live === false && timetable.staleReason
     ? `${timetable.termText || sourceLabel} · 实时同步失败`
-    : (timetable.termText || sourceLabel);
+    : [timetable.termText || sourceLabel, timetable.experimentStatus === "unavailable" ? "实验课暂未同步" : ""].filter(Boolean).join(" · ");
   nodes.timetableAcademicCalendar.innerHTML = academicCalendarHtml(timetable.schoolCalendar);
   nodes.courseListText.textContent = filteredCourses.length ? `${filteredCourses.length} 条安排` : "--";
   nodes.timetableSummary.innerHTML = timetableSummaryHtml(timetable, filteredCourses, courses);

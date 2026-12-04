@@ -38,9 +38,11 @@ internal fun ExpenseToolsScreen(
   var confirming by remember { mutableStateOf<ExpenseDueBill?>(null) }
   val list = rememberLazyListState()
   val categories = remember(state.settings.categories) { state.settings.allCategories() }
-  val payments = remember(state.snapshot) { ledgerPaymentOptions(state.entries, state.settings) }
   val today = LocalDate.now()
-  val bills = remember(state.snapshot, today) { dueExpenseBills(state.settings, state.entries, today) }
+  val bills = remember(state.snapshot, today, state.recurringDueMonth) {
+    dueExpenseBills(state.settings, state.entries, today)
+      .filter { state.recurringDueMonth == null || java.time.YearMonth.from(it.date) == state.recurringDueMonth }
+  }
   val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
     uri?.let(ledger::previewImport)
   }
@@ -66,7 +68,7 @@ internal fun ExpenseToolsScreen(
       item { AppLoadingState("正在读取账本") }
     } else when (tool) {
       ExpenseTool.Templates -> item(key = "templates") {
-        ExpensePresetManager(state.settings, categories, payments, state.busy, false, ledger::updateSettings)
+        ExpensePresetManager(state.settings, categories, state.busy, false, ledger::updateSettings)
       }
       ExpenseTool.Budgets -> item(key = "budgets") {
         ExpenseBudgetManager(state, categories, ledger::updateSettings)
@@ -99,7 +101,7 @@ internal fun ExpenseToolsScreen(
           }
         }
         item(key = "recurring-plans") {
-          ExpensePresetManager(state.settings, categories, payments, state.busy, true, ledger::updateSettings)
+          ExpensePresetManager(state.settings, categories, state.busy, true, ledger::updateSettings)
         }
       }
       ExpenseTool.Import -> expenseImportContent(state, categories, ledger) {

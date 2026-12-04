@@ -777,6 +777,48 @@ function parseAcademicCurriculumPayload(payload, {
   };
 }
 
+export function mergeAcademicExperiments(timetable, rows) {
+  const courses = [...timetable.courses];
+  const unarrangedCourses = [...(timetable.unarrangedCourses || [])];
+  const keys = new Set(courses.map((course) => [
+    course.courseCode, course.sectionNo, course.day, course.startSection, course.endSection,
+    course.weeks.join(","), course.location.display
+  ].join("|")));
+  for (const [index, row] of rows.entries()) {
+    if (!Array.isArray(row) || !row[2]) continue;
+    const [code, section, name, project, , group, lab, week, weekday, period, teacher] = row.map(normalizeHtmlText);
+    const dayName = weekdayFromValue(weekday)?.dayName || "";
+    const sectionText = period && (period.includes("节") ? period : `${period}节`);
+    const parsedTime = parseCourseTime([week && (week.includes("周") ? week : `${week}周`), dayName, sectionText].join(">>"));
+    const courseName = project && project !== name ? `${name} · ${project}` : name;
+    if (!parsedTime || !parsedTime.weeks.length) {
+      unarrangedCourses.push({ courseCode: code, sectionNo: section, courseName, teacher, reason: [week, weekday, period, lab].filter(Boolean).join(" ") || "实验课时间待安排" });
+      continue;
+    }
+    const location = parseCourseLocation(lab);
+    const groupSection = group ? `${section}（${group}组）` : section;
+    const key = [code, groupSection, parsedTime.day, parsedTime.startSection, parsedTime.endSection,
+      parsedTime.weeks.join(","), location.display].join("|");
+    if (keys.has(key)) continue;
+    keys.add(key);
+    courses.push(buildAcademicCourse({
+      课程号: code, 课序号: groupSection, 课程名: courseName, 课程类别: "实验课", 教师: teacher
+    }, parsedTime, location, timetable.sectionTimes, index, "experiment"));
+  }
+  courses.sort((a, b) => a.day - b.day || a.startSection - b.startSection || a.endSection - b.endSection);
+  return {
+    ...timetable,
+    courses,
+    unarrangedCourses,
+    stats: {
+      ...timetable.stats,
+      arrangedSessions: courses.length,
+      locations: new Set(courses.map((item) => item.location.display).filter(Boolean)).size,
+      unarrangedCourses: unarrangedCourses.length
+    }
+  };
+}
+
 function clampInteger(value, min, max, fallback) {
   const number = Number(value);
   if (!Number.isFinite(number)) return fallback;

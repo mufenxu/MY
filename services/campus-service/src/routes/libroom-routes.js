@@ -1,4 +1,5 @@
 import { mapWithConcurrency } from "../lib/bounded-concurrency.js";
+import { libroomBookingPolicy } from "../lib/libroom.js";
 
 // 上游没有「批量查可用性」接口，只能逐空间查；并发上限用于避免一次性几十个请求
 // 打向学校系统而触发频率限制。
@@ -104,8 +105,14 @@ export async function handleLibroomRoutes(req, res, url, {
     } else {
       spaces = await client.listSpaces(date ? { date } : {});
     }
+    spaces = spaces.map((space) => {
+      const bookingPolicy = libroomBookingPolicy(space);
+      return bookingPolicy ? { ...space, bookingPolicy } : space;
+    });
 
-    if (date && startTime && endTime && Array.isArray(spaces) && spaces.length > 0) {
+    if (date && startTime && endTime && spaces.length > 0) {
+      const minutes = (time) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+      const duration = minutes(endTime) - minutes(startTime);
       let excludeRecord = null;
       if (excludeReservationId) {
         excludeRecord = (await getMyReservationRecords(client, { limit: 50 }, spaces))
@@ -121,6 +128,8 @@ export async function handleLibroomRoutes(req, res, url, {
       const checkAvailability = async (space) => {
         const spaceId = space?.id ?? space?.area_id ?? space?.areaId;
         if (!spaceId) return null;
+        const policy = space.bookingPolicy;
+        if (policy && (duration < policy.minMinutes || duration > policy.maxMinutes)) return null;
         try {
           let avail = summarizeLibroomAvailability(space, { date });
           if (avail?.source === "unrecognized") {
@@ -221,7 +230,7 @@ export async function handleLibroomRoutes(req, res, url, {
     const reservationId = decodeURIComponent(rescheduleMatch[1]);
     if (!reservationId) throw new HttpError(400, "预约记录标识不正确。", null, "INVALID_RESERVATION_ID");
     const body = await readBodyJson(req);
-    const normalized = normalizeReservationInput(body);
+    const normalized = normalizeReservationInput(body, { preliminary: true });
     const client = await libroomClient();
 
     const previous = (await getMyReservationRecords(client, { limit: 50 }))
@@ -274,28 +283,40 @@ export async function handleLibroomRoutes(req, res, url, {
       );
     }
 
+    const submission = await client.prepareSubmission(body);
+    const matchesTarget = (record) => String(record.id) !== String(previous.id)
+      && record.spaceId === targetAreaId && record.date === normalized.date
+      && record.startTime === normalized.startTime && record.endTime === normalized.endTime;
     await client.cancelReservation(reservationId);
-    const jar = await readSessionJar();
-    if (Array.isArray(jar.meta?.libroom_my_reservations)) {
+    const jar = await readSessionJar().catch(() => null);
+    if (Array.isArray(jar?.meta?.libroom_my_reservations)) {
       jar.meta.libroom_my_reservations = jar.meta.libroom_my_reservations.filter((item) => String(item.id) !== String(reservationId));
       await saveSessionJar(jar).catch(() => {});
     }
 
     let result;
     try {
-      result = await client.submitReservation(body);
+      result = await client.submitReservation(body, { submission });
     } catch (error) {
-      logger.warn("audit_libroom_reschedule_partial_failure", {
-        actorUserId: currentUserId(),
-        reservationId,
-        error: error?.message
-      });
-      throw new HttpError(
-        409,
-        `原预约已取消，但新预约未提交成功：${error?.message || "学校系统拒绝了本次预约"}。请尽快重新预约。`,
-        { reservationCancelled: true, reservationId, previous },
-        "LIBROOM_RESCHEDULE_PARTIAL"
-      );
+      if (error?.libroomSubmissionUnknown) {
+        const records = await getMyReservationRecords(client, { limit: 50 }).catch(() => []);
+        result = records.find(matchesTarget);
+        if (!result) {
+          throw new HttpError(409, "原预约已取消，学校尚未确认新预约结果。请先查看官方预约记录。", null, "LIBROOM_SUBMISSION_UNKNOWN");
+        }
+      } else {
+        logger.warn("audit_libroom_reschedule_partial_failure", {
+          actorUserId: currentUserId(),
+          reservationId,
+          error: error?.message
+        });
+        throw new HttpError(
+          409,
+          `原预约已取消，但新预约未提交成功：${error?.message || "学校系统拒绝了本次预约"}。请尽快重新预约。`,
+          { reservationCancelled: true, reservationId, previous },
+          "LIBROOM_RESCHEDULE_PARTIAL"
+        );
+      }
     }
 
     logger.info("audit_libroom_reservation_rescheduled", {
@@ -311,7 +332,7 @@ export async function handleLibroomRoutes(req, res, url, {
   }
   if (url.pathname === "/api/campus/libroom/reservations" && req.method === "POST") {
     const body = await readBodyJson(req);
-    const normalized = normalizeReservationInput(body);
+    const normalized = normalizeReservationInput(body, { preliminary: true });
     const client = await libroomClient();
     const result = await client.submitReservation(body);
 

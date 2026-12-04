@@ -98,6 +98,7 @@ internal fun SingleReservationPanel(
     var content by rememberSaveable { mutableStateOf("用于个人课程自主研读、文献查阅及学术研讨。") }
     var mobile by rememberSaveable { mutableStateOf("") }
     var open by rememberSaveable { mutableStateOf(false) }
+    var participants by rememberSaveable { mutableStateOf("") }
 
     var spaceDropdownOpen by remember { mutableStateOf(false) }
     var showConfirmDialog by remember { mutableStateOf(false) }
@@ -110,6 +111,9 @@ internal fun SingleReservationPanel(
     }
 
     val selectedSpace = spaces.firstOrNull { it.id == selectedSpaceId }
+    val policy = selectedSpace?.bookingPolicy
+    val minMinutes = policy?.minMinutes ?: 60
+    val maxMinutes = policy?.maxMinutes ?: 240
     val selectedSpaceName = selectedSpace?.name ?: if (spacesLoading) "正在加载空间..." else "请选择空间"
     val isQueriedCurrent = availabilitySpaceId == selectedSpaceId && availabilityDate == selectedDate
     val currentFreeWindows = if (isQueriedCurrent) freeWindows else emptyList()
@@ -120,7 +124,7 @@ internal fun SingleReservationPanel(
     val startMin = parseTimeMinutes(startTime, allowEndOfDay = true)
     val endMin = parseTimeMinutes(endTime, allowEndOfDay = true)
     val durationMin = if (startMin != null && endMin != null && endMin > startMin) endMin - startMin else null
-    val isDurationValid = durationMin != null && durationMin in 60..240
+    val isDurationValid = durationMin != null && durationMin in minMinutes..maxMinutes
 
     // 现代统一提交确认弹窗
     if (showConfirmDialog) {
@@ -143,6 +147,7 @@ internal fun SingleReservationPanel(
                     content = content.trim(),
                     mobile = mobile.trim(),
                     open = open,
+                    participants = if ((policy?.minPeople ?: 1) > 1) participants else "",
                 )
                 onSubmit(req) {}
             },
@@ -223,6 +228,8 @@ internal fun SingleReservationPanel(
                         title = "选择预约日期",
                         currentDate = selectedDate,
                         today = today,
+                        daysCount = (policy?.advanceDays ?: 3) + 1,
+                        pastDaysCount = 0,
                         onDismiss = { singleDatePickerOpen = false },
                         onConfirm = { chosenDate ->
                             val parsed = runCatching { LocalDate.parse(chosenDate, DateTimeFormatter.ISO_LOCAL_DATE) }.getOrNull()
@@ -444,6 +451,18 @@ internal fun SingleReservationPanel(
                     singleLine = true,
                 )
 
+                if (policy?.requiresOfficial == true) {
+                    ReservationHint("该空间需在学校预约系统办理。大型研讨间可提前 30 天，至少提前 1 个工作日申请。")
+                } else if ((policy?.minPeople ?: 1) > 1) {
+                    AppTextField(
+                        value = participants,
+                        onValueChange = { participants = it; onClearFeedback() },
+                        label = "参与成员学号",
+                        placeholder = "用逗号分隔",
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
                 AppTextField(
                     value = content,
                     onValueChange = { content = it; onClearFeedback() },
@@ -478,12 +497,16 @@ internal fun SingleReservationPanel(
                             formValidationNotice = "请选择预约空间"
                             return@AppButton
                         }
+                        if (policy?.requiresOfficial == true) {
+                            formValidationNotice = "请使用学校预约系统办理该空间的预约"
+                            return@AppButton
+                        }
                         if (currentFreeWindows.isEmpty()) {
                             formValidationNotice = "请先点击上方“查询该空间开放规则与空闲时段”"
                             return@AppButton
                         }
                         if (!isDurationValid) {
-                            formValidationNotice = "预约时段需为 1 至 4 小时"
+                            formValidationNotice = "该空间的预约时长需为 $minMinutes 至 $maxMinutes 分钟"
                             return@AppButton
                         }
                         if (title.isBlank()) {

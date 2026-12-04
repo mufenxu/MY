@@ -4,6 +4,8 @@ import android.net.Uri
 import cn.pxyb.mycontrol.data.ApiException
 import cn.pxyb.mycontrol.data.ExpenseAccount
 import cn.pxyb.mycontrol.data.ExpenseBackupTooLarge
+import cn.pxyb.mycontrol.data.ExpenseBalanceCheck
+import cn.pxyb.mycontrol.data.ExpenseCreditBill
 import cn.pxyb.mycontrol.data.ExpenseEntry
 import cn.pxyb.mycontrol.data.ExpenseImportPreview
 import cn.pxyb.mycontrol.data.ExpenseLedgerException
@@ -11,6 +13,7 @@ import cn.pxyb.mycontrol.data.ExpenseLedgerRepository
 import cn.pxyb.mycontrol.data.ExpenseLedgerSettings
 import cn.pxyb.mycontrol.data.ExpenseLedgerSnapshot
 import cn.pxyb.mycontrol.data.ExpenseLedgerStore
+import cn.pxyb.mycontrol.data.ExpenseReceivable
 import cn.pxyb.mycontrol.data.ExpenseStatementException
 import cn.pxyb.mycontrol.data.InvalidExpenseBackup
 import cn.pxyb.mycontrol.data.adjustAccountBalance
@@ -18,8 +21,13 @@ import cn.pxyb.mycontrol.data.assignUnlinkedExpenses
 import cn.pxyb.mycontrol.data.importExpenses
 import cn.pxyb.mycontrol.data.mergeBackup
 import cn.pxyb.mycontrol.data.removeExpense
+import cn.pxyb.mycontrol.data.removeCreditBill
+import cn.pxyb.mycontrol.data.removeReceivable
 import cn.pxyb.mycontrol.data.saveAccount
+import cn.pxyb.mycontrol.data.saveBalanceCheck
+import cn.pxyb.mycontrol.data.saveCreditBill
 import cn.pxyb.mycontrol.data.saveExpense
+import cn.pxyb.mycontrol.data.saveReceivable
 import java.time.LocalDate
 import java.time.YearMonth
 import cn.pxyb.mycontrol.ui.state.FeatureStateHolder
@@ -40,11 +48,17 @@ internal data class ExpenseLedgerUiState(
   val message: String? = null,
   val importPreview: ExpenseImportPreview? = null,
   val excludedImports: Set<String> = emptySet(),
-  val importAccountId: String? = null,
+  val importAccounts: Map<String, String> = emptyMap(),
+  val importMatches: Map<String, String> = emptyMap(),
   val selectedAccountId: String? = null,
+  val unlinkedMonth: YearMonth? = null,
   val tool: ExpenseTool = ExpenseTool.Templates,
   val toolMonth: YearMonth = YearMonth.now(),
   val reportMonth: YearMonth = YearMonth.now(),
+  val recurringDueMonth: YearMonth? = null,
+  val reviewSection: ExpenseReviewSection = ExpenseReviewSection.Search,
+  val reviewMonth: YearMonth = YearMonth.now(),
+  val reviewExpenseId: String? = null,
 ) {
   val entries get() = snapshot.entries
   val settings get() = snapshot.settings
@@ -57,11 +71,16 @@ internal class ExpenseLedgerStateHolder(
   private val account: () -> String?,
   onSessionExpired: (String) -> Unit,
 ) : FeatureStateHolder<ExpenseLedgerUiState>(scope, ExpenseLedgerUiState(), onSessionExpired) {
-  fun openTool(tool: ExpenseTool, month: YearMonth) = mutableState.update { it.copy(tool = tool, toolMonth = month) }
+  fun openTool(tool: ExpenseTool, month: YearMonth, onlyDueInMonth: Boolean = false) =
+    mutableState.update { it.copy(tool = tool, toolMonth = month, recurringDueMonth = month.takeIf { onlyDueInMonth }) }
 
   fun openMonthDetails(month: YearMonth) = mutableState.update { it.copy(reportMonth = month) }
 
-  fun openAccountDetails(id: String?) = mutableState.update { it.copy(selectedAccountId = id, error = null) }
+  fun openReview(section: ExpenseReviewSection, month: YearMonth, expenseId: String? = null) =
+    mutableState.update { it.copy(reviewSection = section, reviewMonth = month, reviewExpenseId = expenseId, error = null) }
+
+  fun openAccountDetails(id: String?, month: YearMonth? = null) =
+    mutableState.update { it.copy(selectedAccountId = id, unlinkedMonth = month, error = null) }
 
   fun load() {
     val accountId = account() ?: return
@@ -86,6 +105,24 @@ internal class ExpenseLedgerStateHolder(
 
   fun save(entry: ExpenseEntry, onSaved: () -> Unit) =
     editLedger("保存失败，请检查网络后重试。", onSaved) { saveExpense(entry) }
+
+  fun save(entry: ExpenseEntry, tags: Set<String>, onSaved: () -> Unit) =
+    editLedger("保存失败，请检查网络后重试。", onSaved) { saveExpense(entry, tags) }
+
+  fun saveReceivable(item: ExpenseReceivable, onSaved: () -> Unit) =
+    editLedger("待收款保存失败。", onSaved) { saveReceivable(item) }
+
+  fun removeReceivable(id: String, onSaved: () -> Unit) =
+    editLedger("待收款移除失败。", onSaved) { removeReceivable(id) }
+
+  fun saveCreditBill(bill: ExpenseCreditBill, onSaved: () -> Unit) =
+    editLedger("信用卡账单保存失败。", onSaved) { saveCreditBill(bill) }
+
+  fun removeCreditBill(id: String, onSaved: () -> Unit) =
+    editLedger("信用卡账单删除失败。", onSaved) { removeCreditBill(id) }
+
+  fun saveBalanceCheck(check: ExpenseBalanceCheck, onSaved: () -> Unit) =
+    editLedger("余额核对保存失败。", onSaved) { saveBalanceCheck(check) }
 
   fun delete(id: String) = editLedger("删除失败，请检查网络后重试。") { removeExpense(id) }
 
@@ -126,7 +163,7 @@ internal class ExpenseLedgerStateHolder(
       isBusy = { busy || !loaded },
       start = {
         copy(busy = true, error = null, message = null, importPreview = null,
-          excludedImports = emptySet(), importAccountId = null)
+          excludedImports = emptySet(), importAccounts = emptyMap(), importMatches = emptyMap())
       },
       action = { withContext(Dispatchers.IO) { store.previewImport(mutableState.value.snapshot, source, LocalDate.now()) } },
       success = { copy(busy = false, importPreview = it) },
@@ -145,34 +182,50 @@ internal class ExpenseLedgerStateHolder(
     if (it.busy) it else it.copy(excludedImports = if (key in it.excludedImports) it.excludedImports - key else it.excludedImports + key)
   }
 
-  fun setImportAccount(id: String?) = mutableState.update { if (it.busy) it else it.copy(importAccountId = id) }
+  fun setImportAccount(group: String, id: String?) = mutableState.update { state ->
+    if (state.busy) return@update state
+    val affected = state.importPreview?.entries.orEmpty().filter { it.paymentMethod == group }.mapNotNull(ExpenseEntry::sourceKey)
+    state.copy(
+      importAccounts = if (id == null) state.importAccounts - group else state.importAccounts + (group to id),
+      importMatches = state.importMatches - affected.toSet(),
+    )
+  }
+
+  fun setImportMatch(source: String, id: String?) = mutableState.update { state ->
+    if (state.busy) state else state.copy(importMatches = if (id == null) state.importMatches - source
+      else state.importMatches.filterValues { it != id } + (source to id))
+  }
 
   fun confirmImport() {
     val accountId = account() ?: return
     val preview = mutableState.value
     val selected = preview.importPreview?.entries.orEmpty()
       .filterNot { it.sourceKey in preview.excludedImports }
-      .map { it.copy(accountId = preview.importAccountId) }
+      .map { it.copy(accountId = preview.importAccounts[it.paymentMethod]) }
     if (selected.isEmpty()) return
     launchAction(
       isBusy = { busy || !loaded },
       start = { copy(busy = true, error = null, message = null) },
       action = {
-        val result = compute { importExpenses(selected) }
+        val result = compute { importExpenses(selected, preview.importMatches) }
         result to persist(accountId, result.snapshot)
       },
       success = { (result, savedRevision) ->
-        val text = if (result.skipped == 0) "已导入 ${result.added} 笔支出。"
-          else "已导入 ${result.added} 笔，跳过 ${result.skipped} 笔已有记录。"
+        val text = buildList {
+          add("新增 ${result.added} 笔")
+          if (result.matched > 0) add("匹配手记 ${result.matched} 笔")
+          if (result.skipped > 0) add("跳过已有账目 ${result.skipped} 笔")
+        }.joinToString("，", postfix = "。")
         copy(snapshot = result.snapshot, revision = savedRevision, busy = false,
-          importPreview = null, excludedImports = emptySet(), importAccountId = null, message = text)
+          importPreview = null, excludedImports = emptySet(), importAccounts = emptyMap(), importMatches = emptyMap(), message = text)
       },
       failure = { copy(busy = false, error = it.ledgerMessage("导入失败，请检查网络后重试。")) },
     )
   }
 
   fun discardImport() = mutableState.update {
-    if (it.busy) it else it.copy(importPreview = null, excludedImports = emptySet(), importAccountId = null, error = null)
+    if (it.busy) it else it.copy(importPreview = null, excludedImports = emptySet(),
+      importAccounts = emptyMap(), importMatches = emptyMap(), error = null)
   }
 
   fun exportBackup(target: Uri) {
@@ -252,7 +305,7 @@ internal class ExpenseLedgerStateHolder(
 private fun Throwable.ledgerMessage(fallback: String): String = when {
   this is ExpenseLedgerException -> message ?: fallback
   this is ApiException && status == 413 -> "账本超过 16 MB 的云端存储上限。"
-  this is ApiException && code == "EXPENSE_LEDGER_UPGRADE_REQUIRED" -> "此账本已启用资金账户，请更新 MY App。"
+  this is ApiException && code == "EXPENSE_LEDGER_UPGRADE_REQUIRED" -> "此账本已使用新版功能，请更新 MY App。"
   this is ApiException && status == 409 -> "云端账本已更新，请刷新后重试。"
   this is ApiException && (status == 404 || status == 503) -> "云端账本暂不可用，请稍后重试。"
   else -> fallback

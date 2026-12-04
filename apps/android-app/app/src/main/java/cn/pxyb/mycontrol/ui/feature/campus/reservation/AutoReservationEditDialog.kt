@@ -235,10 +235,12 @@ internal fun AutoReservationEditDialog(
                             return@AppDialogPrimaryButton
                         }
                         val invalidCandidate = candidates.firstOrNull { candidate ->
-                            (!saveAsDraft && candidate.areaId <= 0) || !isReservationDurationValid(candidate.startTime, candidate.endTime)
+                            val policy = spaces.firstOrNull { it.id == candidate.areaId }?.bookingPolicy
+                            (!saveAsDraft && candidate.areaId <= 0) || policy?.requiresOfficial == true ||
+                                !isReservationDurationValid(candidate.startTime, candidate.endTime, policy?.minMinutes ?: 60, policy?.maxMinutes ?: 240)
                         }
                         if (invalidCandidate != null) {
-                            validationError = "请选择候选研讨间，且预约时长需为 1 至 4 小时"
+                            validationError = "请选择支持自动预约的空间，并按房型填写预约时长"
                             return@AppDialogPrimaryButton
                         }
                         validationError = null
@@ -385,7 +387,7 @@ internal fun AutoReservationEditDialog(
                         spacesCachedAt != null -> "历史房间目录，保存于 ${java.time.Instant.ofEpochMilli(spacesCachedAt).atZone(ZoneId.of("Asia/Shanghai")).format(DateTimeFormatter.ofPattern("MM-dd HH:mm"))}"
                         spacesReferenceDate != null -> "房间目录参考 $spacesReferenceDate 的查询结果"
                         else -> "房间目录不按预约目标日期筛选"
-                    }}，仅用于选房，不代表目标日期已开放或有空位。每次预约 1 至 4 小时。",
+                    }}，仅用于选房，不代表目标日期已开放或有空位。候选时长按所选房型校验。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

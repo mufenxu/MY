@@ -14,6 +14,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import cn.pxyb.mycontrol.data.ExpenseCategory
+import cn.pxyb.mycontrol.data.ExpenseEntry
+import cn.pxyb.mycontrol.data.ExpenseKind
+import cn.pxyb.mycontrol.data.canMatchExpense
+import cn.pxyb.mycontrol.data.expenseCategoryLabel
 import cn.pxyb.mycontrol.data.formatExpenseAmount
 import cn.pxyb.mycontrol.ui.components.button.AppButton
 import cn.pxyb.mycontrol.ui.components.button.AppSecondaryButton
@@ -48,6 +52,8 @@ internal fun LazyListScope.expenseImportContent(
   }
 
   val selected = preview.entries.count { it.sourceKey !in state.excludedImports }
+  val manualByAmount = state.entries.asSequence().filter { it.sourceKey == null && it.kind == ExpenseKind.Spending }
+    .groupBy { it.date to it.amountCents }
   item(key = "import-summary") {
     AppPanel {
       Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -56,10 +62,6 @@ internal fun LazyListScope.expenseImportContent(
           style = MaterialTheme.typography.bodyMedium)
         Text("收入、退款、未付款及缺少有效金额或单号的记录计入跳过。",
           style = MaterialTheme.typography.bodySmall)
-        if (state.settings.accounts.isNotEmpty()) {
-          ExpenseAccountChoice("本次导入的付款账户", state.settings.accounts, state.importAccountId, !state.busy,
-            onSelect = ledger::setImportAccount)
-        }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
           AppSecondaryButton("取消", ledger::discardImport, Modifier.weight(1f), enabled = !state.busy)
           AppButton("导入 ${selected} 笔", ledger::confirmImport, Modifier.weight(1f),
@@ -68,9 +70,26 @@ internal fun LazyListScope.expenseImportContent(
       }
     }
   }
+  if (state.settings.accounts.isNotEmpty()) {
+    items(preview.entries.groupingBy(ExpenseEntry::paymentMethod).eachCount().entries.toList(), key = { "payment-${it.key}" }) { (group, count) ->
+      ExpenseAccountChoice(
+        "${group.ifBlank { "未注明付款方式" }} · $count 笔",
+        state.settings.accounts, state.importAccounts[group], !state.busy,
+      ) { ledger.setImportAccount(group, it) }
+    }
+  }
   items(preview.entries, key = { requireNotNull(it.sourceKey) }) { entry ->
     val key = requireNotNull(entry.sourceKey)
     val included = key !in state.excludedImports
+    val chosenAccount = state.importAccounts[entry.paymentMethod]
+    val chosenMatch = state.importMatches[key]
+    val occupied = state.importMatches.asSequence().filter { it.key != key && it.key !in state.excludedImports }
+      .map { it.value }.toSet()
+    val incoming = entry.copy(accountId = chosenAccount)
+    val merchant = entry.note.substringBefore(" · ").trim()
+    val candidates = manualByAmount[entry.date to entry.amountCents].orEmpty()
+      .filter { it.backupId !in occupied && incoming.canMatchExpense(it) }
+      .sortedByDescending { merchant.isNotBlank() && it.note.contains(merchant, ignoreCase = true) }
     AppPanel {
       Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         AppActionRow(
@@ -83,8 +102,15 @@ internal fun LazyListScope.expenseImportContent(
             )
           },
         )
-        ExpenseCategoryChoice(categories, entry.categoryId, included && !state.busy) {
-          ledger.setImportCategory(key, it)
+        if (candidates.isNotEmpty()) {
+          ExpenseChoice("疑似已手记", chosenMatch, listOf(null to "作为新账目导入") + candidates.map {
+            it.backupId to it.note.ifBlank { categories.expenseCategoryLabel(it.categoryId) }
+          }, included && !state.busy) { ledger.setImportMatch(key, it) }
+        }
+        if (chosenMatch == null) {
+          ExpenseCategoryChoice(categories, entry.categoryId, included && !state.busy) {
+            ledger.setImportCategory(key, it)
+          }
         }
       }
     }

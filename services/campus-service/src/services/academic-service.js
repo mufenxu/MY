@@ -1,10 +1,12 @@
 import { isTimetableCacheFresh } from "../lib/timetable-cache.js";
+import { refreshCachedAcademicWeek } from "../lib/academic-calendar.js";
 import {
   ACADEMIC_TIMETABLE_SOURCES,
   JWXS_ACADEMIC_STATUS_URL,
   JWXS_EVALUATION_INDEX_URL,
   JWXS_EVALUATION_LIST_URL,
   JWXS_EVALUATION_SAVE_URL,
+  JWXS_EXPERIMENTS_URL,
   JWXS_FREE_CLASSROOM_INDEX_URL,
   JWXS_FREE_CLASSROOM_TODAY_URL,
   JWXS_GPA_HOME_URL,
@@ -19,6 +21,7 @@ import { cookieHeaderFor, mergeSessionJars } from "../lib/session-jar.js";
 import { HttpError } from "../lib/http.js";
 import { discardUpstreamResponse } from "../lib/upstream-response.js";
 import {
+  mergeAcademicExperiments,
   normalizeFreeClassroomPayload,
   normalizeHtmlText,
   parseAcademicCurriculumPayload,
@@ -1258,7 +1261,7 @@ export function createAcademicService({
         warm = null;
       }
       if (warm && academicTimetableCacheFresh(warm)) {
-        return { ...warm, live: true, cached: true };
+        return { ...refreshCachedAcademicWeek(warm), live: true, cached: true };
       }
     }
     try {
@@ -1274,6 +1277,23 @@ export function createAcademicService({
       } catch (jsonError) {
         parsed = parseAcademicTimetable(page.html, page.finalUrl, source);
         if (!parsed.courses.length) throw jsonError;
+      }
+      if (source.key === "current") {
+        try {
+          const jar = await readSessionJar();
+          const payload = await requestAcademicEvaluationJson(jar, JWXS_EXPERIMENTS_URL, {
+            body: new URLSearchParams({ zxjxjhh: "" }),
+            referer: source.pageUrl
+          });
+          if (Number(payload?.status) !== 200 || !Array.isArray(payload.data)) {
+            throw new HttpError(502, "学校实验课接口未返回有效结果。");
+          }
+          parsed = { ...mergeAcademicExperiments(parsed, payload.data), experimentStatus: "synced" };
+          await saveSessionJar(jar);
+        } catch (error) {
+          parsed.experimentStatus = "unavailable";
+          logger.warn("academic_experiments_sync_failed", { userId: currentUserId(), code: error.code || null });
+        }
       }
       let schoolCalendar = null;
       try {
@@ -1308,7 +1328,7 @@ export function createAcademicService({
       const cached = await readAcademicTimetableCache(source);
       if (cached) {
         return {
-          ...cached,
+          ...refreshCachedAcademicWeek(cached),
           live: false,
           staleReason: error.message || "教务系统实时同步失败"
         };

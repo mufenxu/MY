@@ -230,9 +230,28 @@ data class CampusReservationTimeWindow(
 )
 
 @Immutable
+data class CampusReservationBookingPolicy(
+    val minPeople: Int = 1,
+    val maxPeople: Int = 1,
+    val minMinutes: Int = 60,
+    val maxMinutes: Int = 240,
+    val advanceDays: Int = 3,
+    val requiresOfficial: Boolean = false,
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("minPeople", minPeople)
+        .put("maxPeople", maxPeople)
+        .put("minMinutes", minMinutes)
+        .put("maxMinutes", maxMinutes)
+        .put("advanceDays", advanceDays)
+        .put("requiresOfficial", requiresOfficial)
+}
+
+@Immutable
 data class CampusReservationSpace(
     val id: Int,
     val name: String,
+    val bookingPolicy: CampusReservationBookingPolicy? = null,
 )
 
 @Immutable
@@ -258,6 +277,7 @@ data class CampusReservationRequest(
     val content: String,
     val mobile: String,
     val open: Boolean = false,
+    val participants: String = "",
 )
 
 @Immutable
@@ -472,6 +492,7 @@ data class CampusAutoReservationCandidate(
     val areaId: Int,
     val startTime: String = "09:00",
     val endTime: String = "11:00",
+    val participants: String = "",
 )
 
 @Immutable
@@ -592,7 +613,7 @@ class PersonalWorkspaceStore(context: Context) {
                 spaces = json.optJSONArray("spaces").objects().mapNotNull { room ->
                     val id = room.optInt("id")
                     val name = room.optString("name")
-                    if (id > 0 && name.isNotBlank()) CampusReservationSpace(id, name) else null
+                    if (id > 0 && name.isNotBlank()) room.toCampusReservationSpace() else null
                 },
                 savedAtMillis = json.optLong("savedAtMillis"),
             )
@@ -604,7 +625,7 @@ class PersonalWorkspaceStore(context: Context) {
         val json = JSONObject()
             .put("savedAtMillis", System.currentTimeMillis())
             .put("spaces", JSONArray().apply {
-                spaces.forEach { put(JSONObject().put("id", it.id).put("name", it.name)) }
+                spaces.forEach { put(JSONObject().put("id", it.id).put("name", it.name).put("bookingPolicy", it.bookingPolicy?.toJson())) }
             })
         codec.write(key, json.toString())
     }

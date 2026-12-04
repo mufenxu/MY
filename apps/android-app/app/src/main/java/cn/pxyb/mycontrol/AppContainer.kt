@@ -38,7 +38,11 @@ class AppContainer(private val application: Application) {
 
     internal val expenseLedgerStore by lazy { ExpenseLedgerStore(application) }
 
-    internal val expenseLedgerRepository by lazy { ExpenseLedgerRepository(api, expenseLedgerStore) }
+    internal val expenseLedgerRepository by lazy {
+        ExpenseLedgerRepository(api, expenseLedgerStore) { scope, snapshot ->
+            ExpenseCreditReminderScheduler.schedule(application, scope, snapshot)
+        }
+    }
 
     val assistantPreferences: AssistantPreferences by lazy { AssistantPreferences(application) }
 

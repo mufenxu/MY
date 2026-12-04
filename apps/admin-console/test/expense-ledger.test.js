@@ -9,6 +9,7 @@ import { withFetchServer } from '../test-support/fetch-server.js';
 
 const path = '/api/platform/v1/expense-ledgers/me';
 const accountPath = '/api/platform/v2/expense-ledgers/me';
+const trackingPath = '/api/platform/v3/expense-ledgers/me';
 const migrationId = 'e'.repeat(32);
 const entry = {
   id: 'a'.repeat(32), date: '2026-11-01', amountCents: 2500, category: 'Food',
@@ -117,5 +118,32 @@ test('expense ledgers persist per account with atomic revisions and idempotent l
     assert.equal((await request(origin, 'bob', downgrade, accountPath)).status, 426);
     assert.deepEqual((await (await request(origin, 'bob', undefined, accountPath)).json()).data.ledger, versionThree);
     assert.deepEqual((await (await request(origin, 'alice')).json()).data.ledger, ledger([]));
+
+    const trackingRead = await request(origin, 'bob', undefined, trackingPath);
+    assert.equal(trackingRead.status, 200);
+    assert.deepEqual((await trackingRead.json()).data.ledger, versionThree);
+    const card = { ...bank, type: 'CreditCard' };
+    const versionFour = {
+      ...versionThree,
+      version: 4,
+      settings: {
+        ...versionThree.settings,
+        accounts: [wallet, card],
+        tracking: {
+          tags: [{ expenseId: entry.id, tags: ['旅行'] }],
+          receivables: [{ expenseId: entry.id, kind: 'Advance', expectedCents: 1500, note: '朋友' }],
+          creditBills: [{ id: 'f'.repeat(32), accountId: card.id, statementDate: '2026-11-01',
+            dueDate: '2026-11-20', amountCents: 2000, reminderDays: 3, paymentIds: [transfer.id] }],
+          balanceChecks: [{ accountId: wallet.id, date: '2026-11-30', actualCents: 8500 }],
+        },
+      },
+    };
+    const invalidTracking = structuredClone(versionFour);
+    invalidTracking.settings.tracking.creditBills[0].paymentIds = [entry.id];
+    assert.equal((await request(origin, 'bob', { revision: 2, ledger: invalidTracking }, trackingPath)).status, 400);
+    assert.equal((await request(origin, 'bob', { revision: 2, ledger: versionFour }, trackingPath)).status, 200);
+    assert.equal((await request(origin, 'bob', undefined, accountPath)).status, 426);
+    assert.equal((await request(origin, 'bob', { revision: 3, ledger: versionThree }, trackingPath)).status, 426);
+    assert.deepEqual((await (await request(origin, 'bob', undefined, trackingPath)).json()).data.ledger, versionFour);
   });
 });

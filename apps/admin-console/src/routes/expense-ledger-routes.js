@@ -5,6 +5,7 @@ import contract from '../../../../packages/api-contract/index.cjs';
 
 export const EXPENSE_LEDGER_PATH = '/api/platform/v1/expense-ledgers/me';
 export const EXPENSE_ACCOUNTS_LEDGER_PATH = '/api/platform/v2/expense-ledgers/me';
+export const EXPENSE_TRACKING_LEDGER_PATH = '/api/platform/v3/expense-ledgers/me';
 export const EXPENSE_LEDGER_BYTES = 16 * 1024 * 1024;
 const gzipLedger = promisify(gzip);
 const gunzipLedger = promisify(gunzip);
@@ -32,9 +33,11 @@ function date(value) {
   return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
 }
 
-function ledgerSettings(settings, hasAccounts) {
+function ledgerSettings(settings, version) {
+  const hasAccounts = version >= 3;
   const settingsFields = ['categories', 'templates', 'recurring', 'budgets', 'skippedBills', 'budgetWarnings'];
   if (hasAccounts) settingsFields.push('accounts');
+  if (version >= 4) settingsFields.push('tracking');
   if (!fields(settings, settingsFields)
     || !list(settings.categories, (row) => fields(row, ['id', 'name', 'archived'])
       && (defaultCategories.includes(row.id) || matches(row.id, stableId))
@@ -50,7 +53,7 @@ function ledgerSettings(settings, hasAccounts) {
     && Number.isSafeInteger(row.openingBalanceCents) && Math.abs(row.openingBalanceCents) <= maxCents)
     || !unique(rows, (row) => row.id)) return false;
   const accounts = new Map(rows.map((row) => [row.id, row]));
-  if (hasAccounts && accounts.size === 0) return false;
+  if (version === 3 && accounts.size === 0) return false;
   const preset = (row) => matches(row.id, stableId) && text(row.name, 30) && row.name.trim()
     && amount(row.amountCents) && categories.has(row.category) && text(row.payment, 60) && text(row.note, 200)
     && (!hasAccounts || row.accountId === null || accounts.has(row.accountId));
@@ -85,11 +88,46 @@ function validEntryAccounts(row, accounts) {
   return account && row.date >= account.openingDate;
 }
 
-function validLedger(ledger, legacy) {
+function validTracking(tracking, entries, accounts) {
+  if (!fields(tracking, ['tags', 'receivables', 'creditBills', 'balanceChecks'])) return false;
+  const seenPayments = new Set();
+  return list(tracking.tags, (row) => fields(row, ['expenseId', 'tags']) && entries.has(row.expenseId)
+    && list(row.tags, (tag) => text(tag, 20) && tag.trim() === tag && tag.length > 0 && !/[，,]/.test(tag))
+    && row.tags.length > 0 && row.tags.length <= 10 && unique(row.tags, (tag) => tag))
+    && unique(tracking.tags, (row) => row.expenseId)
+    && list(tracking.receivables, (row) => {
+      if (!fields(row, ['expenseId', 'kind', 'expectedCents', 'note'])) return false;
+      const expense = entries.get(row.expenseId);
+      return expense?.kind === 'Spending' && amount(row.expectedCents) && row.expectedCents <= expense.amountCents
+        && ['Reimbursement', 'Advance'].includes(row.kind) && text(row.note, 80);
+    })
+    && unique(tracking.receivables, (row) => row.expenseId)
+    && list(tracking.creditBills, (row) => fields(row,
+      ['id', 'accountId', 'statementDate', 'dueDate', 'amountCents', 'reminderDays', 'paymentIds'])
+      && matches(row.id, stableId) && accounts.get(row.accountId)?.type === 'CreditCard'
+      && date(row.statementDate) && date(row.dueDate) && row.dueDate >= row.statementDate && amount(row.amountCents)
+      && (row.reminderDays === null || (Number.isInteger(row.reminderDays) && row.reminderDays >= 0 && row.reminderDays <= 30))
+      && list(row.paymentIds, (id) => {
+        const payment = entries.get(id);
+        if (seenPayments.has(id) || payment?.kind !== 'Transfer' || payment.targetAccountId !== row.accountId
+          || payment.date < row.statementDate) return false;
+        seenPayments.add(id);
+        return true;
+      }))
+    && unique(tracking.creditBills, (row) => row.id)
+    && unique(tracking.creditBills, (row) => row.accountId + ':' + row.statementDate)
+    && list(tracking.balanceChecks, (row) => fields(row, ['accountId', 'date', 'actualCents'])
+      && accounts.has(row.accountId) && date(row.date) && row.date >= accounts.get(row.accountId).openingDate
+      && Number.isSafeInteger(row.actualCents) && Math.abs(row.actualCents) <= maxCents)
+    && unique(tracking.balanceChecks, (row) => row.accountId + ':' + row.date.slice(0, 7));
+}
+
+function validLedger(ledger, maximumVersion) {
   if (!fields(ledger, ['format', 'version', 'expenses', 'settings'])
-    || ledger.format !== 'my-expense-ledger' || (ledger.version !== 2 && (legacy || ledger.version !== 3))) return false;
-  const hasAccounts = ledger.version === 3;
-  const settings = ledgerSettings(ledger.settings, hasAccounts);
+    || ledger.format !== 'my-expense-ledger'
+    || !Number.isInteger(ledger.version) || ledger.version < 2 || ledger.version > maximumVersion) return false;
+  const hasAccounts = ledger.version >= 3;
+  const settings = ledgerSettings(ledger.settings, ledger.version);
   if (!settings) return false;
   const { categories, accounts } = settings;
   const entryFields = ['id', 'date', 'amountCents', 'category', 'note', 'payment', 'kind', 'parent', 'source'];
@@ -118,7 +156,8 @@ function validLedger(ledger, legacy) {
       || row.category !== original.category || row.payment !== original.payment) return false;
     returned.set(row.parent, total);
   }
-  return true;
+  return ledger.version < 4 || validTracking(ledger.settings.tracking,
+    new Map(ledger.expenses.map((row) => [row.id, row])), accounts);
 }
 
 function fail(req, res, code, field) {
@@ -131,12 +170,12 @@ function fail(req, res, code, field) {
 
 export function registerExpenseLedgerRoutes(app, { mongoClient, requireConsoleRequest }) {
   const collection = mongoClient?.db(process.env.PLATFORM_MONGODB_DATABASE || 'platform_app').collection('expense_ledgers');
-  const paths = [EXPENSE_LEDGER_PATH, EXPENSE_ACCOUNTS_LEDGER_PATH];
-  const isLegacy = (req) => req.path.split('/')[3]?.toLowerCase() === 'v1';
+  const paths = [EXPENSE_LEDGER_PATH, EXPENSE_ACCOUNTS_LEDGER_PATH, EXPENSE_TRACKING_LEDGER_PATH];
+  const maximumVersion = (req) => Number(req.path.split('/')[3].slice(1)) + 1;
   app.get(paths, async (req, res) => {
     if (!collection) return fail(req, res, 'SERVICE_UNAVAILABLE');
     const current = await collection.findOne({ _id: req.consoleUser.username }, { promoteBuffers: true });
-    if (current?.formatVersion === 3 && isLegacy(req)) return fail(req, res, 'EXPENSE_LEDGER_UPGRADE_REQUIRED');
+    if (current?.formatVersion > maximumVersion(req)) return fail(req, res, 'EXPENSE_LEDGER_UPGRADE_REQUIRED');
     const ledger = current
       ? JSON.parse(await gunzipLedger(current.ledger, { maxOutputLength: EXPENSE_LEDGER_BYTES }))
       : null;
@@ -156,11 +195,11 @@ export function registerExpenseLedgerRoutes(app, { mongoClient, requireConsoleRe
     }
     const _id = req.consoleUser.username;
     const current = await collection.findOne({ _id }, { projection: { revision: 1, migrations: 1, formatVersion: 1 } });
-    const legacy = isLegacy(req);
-    if (current?.formatVersion === 3 && (legacy || input.ledger?.version !== 3)) {
+    const maxVersion = maximumVersion(req);
+    if (current?.formatVersion > maxVersion || current?.formatVersion > input.ledger?.version) {
       return fail(req, res, 'EXPENSE_LEDGER_UPGRADE_REQUIRED');
     }
-    if (!validLedger(input.ledger, legacy)) return fail(req, res, 'VALIDATION_FAILED', 'body.ledger');
+    if (!validLedger(input.ledger, maxVersion)) return fail(req, res, 'VALIDATION_FAILED', 'body.ledger');
     const migrations = current?.migrations ?? [];
     if ((current?.revision ?? 0) !== input.revision || migrations.includes(migrationId)) {
       return fail(req, res, 'CONFLICT');

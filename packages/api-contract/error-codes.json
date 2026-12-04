@@ -25,7 +25,7 @@
   "ROUTE_NOT_FOUND": { "http": 404, "zh": "接口不存在。" },
   "NOT_FOUND": { "http": 404, "zh": "资源不存在。" },
   "CONFLICT": { "http": 409, "zh": "数据状态已变化，请刷新后重试。" },
-  "EXPENSE_LEDGER_UPGRADE_REQUIRED": { "http": 426, "zh": "此账本已启用资金账户，请更新 MY App 后继续使用。" },
+  "EXPENSE_LEDGER_UPGRADE_REQUIRED": { "http": 426, "zh": "此账本已使用新版账本功能，请更新 MY App 后继续使用。" },
   "DUPLICATE_KEY": { "http": 409, "zh": "数据已存在，不能重复创建。" },
   "ORDER_IDEMPOTENCY_CONFLICT": { "http": 409, "zh": "同一幂等键不能用于不同的订单内容。" },
   "PRECONDITION_REQUIRED": { "http": 428, "zh": "缺少 If-Match 版本标识，请先读取最新数据。" },

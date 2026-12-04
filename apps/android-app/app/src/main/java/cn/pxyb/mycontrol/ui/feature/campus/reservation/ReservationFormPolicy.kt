@@ -59,8 +59,8 @@ internal const val CAMPUS_LIBROOM_MAX_END_TIME = "21:45"
 
 internal const val CAMPUS_LIBROOM_TIME_STEP_MINUTES = 15
 
-internal fun isReservationDurationValid(startTime: String, endTime: String): Boolean {
+internal fun isReservationDurationValid(startTime: String, endTime: String, minMinutes: Int = 60, maxMinutes: Int = 240): Boolean {
     val start = parseTimeMinutes(startTime, allowEndOfDay = true) ?: return false
     val end = parseTimeMinutes(endTime, allowEndOfDay = true) ?: return false
-    return start in 480..1305 && end in 480..1305 && (end - start in 60..240)
+    return start in 480..1305 && end in 480..1305 && (end - start in minMinutes..maxMinutes)
 }

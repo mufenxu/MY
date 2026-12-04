@@ -417,6 +417,7 @@ class CampusRepository internal constructor(private val http: PlatformHttpClient
         .put("content", content)
         .put("mobile", mobile)
         .put("open", open)
+        .put("participants", participants)
 
     suspend fun campusMyReservations(): List<CampusMyReservation> = withContext(Dispatchers.IO) {
         val response = http.execute(CAMPUS_LIBROOM_RESERVATIONS_PATH)

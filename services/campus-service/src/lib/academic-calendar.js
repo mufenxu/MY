@@ -68,15 +68,45 @@ function dateFromLocalEpochDay(epochDay, time) {
   return new Date((epochDay * DAY_MS) + (time.hours * 60 + time.minutes) * 60_000 - SHANGHAI_OFFSET_MS);
 }
 
+function officialAcademicWeek(timetable, now) {
+  const termStart = timetableTermStartEpochDay(timetable);
+  if (termStart === null) return null;
+  const offset = localEpochDay(shanghaiDateParts(now)) - termStart;
+  const week = Math.floor(offset / 7) + 1;
+  const teachingWeeks = Number(timetable.schoolCalendar.teachingWeeks);
+  return week < 1 || (teachingWeeks > 0 && week > teachingWeeks) ? 0 : week;
+}
+
 function currentAcademicWeek(timetable, { now = new Date() } = {}) {
+  const officialWeek = officialAcademicWeek(timetable, now);
+  if (officialWeek !== null) return officialWeek;
   const text = `${timetable?.currentCalendarText || ""} ${timetable?.termText || ""}`;
   const match = /第\s*(\d+)\s*周/.exec(text);
   if (match) return Number(match[1]);
 
-  const termStart = timetableTermStartEpochDay(timetable) ?? inferredTermStartEpochDay(timetable?.termInfo);
+  const termStart = inferredTermStartEpochDay(timetable?.termInfo);
   if (!Number.isFinite(termStart)) return 0;
   const currentEpochDay = localEpochDay(shanghaiDateParts(now));
   return Math.max(1, Math.floor((currentEpochDay - termStart) / 7) + 1);
+}
+
+export function refreshCachedAcademicWeek(timetable, now = new Date()) {
+  const calendar = timetable.schoolCalendar;
+  const week = officialAcademicWeek(timetable, now);
+  if (week === null) return timetable;
+  const { year, month, day } = shanghaiDateParts(now);
+  const today = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  const activeEvent = (calendar.events || []).find((event) => event.startDate <= today && today <= event.endDate) || null;
+  const sameDay = String(timetable.cachedAt || "").length > 0
+    && Date.parse(timetable.cachedAt) >= Date.parse(`${today}T00:00:00+08:00`);
+  const isHoliday = !week || (sameDay && calendar.statusCode === "0")
+    || Boolean(activeEvent && /假|节|休/.test(activeEvent.label) && !/补班/.test(activeEvent.label));
+  const statusText = isHoliday ? "假期" : `第${week}教学周`;
+  return {
+    ...timetable,
+    currentCalendarText: `${calendar.academicYear} ${calendar.season} ${week ? `第${week}周` : statusText}`,
+    schoolCalendar: { ...calendar, currentWeek: week || null, isHoliday, statusText, activeEvent }
+  };
 }
 
 function courseTimeRange(course, sectionTimes = []) {
@@ -106,15 +136,14 @@ export function buildCourseOccurrences(timetable, {
   from = new Date(now.getTime() - DEFAULT_WINDOW_PAST_DAYS * DAY_MS),
   to = new Date(now.getTime() + DEFAULT_WINDOW_FUTURE_DAYS * DAY_MS)
 } = {}) {
-  const currentWeek = currentAcademicWeek(timetable, { now });
-  if (!currentWeek) return [];
-
   const currentEpochDay = localEpochDay(shanghaiDateParts(now));
   const termStart = timetableTermStartEpochDay(timetable);
+  const currentWeek = currentAcademicWeek(timetable, { now });
+  if (!currentWeek && !Number.isFinite(termStart)) return [];
   const utcDay = new Date(currentEpochDay * DAY_MS).getUTCDay();
-  const currentMonday = Number.isFinite(termStart)
-    ? termStart + ((currentWeek - 1) * 7)
-    : currentEpochDay - ((utcDay + 6) % 7);
+  const firstMonday = Number.isFinite(termStart)
+    ? termStart
+    : currentEpochDay - ((utcDay + 6) % 7) - ((currentWeek - 1) * 7);
   const sectionTimes = Array.isArray(timetable?.sectionTimes) ? timetable.sectionTimes : [];
   const courses = Array.isArray(timetable?.courses) ? timetable.courses : [];
   const occurrences = [];
@@ -125,7 +154,7 @@ export function buildCourseOccurrences(timetable, {
     if (!Number.isInteger(day) || day < 1 || day > 7 || !time) continue;
 
     for (const week of courseWeeks(course, currentWeek)) {
-      const eventEpochDay = currentMonday + ((week - currentWeek) * 7) + day - 1;
+      const eventEpochDay = firstMonday + ((week - 1) * 7) + day - 1;
       const startAt = dateFromLocalEpochDay(eventEpochDay, time.start);
       const endAt = dateFromLocalEpochDay(eventEpochDay, time.end);
       if (endAt < from || startAt > to) continue;

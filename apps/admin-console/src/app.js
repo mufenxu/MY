@@ -3,7 +3,8 @@ import { registerQrLoginRoutes, registerQrApprovalRoutes } from './routes/qr-log
 import { registerAuthRoutes, registerLogoutRoute, registerReauthenticationRoutes } from './routes/auth-routes.js';
 import { createMemoryAuthenticatorVaultStore } from './authenticator-vault-store.js';
 import { registerAuthenticatorVaultRoutes } from './routes/authenticator-vault-routes.js';
-import { EXPENSE_ACCOUNTS_LEDGER_PATH, EXPENSE_LEDGER_BYTES, EXPENSE_LEDGER_PATH, registerExpenseLedgerRoutes } from './routes/expense-ledger-routes.js';
+import { EXPENSE_ACCOUNTS_LEDGER_PATH, EXPENSE_LEDGER_BYTES, EXPENSE_LEDGER_PATH, EXPENSE_TRACKING_LEDGER_PATH,
+  registerExpenseLedgerRoutes } from './routes/expense-ledger-routes.js';
 import { renderAppLoginErrorHtml } from './app-login-pages.js';
 import { registerExternalAppRoutes } from './routes/external-app-routes.js';
 import { registerNotificationRoutes } from './routes/notification-routes.js';
@@ -867,7 +868,7 @@ export function createApp({
   const defaultConsoleJsonParser = consoleJsonParser('128kb');
   const consoleUploadJsonParser = consoleJsonParser('16mb');
   const expenseLedgerJsonParser = consoleJsonParser(EXPENSE_LEDGER_BYTES + 1024);
-  app.put([EXPENSE_LEDGER_PATH, EXPENSE_ACCOUNTS_LEDGER_PATH], expenseLedgerJsonParser);
+  app.put([EXPENSE_LEDGER_PATH, EXPENSE_ACCOUNTS_LEDGER_PATH, EXPENSE_TRACKING_LEDGER_PATH], expenseLedgerJsonParser);
   app.use((req, res, next) => (
     req.path === '/api/notifications/cmcc/media' ? consoleUploadJsonParser : defaultConsoleJsonParser
   )(req, res, next));

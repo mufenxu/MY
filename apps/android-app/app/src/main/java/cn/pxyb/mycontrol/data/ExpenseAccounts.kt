@@ -36,6 +36,9 @@ internal fun ExpenseLedgerSnapshot.saveAccount(account: ExpenseAccount): Expense
     account.openingDate.year !in 1..9999
   ) throw ExpenseLedgerException("请检查期初日期和期初余额。")
   val existing = settings.accounts.firstOrNull { it.id == account.id }
+  if (account.type != ExpenseAccountType.CreditCard && settings.tracking?.creditBills.orEmpty().any { it.accountId == account.id }) {
+    throw ExpenseLedgerException("此账户仍有关联的信用卡账单，请先处理账单。")
+  }
   val saved = existing?.copy(name = name, type = account.type, archived = account.archived) ?: account.copy(name = name)
   val accounts = if (existing == null) settings.accounts + saved
     else settings.accounts.map { if (it.id == saved.id) saved else it }

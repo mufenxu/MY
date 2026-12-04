@@ -9,7 +9,11 @@ import androidx.navigation.compose.composable
 import cn.pxyb.mycontrol.ui.feature.expenses.ExpenseAccountDetailsScreen
 import cn.pxyb.mycontrol.ui.feature.expenses.ExpenseAccountsScreen
 import cn.pxyb.mycontrol.ui.feature.expenses.ExpenseLedgerScreen
+import cn.pxyb.mycontrol.ui.feature.expenses.ExpenseReviewScreen
+import cn.pxyb.mycontrol.ui.feature.expenses.ExpenseReviewSection
+import cn.pxyb.mycontrol.ui.feature.expenses.ExpenseTool
 import cn.pxyb.mycontrol.ui.feature.expenses.ExpenseToolsScreen
+import java.time.YearMonth
 
 internal fun NavGraphBuilder.personalRoutes(shell: ShellRouteContext) {
   composable(AppRoute.ExpenseLedger) {
@@ -36,7 +40,28 @@ internal fun NavGraphBuilder.personalRoutes(shell: ShellRouteContext) {
     val ledger = shell.viewModel.expenseLedger
     val state by ledger.state.collectAsStateWithLifecycle()
     LaunchedEffect(ledger) { if (!state.loaded) ledger.load() }
-    ExpenseAccountDetailsScreen(state, ledger, shell.contentPadding, shell.navigateBackFromSubScreen)
+    ExpenseAccountDetailsScreen(state, ledger, shell.contentPadding, shell.navigateBackFromSubScreen) { entry ->
+      ledger.openReview(ExpenseReviewSection.Receivables, YearMonth.from(entry.date), entry.backupId)
+      shell.navigateToSubScreen(AppRoute.ExpenseReview)
+    }
+  }
+  composable(AppRoute.ExpenseReview) {
+    val ledger = shell.viewModel.expenseLedger
+    val state by ledger.state.collectAsStateWithLifecycle()
+    LaunchedEffect(ledger) { if (!state.loaded) ledger.load() }
+    ExpenseReviewScreen(state, ledger, shell.contentPadding, shell.navigateBackFromSubScreen,
+      onOpenUnlinked = { month ->
+        ledger.openAccountDetails(null, month)
+        shell.navigateToSubScreen(AppRoute.ExpenseAccountDetails)
+      },
+      onOpenRecurring = { month ->
+        ledger.openTool(ExpenseTool.Recurring, month, onlyDueInMonth = true)
+        shell.navigateToSubScreen(AppRoute.ExpenseTools)
+      },
+      onOpenAccount = { id ->
+        ledger.openAccountDetails(id)
+        shell.navigateToSubScreen(AppRoute.ExpenseAccountDetails)
+      })
   }
 }
 
@@ -66,6 +91,10 @@ private fun ExpenseLedgerRoute(shell: ShellRouteContext, showMonthDetails: Boole
       shell.navigateToSubScreen(AppRoute.ExpenseMonthDetails)
     },
     onOpenAccounts = { shell.navigateToSubScreen(AppRoute.ExpenseAccounts) },
+    onOpenReview = { section, month, expenseId ->
+      ledger.openReview(section, month, expenseId)
+      shell.navigateToSubScreen(AppRoute.ExpenseReview)
+    },
     reportMonth = state.reportMonth.takeIf { showMonthDetails },
   )
 }

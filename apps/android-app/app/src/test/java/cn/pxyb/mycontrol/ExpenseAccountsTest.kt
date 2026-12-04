@@ -70,11 +70,18 @@ class ExpenseAccountsTest {
         accountId = bank.id, targetAccountId = bank.id))
     }
 
-    val legacy = ExpenseLedgerSnapshot(listOf(ExpenseEntry(opening, 150, "Food", "", backupId = "f".repeat(32))))
+    val legacy = ExpenseLedgerSnapshot(listOf(
+      ExpenseEntry(opening, 150, "Food", "", backupId = "f".repeat(32), paymentMethod = "微信"),
+    ))
     val file = expenseBackupDocument(legacy)
     assertEquals(2, file.getInt("version"))
     val restored = refund.mergeBackup(parseExpenseBackupDocument(file)).snapshot
     assertNull(restored.entries.first { it.backupId == "f".repeat(32) }.accountId)
     assertEquals(9_100L, restored.balanceOf(bank, opening))
+    val month = YearMonth.from(opening)
+    val bankDetails = expenseLedgerSummary(restored.entries, opening, month, null, "", bank.id)
+    val unlinkedDetails = expenseLedgerSummary(restored.entries, opening, month, null, "", "")
+    assertEquals(purchase.entries, bankDetails.entriesByDate.getValue(opening))
+    assertEquals(legacy.entries, unlinkedDetails.entriesByDate.getValue(opening))
   }
 }

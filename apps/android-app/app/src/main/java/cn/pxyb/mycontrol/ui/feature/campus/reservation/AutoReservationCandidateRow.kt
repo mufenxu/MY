@@ -1,5 +1,7 @@
 package cn.pxyb.mycontrol.ui.feature.campus.reservation
 
+import cn.pxyb.mycontrol.ui.components.input.AppTextField
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -61,7 +63,7 @@ internal fun CandidateEditRow(
         spaces.isEmpty() -> "暂无候选研讨间"
         else -> "请选择研讨间"
     }
-    val spaceOptions = spaces.map { AppSelectOption(it.id, it.name) }.toMutableList().apply {
+    val spaceOptions = spaces.filter { it.bookingPolicy?.requiresOfficial != true }.map { AppSelectOption(it.id, it.name) }.toMutableList().apply {
         if (candidate.areaId > 0 && selectedSpace == null) {
             add(0, AppSelectOption(candidate.areaId, spaceName, "保留此前选择；目标日是否可约以学校执行结果为准"))
         }
@@ -175,6 +177,15 @@ internal fun CandidateEditRow(
                     value = candidate.endTime,
                     onClick = { pickingTimeTarget = "end" },
                     modifier = Modifier.weight(1f),
+                )
+            }
+            if ((selectedSpace?.bookingPolicy?.minPeople ?: 1) > 1 && selectedSpace?.bookingPolicy?.requiresOfficial != true) {
+                AppTextField(
+                    value = candidate.participants,
+                    onValueChange = { onUpdate(candidate.copy(participants = it)) },
+                    label = "参与成员学号",
+                    placeholder = "用逗号分隔",
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
         }

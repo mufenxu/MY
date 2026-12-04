@@ -15,6 +15,7 @@ internal data class CloudExpenseLedger(
 internal class ExpenseLedgerRepository(
   private val api: PlatformApi,
   private val store: ExpenseLedgerStore,
+  private val onSynchronized: (String, ExpenseLedgerSnapshot) -> Unit,
 ) {
   suspend fun load(account: String): CloudExpenseLedger = withAccount(account) {
     var cloud = fetch()
@@ -30,10 +31,17 @@ internal class ExpenseLedgerRepository(
       cloud = fetch()
       if (migrationId in cloud.migrations) cloud else migrate(cloud, legacy, migrationId)
     }
-  }
+  }.also { synchronized(account, it.snapshot) }
 
   suspend fun save(account: String, revision: Long, snapshot: ExpenseLedgerSnapshot): Long =
-    withAccount(account) { write(revision, snapshot).getLong("revision") }
+    withAccount(account) { write(revision, snapshot).getLong("revision") }.also { synchronized(account, snapshot) }
+
+  suspend fun readForReminder(account: String): ExpenseLedgerSnapshot = withAccount(account) { fetch().snapshot }
+
+  private suspend fun synchronized(account: String, snapshot: ExpenseLedgerSnapshot) = withContext(Dispatchers.IO) {
+    runCatching { onSynchronized(account, snapshot) }
+    Unit
+  }
 
   private suspend fun fetch(): CloudExpenseLedger {
     val data = api.http.execute(PATH).json.getJSONObject("data")
@@ -76,6 +84,6 @@ internal class ExpenseLedgerRepository(
     }
 
   private companion object {
-    const val PATH = "/api/platform/v2/expense-ledgers/me"
+    const val PATH = "/api/platform/v3/expense-ledgers/me"
   }
 }

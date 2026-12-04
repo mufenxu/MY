@@ -13,7 +13,6 @@ internal val defaultExpenseCategories = listOf(
   ExpenseCategory("Shopping", "购物"), ExpenseCategory("Daily", "日用"),
   ExpenseCategory("Entertainment", "娱乐"), ExpenseCategory(OTHER_EXPENSE_CATEGORY, "其他"),
 )
-internal val defaultExpensePayments = listOf("微信", "支付宝", "银行卡", "现金")
 
 internal data class ExpenseCategory(val id: String, val label: String, val archived: Boolean = false)
 
@@ -80,6 +79,7 @@ internal data class ExpenseLedgerSettings(
   val skippedBills: Set<String> = emptySet(),
   val budgetWarnings: Boolean = false,
   val accounts: List<ExpenseAccount> = emptyList(),
+  val tracking: ExpenseTracking? = null,
 ) {
   fun allCategories(): List<ExpenseCategory> =
     (defaultExpenseCategories + categories).associateBy(ExpenseCategory::id).values.toList()
@@ -152,13 +152,13 @@ internal fun expenseLedgerSummary(
   month: YearMonth,
   category: String?,
   noteQuery: String,
-  paymentMethod: String? = null,
+  accountFilter: String? = null,
 ): ExpenseLedgerSummary {
   val monthEntries = entries.filter { !it.kind.accountOnly && YearMonth.from(it.date) == month }
   val search = noteQuery.trim()
   val filtered = monthEntries.filter {
     (category == null || it.categoryId == category) &&
-      (paymentMethod == null || it.paymentMethod == paymentMethod) && it.note.contains(search, ignoreCase = true)
+      (accountFilter == null || it.accountId.orEmpty() == accountFilter) && it.note.contains(search, ignoreCase = true)
   }
   return ExpenseLedgerSummary(
     todayCents = entries.sumOf { if (it.date == today) it.netCents else 0L },
@@ -245,9 +245,10 @@ internal data class ExpenseRestoreResult(
   val skipped: Int,
   val conflicts: Int = 0,
   val settingsChanged: Boolean = false,
+  val matched: Int = 0,
 )
 
-internal fun ExpenseLedgerSnapshot.saveExpense(entry: ExpenseEntry): ExpenseLedgerSnapshot {
+internal fun ExpenseLedgerSnapshot.saveExpense(entry: ExpenseEntry, tags: Set<String>? = null): ExpenseLedgerSnapshot {
   val existing = entries.firstOrNull { it.backupId == entry.backupId }
   if (entry.backupId.isNotEmpty() && existing == null) throw ExpenseLedgerException("这笔记录已不存在。")
   val candidate = existing?.copy(
@@ -268,6 +269,10 @@ internal fun ExpenseLedgerSnapshot.saveExpense(entry: ExpenseEntry): ExpenseLedg
   ) throw ExpenseLedgerException("这期账单已处理。")
 
   val saved = if (candidate.kind == ExpenseKind.Spending) {
+    val receivable = settings.tracking?.receivables?.firstOrNull { it.expenseId == candidate.backupId }
+    if (receivable != null && receivable.expectedCents > candidate.amountCents) {
+      throw ExpenseLedgerException("请先更新待收款金额，再修改原支出金额。")
+    }
     val returns = entries.filter { it.parentBackupId == candidate.backupId }
     if (returns.sumOf(ExpenseEntry::amountCents) > candidate.amountCents || returns.any { it.date < candidate.date }) {
       throw ExpenseLedgerException("金额和日期需要与已登记的退款、报销相容。")
@@ -285,18 +290,24 @@ internal fun ExpenseLedgerSnapshot.saveExpense(entry: ExpenseEntry): ExpenseLedg
       else -> it
     }
   }
-  return copy(entries = updated.sortedByDescending(ExpenseEntry::date))
+  val snapshot = copy(entries = updated.sortedByDescending(ExpenseEntry::date)).cleanExpenseTracking()
+  return if (tags == null) snapshot else snapshot.withExpenseTags(saved.backupId, tags)
 }
 
 internal fun ExpenseLedgerSnapshot.removeExpense(id: String): ExpenseLedgerSnapshot {
   if (entries.any { it.parentBackupId == id }) {
     throw ExpenseLedgerException("请先删除这笔支出关联的退款和报销。")
   }
-  return copy(entries = entries.filterNot { it.backupId == id })
+  return copy(entries = entries.filterNot { it.backupId == id }).cleanExpenseTracking()
 }
 
-internal fun ExpenseLedgerSnapshot.importExpenses(imported: List<ExpenseEntry>): ExpenseRestoreResult {
+internal fun ExpenseLedgerSnapshot.importExpenses(
+  imported: List<ExpenseEntry>,
+  matches: Map<String, String> = emptyMap(),
+): ExpenseRestoreResult {
   val known = entries.mapNotNullTo(HashSet(), ExpenseEntry::sourceKey)
+  val manual = entries.filter { it.kind == ExpenseKind.Spending && it.sourceKey == null }.associateBy(ExpenseEntry::backupId)
+  val linked = HashMap<String, ExpenseEntry>()
   val accounts = settings.accounts.associateBy(ExpenseAccount::id)
   val added = buildList {
     for (entry in imported) {
@@ -304,15 +315,30 @@ internal fun ExpenseLedgerSnapshot.importExpenses(imported: List<ExpenseEntry>):
       entry.validateAccountLinks(accounts)
       if (accounts[entry.accountId]?.archived == true) throw ExpenseLedgerException("请选择可用的资金账户。")
       check(entry.backupId.isEmpty() && entry.kind == ExpenseKind.Spending && entry.sourceKey != null)
-      if (known.add(entry.sourceKey)) add(entry.copy(backupId = newExpenseId()))
+      if (!known.add(entry.sourceKey)) continue
+      val matchId = matches[entry.sourceKey]
+      if (matchId == null) {
+        add(entry.copy(backupId = newExpenseId()))
+      } else {
+        val existing = manual[matchId]
+        if (existing == null || matchId in linked || !entry.canMatchExpense(existing)) {
+          throw ExpenseLedgerException("匹配的手记账目已变化，请重新选择。")
+        }
+        linked[matchId] = existing.copy(sourceKey = entry.sourceKey, accountId = existing.accountId ?: entry.accountId)
+      }
     }
   }
   return ExpenseRestoreResult(
-    copy(entries = (added.asReversed() + entries).sortedByDescending(ExpenseEntry::date)),
+    copy(entries = (added.asReversed() + entries.map { linked[it.backupId] ?: it }).sortedByDescending(ExpenseEntry::date)),
     added.size,
-    imported.size - added.size,
+    imported.size - added.size - linked.size,
+    matched = linked.size,
   )
 }
+
+internal fun ExpenseEntry.canMatchExpense(manual: ExpenseEntry): Boolean =
+  manual.sourceKey == null && manual.kind == ExpenseKind.Spending && date == manual.date &&
+    amountCents == manual.amountCents && (accountId == null || manual.accountId == null || accountId == manual.accountId)
 
 internal fun ExpenseLedgerSnapshot.mergeBackup(backup: ExpenseLedgerSnapshot): ExpenseRestoreResult {
   val mergedSettings = settings.copy(
@@ -365,10 +391,9 @@ internal fun ExpenseLedgerSnapshot.mergeBackup(backup: ExpenseLedgerSnapshot): E
     }
   }
   val combined = backup.entries.mapNotNull { added[it.backupId] } + entries
-  return ExpenseRestoreResult(
-    ExpenseLedgerSnapshot(combined.sortedByDescending(ExpenseEntry::date), mergedSettings),
-    added.size, skipped, conflicts, mergedSettings != settings,
-  )
+  val restored = ExpenseLedgerSnapshot(combined.sortedByDescending(ExpenseEntry::date), mergedSettings)
+    .cleanExpenseTracking(backup.settings.tracking)
+  return ExpenseRestoreResult(restored, added.size, skipped, conflicts, restored.settings != settings)
 }
 
 private fun ExpenseEntry.linkTo(original: ExpenseEntry) = copy(

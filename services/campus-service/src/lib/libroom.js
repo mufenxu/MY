@@ -364,7 +364,31 @@ function dateDelta(date, today) {
   return Number.isFinite(start) && Number.isFinite(target) ? Math.round((target - start) / 86_400_000) : NaN;
 }
 
-export function normalizeReservationInput(input = {}, { now = new Date() } = {}) {
+export function libroomBookingPolicy(space = {}) {
+  const minPeople = Number(space.minPerson);
+  const maxPeople = Number(space.maxPerson);
+  if (!Number.isInteger(minPeople) || minPeople < 1 || !Number.isInteger(maxPeople) || maxPeople < minPeople) return null;
+  const conference = maxPeople > 10;
+  return {
+    minPeople,
+    maxPeople,
+    minMinutes: Number(space.minTime) || 60,
+    maxMinutes: Number(space.maxTime) || (maxPeople === 1 || conference ? 240 : 120),
+    advanceDays: conference ? 30 : 3,
+    requiresOfficial: conference || Number(space.earlierPeriods || 0) !== 0 || Number(space.readonlyTitle || 0) === 1
+  };
+}
+
+export function normalizeLibroomParticipants(value = []) {
+  const participants = [...new Set((Array.isArray(value) ? value : String(value).split(/[,，\s]+/))
+    .map((item) => String(item).trim()).filter(Boolean))];
+  if (participants.length > 24 || participants.some((id) => !/^[a-zA-Z0-9_-]{1,32}$/.test(id))) {
+    fail(400, "请填写有效的参与成员学号。", "INVALID_RESERVATION_SPACE");
+  }
+  return participants;
+}
+
+export function normalizeReservationInput(input = {}, { now = new Date(), policy = null, preliminary = false } = {}) {
   const areaId = Number(input.areaId ?? input.area_id);
   const date = String(input.date || input.start_date || "").trim();
   const startTime = String(input.startTime || input.start_time || "").trim();
@@ -380,14 +404,27 @@ export function normalizeReservationInput(input = {}, { now = new Date() } = {})
     fail(400, "预约日期格式不正确。", "INVALID_RESERVATION_DATE");
   }
   const delta = dateDelta(date, localDate(now));
-  if (!Number.isInteger(delta) || delta < 0 || delta > 3) {
-    fail(400, "预约日期必须是今天起 3 日内。", "RESERVATION_DATE_OUT_OF_RANGE");
+  const advanceDays = preliminary ? 30 : (policy?.advanceDays ?? 3);
+  if (!Number.isInteger(delta) || delta < 0 || delta > advanceDays) {
+    fail(400, `预约日期必须在未来 ${advanceDays} 天内（含今天）。`, "RESERVATION_DATE_OUT_OF_RANGE");
   }
   if (start === null || end === null || end <= start) fail(400, "预约时间不正确。", "INVALID_RESERVATION_TIME");
   if (start < LIBROOM_BOOKABLE_START_MINUTE || end > LIBROOM_BOOKABLE_END_MINUTE) {
     fail(400, "可预约时间为 08:00 至 21:45。", "RESERVATION_TIME_OUT_OF_RANGE");
   }
-  if (end - start < 60 || end - start > 240) fail(400, "预约时长需为 1 至 4 小时。", "INVALID_RESERVATION_DURATION");
+  const minMinutes = policy?.minMinutes ?? 60;
+  const maxMinutes = policy?.maxMinutes ?? 240;
+  if (end - start < minMinutes || end - start > maxMinutes) {
+    const message = policy ? `该空间的预约时长需为 ${minMinutes} 至 ${maxMinutes} 分钟。` : "预约时长需为 1 至 4 小时。";
+    fail(400, message, "INVALID_RESERVATION_DURATION");
+  }
+  if (policy?.requiresOfficial) {
+    fail(400, "该空间需要在学校预约系统完成申请，请打开官方预约系统。", "INVALID_RESERVATION_SPACE");
+  }
+  const participants = normalizeLibroomParticipants(input.participants ?? input.team);
+  if (policy && (participants.length + 1 < policy.minPeople || participants.length + 1 > policy.maxPeople)) {
+    fail(400, `该空间需要 ${policy.minPeople} 至 ${policy.maxPeople} 人（含申请人）。`, "INVALID_RESERVATION_SPACE");
+  }
   if (!title) fail(400, "请填写申请主题。", "RESERVATION_TITLE_REQUIRED");
   if (!content) fail(400, "请填写申请内容。", "RESERVATION_CONTENT_REQUIRED");
   if (!/^\d{11}$/.test(mobile)) fail(400, "联系电话格式不正确。", "INVALID_RESERVATION_MOBILE");
@@ -396,6 +433,7 @@ export function normalizeReservationInput(input = {}, { now = new Date() } = {})
     date,
     startTime,
     endTime,
+    ...(participants.length ? { participants } : {}),
     payload: {
       area_id: areaId,
       start_date: date,
@@ -685,16 +723,48 @@ export function createLibroomClient({
 
   async function prepareReservation(areaId, options = {}) {
     const seminar = await request("/v4/seminar/seminar", { id: Number(areaId) }, { timeoutMs: options.timeoutMs });
-    const earlierPeriods = Number(seminar?.earlierPeriods ?? seminar?.data?.earlierPeriods ?? 0);
+    const detail = seminar?.detail ?? seminar?.data?.detail ?? seminar?.data ?? seminar ?? {};
+    const earlierPeriods = Number(detail.earlierPeriods ?? 0);
     const endpoint = earlierPeriods === 0 ? "/v4/seminar/confirm" : "/v4/seminar/submit";
-    return { areaId: Number(areaId), endpoint };
+    const policy = libroomBookingPolicy(detail);
+    return { areaId: Number(areaId), endpoint, ...(policy ? { policy } : {}) };
+  }
+
+  async function prepareSubmission(input, options = {}) {
+    const deadline = options.timeoutMs == null ? Infinity : Date.now() + options.timeoutMs;
+    const remainingTimeout = () => {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) fail(408, "预约准备超时，请稍后重试。", "LIBROOM_WINDOW_ENDED");
+      return Number.isFinite(remaining) ? remaining : undefined;
+    };
+    const preliminary = normalizeReservationInput(input, { ...options, preliminary: true });
+    const prepared = options.prepared?.areaId === preliminary.payload.area_id
+      ? options.prepared : await prepareReservation(preliminary.payload.area_id, { timeoutMs: remainingTimeout() });
+    const normalized = normalizeReservationInput(input, { ...options, policy: prepared.policy });
+    if (normalized.participants?.length) {
+      const members = [];
+      for (const studentId of normalized.participants) {
+        const member = await request("/v4/seminar/group", {
+          area_id: normalized.payload.area_id,
+          member_id: studentId,
+          begin_time: `${normalized.date} ${normalized.startTime}`,
+          finish_time: `${normalized.date} ${normalized.endTime}`
+        }, { timeoutMs: remainingTimeout() });
+        if (!/^[a-zA-Z0-9_-]{1,32}$/.test(String(member?.id ?? ""))) {
+          fail(400, "学校未确认参与成员，请核对学号。", "INVALID_RESERVATION_SPACE");
+        }
+        members.push(String(member.id));
+      }
+      const distinct = [...new Set(members)];
+      if (distinct.length !== members.length) fail(400, "参与成员不能重复。", "INVALID_RESERVATION_SPACE");
+      normalized.payload.team = distinct.join(",");
+    }
+    return { ...normalized, endpoint: prepared.endpoint };
   }
 
   async function submitReservation(input, options = {}) {
-    const normalized = normalizeReservationInput(input, options);
-    const prepared = options.prepared?.areaId === normalized.payload.area_id
-      ? options.prepared : await prepareReservation(normalized.payload.area_id, options);
-    return request(prepared.endpoint, normalized.payload, { onDispatch: options.onDispatch, timeoutMs: options.timeoutMs });
+    const normalized = options.submission ?? await prepareSubmission(input, options);
+    return request(normalized.endpoint, normalized.payload, { onDispatch: options.onDispatch, timeoutMs: options.timeoutMs });
   }
 
   async function listSpaces(data = {}) {
@@ -767,6 +837,7 @@ export function createLibroomClient({
       return summarizeLibroomAvailability(raw, { date: String(date || "") });
     },
     prepareReservation,
+    prepareSubmission,
     submitReservation
   });
 }

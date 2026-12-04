@@ -174,6 +174,7 @@ class AlertNotifier(context: Context) {
     fun clear() {
         PersonalReminderScheduler.cancel(appContext, accountUsername)
         ResourceExpiryReminderScheduler.cancel(appContext, accountUsername)
+        ExpenseCreditReminderScheduler.cancel(appContext, accountUsername)
         DailyBriefScheduler.cancel(appContext, accountUsername)
         SnoozedAlertScheduler.cancel(appContext, accountUsername)
         accountScope?.let { scope ->
@@ -352,6 +353,24 @@ class AlertNotifier(context: Context) {
             .putStringSet(scopedKey(KEY_POSTED_RESOURCES), postedIds.toList().takeLast(200).toSet())
             .apply()
         return true
+    }
+
+    internal fun notifyCreditBill(id: String, due: LocalDate, reminder: LocalDate) {
+        if (accountScope == null || isSuppressed("credit_bill", false)) return
+        val key = scopedKey("posted_credit_bills")
+        val token = "$id:$due:$reminder"
+        val posted = preferences.getStringSet(key, emptySet()).orEmpty()
+        if (token in posted) return
+        ensureChannel()
+        if (notify(
+            notificationId = ("expense-credit:${accountScope}:$token").hashCode(),
+            title = "信用卡还款提醒",
+            body = "还款日 $due，请到记账中核对账单。",
+            intent = DeepLinks.openIntent(appContext, tab = cn.pxyb.mycontrol.ui.navigation.MainTab.Overview),
+            channelId = CHANNEL_SCHEDULE,
+        )) {
+            preferences.edit().putStringSet(key, (posted + token).toList().takeLast(200).toSet()).apply()
+        }
     }
 
     private fun notify(

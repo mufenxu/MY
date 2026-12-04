@@ -598,8 +598,8 @@ export function createReservationService({
       timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit"
     }).format(new Date());
     const delta = Math.round((Date.parse(`${date}T00:00:00+08:00`) - Date.parse(`${today}T00:00:00+08:00`)) / DAY_MS);
-    if (delta < 0 || delta > 3) {
-      throw new HttpError(400, "预约日期必须是今天起 3 日内。", null, "RESERVATION_DATE_OUT_OF_RANGE");
+    if (delta < 0 || delta > 30) {
+      throw new HttpError(400, "可查询今天起 30 天内的空间。", null, "RESERVATION_DATE_OUT_OF_RANGE");
     }
     return date;
   }
@@ -920,10 +920,14 @@ export function createReservationService({
           const endpoint = await prepareLibroomTaskEndpoint(prepared, candidate.areaId, { timeoutMs: Math.max(1, deadlineMs - Date.now()) });
           timings.preparedAt ||= prepared.preparedAt;
           if (Date.now() >= deadlineMs) throw new HttpError(408, "快速尝试窗口已结束。", null, "LIBROOM_WINDOW_ENDED");
+          const submission = await prepared.client.prepareSubmission(candidate, {
+            now: new Date(), prepared: endpoint, timeoutMs: Math.max(1, deadlineMs - Date.now())
+          });
           if (!await shouldContinue()) throw new HttpError(409, "任务已停用或修改，已停止后续提交。", null, "LIBROOM_TASK_STOPPED");
+          if (Date.now() >= deadlineMs) throw new HttpError(408, "快速尝试窗口已结束。", null, "LIBROOM_WINDOW_ENDED");
           prepared.onSubmitResponse = () => { timings.firstResponseAt ||= nowIso(); onResponse(); };
           const reservation = await prepared.client.submitReservation(candidate, {
-            now: new Date(), prepared: endpoint, timeoutMs: Math.max(1, deadlineMs - Date.now()),
+            submission, timeoutMs: Math.max(1, deadlineMs - Date.now()),
             onDispatch: () => { timings.firstRequestAt ||= nowIso(); onDispatch(); }
           });
           return reservation;

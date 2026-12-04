@@ -6,3 +6,5 @@
 .libroom-free-item:hover:not(:disabled){transform:none;box-shadow:none;border-color:var(--border-hover);background:var(--surface-hover)}
 .libroom-free-item.is-active{border-color:var(--campus-start);box-shadow:0 0 0 1px var(--campus-start) inset}
 .libroom-free-name{overflow-wrap:anywhere}
+
+.libroom-auto-candidate .auto-participants { grid-column: 1 / -1; }
