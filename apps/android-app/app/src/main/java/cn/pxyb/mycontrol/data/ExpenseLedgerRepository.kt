@@ -1,0 +1,81 @@
+package cn.pxyb.mycontrol.data
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+
+internal data class CloudExpenseLedger(
+  val snapshot: ExpenseLedgerSnapshot,
+  val revision: Long,
+  val migrations: Set<String>,
+  val migration: ExpenseRestoreResult? = null,
+)
+
+internal class ExpenseLedgerRepository(
+  private val api: PlatformApi,
+  private val store: ExpenseLedgerStore,
+) {
+  suspend fun load(account: String): CloudExpenseLedger = withAccount(account) {
+    var cloud = fetch()
+    val migrationId = store.migrationId() ?: return@withAccount cloud
+    if (migrationId in cloud.migrations) return@withAccount cloud
+    val legacy = store.readLegacy(account)
+    if (legacy == ExpenseLedgerSnapshot()) return@withAccount cloud
+
+    try {
+      migrate(cloud, legacy, migrationId)
+    } catch (error: ApiException) {
+      if (error.status != 409) throw error
+      cloud = fetch()
+      if (migrationId in cloud.migrations) cloud else migrate(cloud, legacy, migrationId)
+    }
+  }
+
+  suspend fun save(account: String, revision: Long, snapshot: ExpenseLedgerSnapshot): Long =
+    withAccount(account) { write(revision, snapshot).getLong("revision") }
+
+  private suspend fun fetch(): CloudExpenseLedger {
+    val data = api.http.execute(PATH).json.getJSONObject("data")
+    val snapshot = data.optJSONObject("ledger")?.let(::parseExpenseBackupDocument) ?: ExpenseLedgerSnapshot()
+    val migrationIds = data.getJSONArray("migrations")
+    return CloudExpenseLedger(
+      snapshot, data.getLong("revision"),
+      buildSet { for (i in 0 until migrationIds.length()) add(migrationIds.getString(i)) },
+    )
+  }
+
+  private suspend fun migrate(
+    cloud: CloudExpenseLedger,
+    legacy: ExpenseLedgerSnapshot,
+    migrationId: String,
+  ): CloudExpenseLedger {
+    val merged = cloud.snapshot.mergeBackup(legacy)
+    val data = write(cloud.revision, merged.snapshot, migrationId)
+    return CloudExpenseLedger(merged.snapshot, data.getLong("revision"), cloud.migrations + migrationId, merged)
+  }
+
+  private suspend fun write(
+    revision: Long,
+    snapshot: ExpenseLedgerSnapshot,
+    migrationId: String? = null,
+  ): JSONObject {
+    val body = JSONObject()
+      .put("revision", revision)
+      .put("ledger", expenseBackupDocument(snapshot))
+      .apply { if (migrationId != null) put("migrationId", migrationId) }
+    return api.http.execute(PATH, "PUT", body).json.getJSONObject("data")
+  }
+
+  private suspend fun <T> withAccount(account: String, action: suspend () -> T): T =
+    withContext(Dispatchers.IO) {
+      api.withRequestMetadata(allowCache = false) {
+        if (api.http.currentSession().accountScope != account) throw CancellationException("账号已切换。")
+        action()
+      }.value
+    }
+
+  private companion object {
+    const val PATH = "/api/platform/v1/expense-ledgers/me"
+  }
+}

@@ -114,7 +114,7 @@ private fun parseStatementSheet(
         ?: OTHER_EXPENSE_CATEGORY
       add(
         ExpenseEntry(
-          id = 0, date = date, amountCents = cents, categoryId = category,
+          date = date, amountCents = cents, categoryId = category,
           note = title.joinToString(" · ").take(EXPENSE_NOTE_MAX_LENGTH),
           paymentMethod = field(payment).ifBlank { provider }.take(EXPENSE_PAYMENT_MAX_LENGTH),
           sourceKey = key,

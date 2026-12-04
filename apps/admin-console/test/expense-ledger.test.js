@@ -1,0 +1,95 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { BSON } from 'mongodb';
+import { createApp } from '../src/app.js';
+import { createMemoryAuthStore } from '../src/auth-store.js';
+import { createPasswordHash, createSessionRegistry, SESSION_COOKIE_NAME } from '../src/auth.js';
+import { loadConfig } from '../src/config.js';
+import { withFetchServer } from '../test-support/fetch-server.js';
+
+const path = '/api/platform/v1/expense-ledgers/me';
+const migrationId = 'e'.repeat(32);
+const entry = {
+  id: 'a'.repeat(32), date: '2026-11-01', amountCents: 2500, category: 'Food',
+  note: '午饭', payment: '', kind: 'Spending', parent: null, source: null,
+};
+const ledger = (expenses) => ({
+  format: 'my-expense-ledger', version: 2, expenses,
+  settings: { categories: [], templates: [], recurring: [], budgets: [], skippedBills: [], budgetWarnings: false },
+});
+
+test('expense ledgers persist per account with atomic revisions and idempotent legacy migration', async () => {
+  const sessionSecret = 's'.repeat(32);
+  const encryptionKey = Buffer.alloc(32, 7).toString('base64url');
+  const passwordHash = await createPasswordHash('expense-test-password', Buffer.alloc(16, 8));
+  const authStore = createMemoryAuthStore({
+    encryptionKey, bootstrap: { username: 'alice', passwordHash, role: 'super_admin' },
+  });
+  await authStore.createAccount({ username: 'bob', passwordHash, role: 'viewer' });
+  const sessionRegistry = createSessionRegistry({ secret: sessionSecret });
+  const tokens = {
+    alice: sessionRegistry.issue({ username: 'alice', role: 'super_admin', ttlHours: 1 }),
+    bob: sessionRegistry.issue({ username: 'bob', role: 'viewer', ttlHours: 1 }),
+  };
+  const documents = new Map();
+  const collection = {
+    async findOne({ _id }, { promoteBuffers } = {}) {
+      const document = documents.get(_id);
+      return document ? BSON.deserialize(document, { promoteBuffers }) : null;
+    },
+    async insertOne(document) {
+      if (documents.has(document._id)) throw Object.assign(new Error('Duplicate key'), { code: 11000 });
+      documents.set(document._id, BSON.serialize(document));
+    },
+    async replaceOne({ _id, revision }, document) {
+      const current = documents.get(_id);
+      if (!current || BSON.deserialize(current).revision !== revision) return { matchedCount: 0 };
+      documents.set(_id, BSON.serialize(document));
+      return { matchedCount: 1 };
+    },
+  };
+  const config = { ...loadConfig({ NODE_ENV: 'development' }), sessionSecret, authDisabled: false, requireMfa: false };
+  const mongoClient = { db: () => ({ collection: () => collection }) };
+  const server = () => createApp({ config, authStore, sessionRegistry, mongoClient });
+  const request = (origin, user, body) => fetch(origin + path, {
+    method: body ? 'PUT' : 'GET',
+    headers: {
+      ...(user ? { Cookie: `${SESSION_COOKIE_NAME}=${tokens[user]}` } : {}),
+      'Content-Type': 'application/json',
+      'X-Platform-Request': 'console',
+    },
+    body: body && JSON.stringify(body),
+  });
+
+  await withFetchServer(server(), async (origin) => {
+    assert.equal((await request(origin)).status, 401);
+    assert.deepEqual((await (await request(origin, 'alice')).json()).data, {
+      revision: 0, ledger: null, migrations: [],
+    });
+    const migrated = { revision: 0, ledger: ledger([entry]), migrationId };
+    const result = await request(origin, 'alice', migrated);
+    assert.equal(result.status, 200);
+    assert.deepEqual((await result.json()).data, { revision: 1, migrations: [migrationId] });
+    const invalid = await request(origin, 'alice', {
+      revision: 1, ledger: ledger([{ ...entry, date: '2026-02-30' }]),
+    });
+    assert.equal(invalid.status, 400);
+    const writes = await Promise.all([
+      request(origin, 'alice', { revision: 1, ledger: ledger([]) }),
+      request(origin, 'alice', { revision: 1, ledger: ledger([]) }),
+    ]);
+    assert.deepEqual(writes.map(({ status }) => status).sort(), [200, 409]);
+    await Promise.all(writes.map((response) => response.json()));
+    assert.equal((await request(origin, 'alice', migrated)).status, 409);
+    assert.equal((await request(origin, 'alice', { ...migrated, revision: 2 })).status, 409);
+    assert.equal((await (await request(origin, 'bob')).json()).data.ledger, null);
+    assert.equal((await request(origin, 'bob', { revision: 0, ledger: ledger([entry]) })).status, 200);
+  });
+
+  await withFetchServer(server(), async (origin) => {
+    const alice = await request(origin, 'alice');
+    assert.equal(alice.headers.get('cache-control'), 'no-store');
+    assert.deepEqual((await alice.json()).data, { revision: 2, ledger: ledger([]), migrations: [migrationId] });
+    assert.deepEqual((await (await request(origin, 'bob')).json()).data.ledger, ledger([entry]));
+  });
+});

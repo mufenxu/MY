@@ -105,6 +105,7 @@ const readinessCheck = async () => {
 };
 const portalApp = createPortalApp({
   config: portalConfig,
+  mongoClient: portalStores.mongoClient,
   serviceTargets: { core: serviceMode.targets.core, exam: serviceMode.targets.exam },
   authStore,
   authRiskStore,

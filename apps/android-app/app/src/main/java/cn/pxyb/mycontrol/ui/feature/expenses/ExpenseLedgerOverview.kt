@@ -191,7 +191,7 @@ internal fun ExpenseBackupAction(
     ) {
       Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("导出当前账号的账目和账本设置。备份文件中可直接查看金额和备注。", style = MaterialTheme.typography.bodyMedium)
-        Text("恢复时合并到当前账号，同一笔记录以本机版本为准。", style = MaterialTheme.typography.bodyMedium)
+        Text("恢复时合并到当前账号，同一笔记录以云端版本为准。", style = MaterialTheme.typography.bodyMedium)
       }
     }
   }

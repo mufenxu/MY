@@ -3,6 +3,7 @@ import { registerQrLoginRoutes, registerQrApprovalRoutes } from './routes/qr-log
 import { registerAuthRoutes, registerLogoutRoute, registerReauthenticationRoutes } from './routes/auth-routes.js';
 import { createMemoryAuthenticatorVaultStore } from './authenticator-vault-store.js';
 import { registerAuthenticatorVaultRoutes } from './routes/authenticator-vault-routes.js';
+import { EXPENSE_LEDGER_BYTES, EXPENSE_LEDGER_PATH, registerExpenseLedgerRoutes } from './routes/expense-ledger-routes.js';
 import { renderAppLoginErrorHtml } from './app-login-pages.js';
 import { registerExternalAppRoutes } from './routes/external-app-routes.js';
 import { registerNotificationRoutes } from './routes/notification-routes.js';
@@ -267,6 +268,7 @@ export function createApp({
   webLoginTicketStore = null,
   authenticatorVaultStore = null,
   googleAccountStore = null,
+  mongoClient = null,
   externalApplicationStore = null,
   configurationStore = null,
   configurationManager = null,
@@ -864,6 +866,8 @@ export function createApp({
   // 新消息富媒体上传需要携带 base64 文件，单独放宽该路由上限，其余接口保持 128kb。
   const defaultConsoleJsonParser = consoleJsonParser('128kb');
   const consoleUploadJsonParser = consoleJsonParser('16mb');
+  const expenseLedgerJsonParser = consoleJsonParser(EXPENSE_LEDGER_BYTES + 1024);
+  app.put(EXPENSE_LEDGER_PATH, expenseLedgerJsonParser);
   app.use((req, res, next) => (
     req.path === '/api/notifications/cmcc/media' ? consoleUploadJsonParser : defaultConsoleJsonParser
   )(req, res, next));
@@ -1175,6 +1179,7 @@ export function createApp({
     return next();
   });
 
+  registerExpenseLedgerRoutes(app, { mongoClient, requireConsoleRequest });
   registerExternalAppRoutes(app, {
     config,
     externalApplications,

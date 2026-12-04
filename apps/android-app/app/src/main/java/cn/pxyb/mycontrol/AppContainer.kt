@@ -3,6 +3,7 @@ package cn.pxyb.mycontrol
 import android.app.Application
 import cn.pxyb.mycontrol.data.AndroidCalendarSync
 import cn.pxyb.mycontrol.data.AssistantPreferences
+import cn.pxyb.mycontrol.data.ExpenseLedgerRepository
 import cn.pxyb.mycontrol.data.ExpenseLedgerStore
 import cn.pxyb.mycontrol.data.GoogleAccountStore
 import cn.pxyb.mycontrol.data.HomePreferences
@@ -36,6 +37,8 @@ class AppContainer(private val application: Application) {
     val homePreferences: HomePreferences by lazy { HomePreferences(application) }
 
     internal val expenseLedgerStore by lazy { ExpenseLedgerStore(application) }
+
+    internal val expenseLedgerRepository by lazy { ExpenseLedgerRepository(api, expenseLedgerStore) }
 
     val assistantPreferences: AssistantPreferences by lazy { AssistantPreferences(application) }
 

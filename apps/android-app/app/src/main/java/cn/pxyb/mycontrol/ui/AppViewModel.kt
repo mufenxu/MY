@@ -298,6 +298,7 @@ class AppViewModel(
     internal val expenseLedger = ExpenseLedgerStateHolder(
         viewModelScope,
         container.expenseLedgerStore,
+        container.expenseLedgerRepository,
         account = { accountStorageScope(mutableState.value.takeIf { it.canRunRequest() }?.user?.username) },
         onSessionExpired = ::forceReauthentication,
     )

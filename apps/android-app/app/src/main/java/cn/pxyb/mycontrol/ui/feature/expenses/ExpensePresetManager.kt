@@ -203,7 +203,7 @@ internal fun ExpenseBillEditor(
         error = "请输入今天或更早的日期。".takeIf { paidOn == null }) { date = it }
       AppTextField(note, { note = it.take(EXPENSE_NOTE_MAX_LENGTH) }, label = "备注（选填）", enabled = !busy)
       ExpenseEditorButtons(onCancel, busy, cents != null && paidOn != null) {
-        onSave(ExpenseEntry(0, requireNotNull(paidOn), requireNotNull(cents), preset.categoryId,
+        onSave(ExpenseEntry(requireNotNull(paidOn), requireNotNull(cents), preset.categoryId,
           note.trim().ifBlank { preset.name }, paymentMethod = preset.paymentMethod, sourceKey = bill.key))
       }
       AppSecondaryButton("跳过本期", onClick = onSkip, enabled = !busy, modifier = Modifier.fillMaxWidth())

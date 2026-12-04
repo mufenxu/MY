@@ -31,7 +31,7 @@ internal fun InputStream.readExpenseBytes(limit: Int, tooLarge: () -> Exception)
   }
 }
 
-internal fun encodeExpenseBackup(snapshot: ExpenseLedgerSnapshot): ByteArray {
+internal fun expenseBackupDocument(snapshot: ExpenseLedgerSnapshot): JSONObject {
   val rows = snapshot.entries.toJsonArray { entry ->
     JSONObject()
       .put("id", entry.backupId)
@@ -49,10 +49,12 @@ internal fun encodeExpenseBackup(snapshot: ExpenseLedgerSnapshot): ByteArray {
     .put("version", BACKUP_VERSION)
     .put("expenses", rows)
     .put("settings", snapshot.settings.toExpenseSettingsJson())
-    .toString()
-    .toByteArray(Charsets.UTF_8)
-    .also { if (it.size > MAX_BACKUP_BYTES) throw ExpenseBackupTooLarge() }
 }
+
+internal fun encodeExpenseBackup(snapshot: ExpenseLedgerSnapshot): ByteArray = expenseBackupDocument(snapshot)
+  .toString()
+  .toByteArray(Charsets.UTF_8)
+  .also { if (it.size > MAX_BACKUP_BYTES) throw ExpenseBackupTooLarge() }
 
 internal fun readExpenseBackup(input: InputStream): ExpenseLedgerSnapshot {
   val bytes = input.readExpenseBytes(MAX_BACKUP_BYTES, ::ExpenseBackupTooLarge)
@@ -60,17 +62,27 @@ internal fun readExpenseBackup(input: InputStream): ExpenseLedgerSnapshot {
     val text = Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString()
     val tokener = JSONTokener(text)
     val document = tokener.nextValue() as? JSONObject ?: throw InvalidExpenseBackup()
-    val version = document.opt("version")
     @Suppress("DEPRECATION")
-    if (tokener.nextClean() != '\u0000' || document.opt("format") != BACKUP_FORMAT ||
-      (version != 1 && version != BACKUP_VERSION)
-    ) throw InvalidExpenseBackup()
+    if (tokener.nextClean() != '\u0000') throw InvalidExpenseBackup()
+    return parseExpenseBackupDocument(document)
+  } catch (error: JSONException) {
+    throw InvalidExpenseBackup(error)
+  } catch (error: CharacterCodingException) {
+    throw InvalidExpenseBackup(error)
+  }
+}
+
+internal fun parseExpenseBackupDocument(document: JSONObject): ExpenseLedgerSnapshot {
+  try {
+    val version = document.opt("version")
+    if (document.opt("format") != BACKUP_FORMAT || (version != 1 && version != BACKUP_VERSION)) {
+      throw InvalidExpenseBackup()
+    }
     val settings = if (version == 1) ExpenseLedgerSettings()
       else parseExpenseSettings(document.getJSONObject("settings"))
     val categoryIds = settings.allCategories().mapTo(HashSet(), ExpenseCategory::id)
     val rows = document.getJSONArray("expenses").mapObjects { row ->
       ExpenseEntry(
-        id = 0,
         date = row.date("date"),
         amountCents = row.cents(),
         categoryId = row.text("category").also { require(it in categoryIds) },
@@ -87,8 +99,6 @@ internal fun readExpenseBackup(input: InputStream): ExpenseLedgerSnapshot {
   } catch (error: JSONException) {
     throw InvalidExpenseBackup(error)
   } catch (error: IllegalArgumentException) {
-    throw InvalidExpenseBackup(error)
-  } catch (error: CharacterCodingException) {
     throw InvalidExpenseBackup(error)
   }
 }

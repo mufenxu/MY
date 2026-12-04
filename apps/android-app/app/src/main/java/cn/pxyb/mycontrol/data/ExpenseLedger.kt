@@ -22,7 +22,6 @@ internal enum class ExpenseKind(val label: String) {
 }
 
 internal data class ExpenseEntry(
-  val id: Long,
   val date: LocalDate,
   val amountCents: Long,
   val categoryId: String,
@@ -213,8 +212,128 @@ internal fun validateExpenseReturn(entry: ExpenseEntry, original: ExpenseEntry?,
   if (entry.date.isBefore(original.date)) {
     throw ExpenseLedgerException("退款或报销日期不能早于原支出。")
   }
-  val returned = returns.filterNot { it.id == entry.id && entry.id != 0L }.sumOf(ExpenseEntry::amountCents)
+  val returned = returns.filterNot { it.backupId == entry.backupId }.sumOf(ExpenseEntry::amountCents)
   if (entry.amountCents > original.amountCents - returned) {
     throw ExpenseLedgerException("退款和报销合计不能超过原支出。")
   }
+}
+
+internal data class ExpenseRestoreResult(
+  val snapshot: ExpenseLedgerSnapshot,
+  val added: Int,
+  val skipped: Int,
+  val conflicts: Int = 0,
+  val settingsChanged: Boolean = false,
+)
+
+internal fun ExpenseLedgerSnapshot.saveExpense(entry: ExpenseEntry): ExpenseLedgerSnapshot {
+  val existing = entries.firstOrNull { it.backupId == entry.backupId }
+  if (entry.backupId.isNotEmpty() && existing == null) throw ExpenseLedgerException("这笔记录已不存在。")
+  val candidate = existing?.copy(
+    date = entry.date, amountCents = entry.amountCents, categoryId = entry.categoryId,
+    note = entry.note, paymentMethod = entry.paymentMethod,
+  ) ?: entry.copy(backupId = newExpenseId())
+  validateEntry(candidate, settings)
+  if (candidate.sourceKey != null && existing == null &&
+    (candidate.sourceKey in settings.skippedBills || entries.any { it.sourceKey == candidate.sourceKey })
+  ) throw ExpenseLedgerException("这期账单已处理。")
+
+  val saved = if (candidate.kind == ExpenseKind.Spending) {
+    val returns = entries.filter { it.parentBackupId == candidate.backupId }
+    if (returns.sumOf(ExpenseEntry::amountCents) > candidate.amountCents || returns.any { it.date < candidate.date }) {
+      throw ExpenseLedgerException("金额和日期需要与已登记的退款、报销相容。")
+    }
+    candidate
+  } else {
+    val original = entries.firstOrNull { it.backupId == candidate.parentBackupId }
+    validateExpenseReturn(candidate, original, entries.filter { it.parentBackupId == candidate.parentBackupId })
+    candidate.linkTo(requireNotNull(original))
+  }
+
+  val updated = if (existing == null) listOf(saved) + entries else entries.map {
+    when {
+      it.backupId == saved.backupId -> saved
+      it.parentBackupId == saved.backupId -> it.linkTo(saved)
+      else -> it
+    }
+  }
+  return copy(entries = updated.sortedByDescending(ExpenseEntry::date))
+}
+
+internal fun ExpenseLedgerSnapshot.removeExpense(id: String): ExpenseLedgerSnapshot {
+  if (entries.any { it.parentBackupId == id }) {
+    throw ExpenseLedgerException("请先删除这笔支出关联的退款和报销。")
+  }
+  return copy(entries = entries.filterNot { it.backupId == id })
+}
+
+internal fun ExpenseLedgerSnapshot.importExpenses(imported: List<ExpenseEntry>): ExpenseRestoreResult {
+  val known = entries.mapNotNullTo(HashSet(), ExpenseEntry::sourceKey)
+  val added = buildList {
+    for (entry in imported) {
+      validateEntry(entry, settings)
+      check(entry.backupId.isEmpty() && entry.kind == ExpenseKind.Spending && entry.sourceKey != null)
+      if (known.add(entry.sourceKey)) add(entry.copy(backupId = newExpenseId()))
+    }
+  }
+  return ExpenseRestoreResult(
+    copy(entries = (added.asReversed() + entries).sortedByDescending(ExpenseEntry::date)),
+    added.size,
+    imported.size - added.size,
+  )
+}
+
+internal fun ExpenseLedgerSnapshot.mergeBackup(backup: ExpenseLedgerSnapshot): ExpenseRestoreResult {
+  val mergedSettings = settings.copy(
+    categories = (settings.categories + backup.settings.categories).distinctBy(ExpenseCategory::id),
+    templates = (settings.templates + backup.settings.templates).distinctBy(ExpensePreset::id),
+    recurring = (settings.recurring + backup.settings.recurring).distinctBy { it.preset.id },
+    budgets = (settings.budgets + backup.settings.budgets).distinctBy { it.month to it.categoryId },
+    skippedBills = settings.skippedBills + backup.settings.skippedBills,
+    budgetWarnings = if (settings == ExpenseLedgerSettings()) backup.settings.budgetWarnings else settings.budgetWarnings,
+  )
+  val byId = entries.associateBy(ExpenseEntry::backupId)
+  val bySource = entries.filter { it.sourceKey != null }.associateBy(ExpenseEntry::sourceKey)
+  val parents = HashMap<String, ExpenseEntry>()
+  val added = LinkedHashMap<String, ExpenseEntry>()
+  var skipped = 0
+  var conflicts = 0
+  for (entry in backup.entries.filter { it.kind == ExpenseKind.Spending }) {
+    val existing = byId[entry.backupId] ?: bySource[entry.sourceKey]
+    parents[entry.backupId] = existing ?: entry
+    if (existing == null) added[entry.backupId] = entry else skipped++
+  }
+  val returns = entries.filter { it.parentBackupId != null }
+    .groupBy(ExpenseEntry::parentBackupId).mapValuesTo(HashMap()) { it.value.toMutableList() }
+  for (entry in backup.entries.filter { it.kind != ExpenseKind.Spending }) {
+    if (entry.backupId in byId) {
+      skipped++
+      continue
+    }
+    val original = parents[entry.parentBackupId]
+    val siblings = returns.getOrPut(original?.backupId) { mutableListOf() }
+    try {
+      validateExpenseReturn(entry, original, siblings)
+      val linked = entry.linkTo(requireNotNull(original))
+      siblings += linked
+      added[entry.backupId] = linked
+    } catch (_: ExpenseLedgerException) {
+      conflicts++
+    }
+  }
+  val combined = backup.entries.mapNotNull { added[it.backupId] } + entries
+  return ExpenseRestoreResult(
+    ExpenseLedgerSnapshot(combined.sortedByDescending(ExpenseEntry::date), mergedSettings),
+    added.size, skipped, conflicts, mergedSettings != settings,
+  )
+}
+
+private fun ExpenseEntry.linkTo(original: ExpenseEntry) = copy(
+  parentBackupId = original.backupId, categoryId = original.categoryId, paymentMethod = original.paymentMethod,
+)
+
+private fun validateEntry(entry: ExpenseEntry, settings: ExpenseLedgerSettings) {
+  require(entry.amountCents in 1..EXPENSE_AMOUNT_MAX_CENTS && entry.date.year in 1..9999)
+  require(entry.note.length <= EXPENSE_NOTE_MAX_LENGTH && entry.paymentMethod.length <= EXPENSE_PAYMENT_MAX_LENGTH)
+  if (settings.allCategories().none { it.id == entry.categoryId }) throw ExpenseLedgerException("请选择有效的支出分类。")
 }

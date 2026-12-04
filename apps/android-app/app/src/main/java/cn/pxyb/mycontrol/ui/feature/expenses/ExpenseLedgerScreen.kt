@@ -89,7 +89,7 @@ internal fun ExpenseLedgerScreen(
   onBack: () -> Unit,
   onRetry: () -> Unit,
   onSave: (ExpenseEntry, () -> Unit) -> Unit,
-  onDelete: (Long) -> Unit,
+  onDelete: (String) -> Unit,
   onExportBackup: (Uri) -> Unit,
   onRestoreBackup: (Uri) -> Unit,
   onClearFeedback: () -> Unit,
@@ -137,7 +137,7 @@ internal fun ExpenseLedgerScreen(
   }
   val returnRemaining = original?.let { purchase ->
     purchase.amountCents - state.entries.asSequence()
-      .filter { it.parentBackupId == purchase.backupId && it.id != draft?.original?.id }
+      .filter { it.parentBackupId == purchase.backupId && it.backupId != draft?.original?.backupId }
       .sumOf(ExpenseEntry::amountCents)
   }
   val closeEditor = {
@@ -162,6 +162,8 @@ internal fun ExpenseLedgerScreen(
     contentPadding = contentPadding,
     onBack = onBack,
     listState = listState,
+    refreshing = state.refreshing,
+    onRefresh = onRetry.takeIf { state.loaded },
     actions = {
       if (state.loaded) {
         AppHeaderIconButton(Icons.Outlined.Add, "记一笔", onClick = { openEditor(null) }, enabled = canRecord)
@@ -238,7 +240,7 @@ internal fun ExpenseLedgerScreen(
           }
         }
       }
-      items(entries, key = ExpenseEntry::id) { entry ->
+      items(entries, key = ExpenseEntry::backupId) { entry ->
         ExpenseLedgerEntry(entry, categories, enabled = !state.busy) { openEditor(entry) }
       }
       item(key = "calendar-record") {
@@ -333,7 +335,7 @@ internal fun ExpenseLedgerScreen(
           item(key = "day-$entryDate") {
             ExpenseDayHeading(expenseDayLabel(entryDate), dailyNet.getValue(entryDate))
           }
-          items(entries, key = ExpenseEntry::id) { entry ->
+          items(entries, key = ExpenseEntry::backupId) { entry ->
             ExpenseLedgerEntry(entry, categories, enabled = !state.busy) { openEditor(entry) }
           }
         }
@@ -342,7 +344,7 @@ internal fun ExpenseLedgerScreen(
   }
 
   draft?.let { current ->
-    key(current.original?.id, current.parentBackupId) {
+    key(current.original?.backupId, current.parentBackupId) {
       val title = when {
         current.original != null -> "编辑${current.kind.label}"
         current.kind != ExpenseKind.Spending -> "登记退款或报销"
@@ -396,7 +398,7 @@ internal fun ExpenseLedgerScreen(
       onConfirm = {
         pendingDelete = null
         closeEditor()
-        onDelete(entry.id)
+        onDelete(entry.backupId)
       },
     )
   }
@@ -542,7 +544,6 @@ private fun ExpenseEditor(
           if (amountCents != null && date != null && category != null) {
             onSave(
               ExpenseEntry(
-                draft.original?.id ?: 0L,
                 date,
                 amountCents,
                 category,
