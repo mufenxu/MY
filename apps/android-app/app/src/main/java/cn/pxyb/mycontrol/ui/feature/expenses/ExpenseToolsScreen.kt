@@ -36,6 +36,7 @@ internal fun ExpenseToolsScreen(
 ) {
   var tool by rememberSaveable(state.tool) { mutableStateOf(state.tool) }
   var confirming by remember { mutableStateOf<ExpenseDueBill?>(null) }
+  var duplicatesOnly by rememberSaveable(state.importPreview != null) { mutableStateOf(false) }
   val list = rememberLazyListState()
   val categories = remember(state.settings.categories) { state.settings.allCategories() }
   val today = LocalDate.now()
@@ -47,7 +48,17 @@ internal fun ExpenseToolsScreen(
     uri?.let(ledger::previewImport)
   }
 
-  AppSubPage(title = "账本工具", onBack = onBack, contentPadding = padding, listState = list) {
+  AppSubPage(title = "账本工具", onBack = onBack, contentPadding = padding, listState = list, actions = {
+    if (state.loaded) {
+      ExpenseBackupAction(today, !state.busy, onExport = {
+        list.requestScrollToItem(0)
+        ledger.exportBackup(it)
+      }, onRestore = {
+        list.requestScrollToItem(0)
+        ledger.restoreBackup(it)
+      })
+    }
+  }) {
     item(key = "tools") {
       AppSegmentedControl(ExpenseTool.entries, tool, {
         tool = it
@@ -56,10 +67,11 @@ internal fun ExpenseToolsScreen(
         list.requestScrollToItem(0)
       }, ExpenseTool::label, enabled = !state.busy)
     }
-    (state.error ?: state.message)?.let { feedback ->
+    if (state.fileBusy) item(key = "tool-file-progress") { AppLoadingState("正在处理账本文件") }
+    (state.fileError ?: state.error ?: state.message)?.let { feedback ->
       item(key = "tool-feedback") {
         AppFeedbackBanner(
-          feedback, type = if (state.error == null) AppFeedbackType.Success else AppFeedbackType.Error,
+          feedback, type = if (state.error == null && state.fileError == null) AppFeedbackType.Success else AppFeedbackType.Error,
           onDismiss = ledger::clearFeedback,
         )
       }
@@ -104,7 +116,10 @@ internal fun ExpenseToolsScreen(
           ExpensePresetManager(state.settings, categories, state.busy, true, ledger::updateSettings)
         }
       }
-      ExpenseTool.Import -> expenseImportContent(state, categories, ledger) {
+      ExpenseTool.Import -> expenseImportContent(state, categories, ledger, duplicatesOnly, {
+        duplicatesOnly = it
+        list.requestScrollToItem(0)
+      }) {
         list.requestScrollToItem(0)
         picker.launch(
           arrayOf("text/csv", "text/plain", "application/vnd.ms-excel",

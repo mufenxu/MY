@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -42,6 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import cn.pxyb.mycontrol.data.ExpenseCategory
+import cn.pxyb.mycontrol.data.ExpenseEntry
 import cn.pxyb.mycontrol.data.ExpenseBudgetUsage
 import cn.pxyb.mycontrol.data.ExpenseLedgerSummary
 import cn.pxyb.mycontrol.data.expenseCategoryLabel
@@ -393,6 +395,20 @@ internal fun ExpenseBudgetSummary(
       }
     }
   }
+}
+
+@Composable
+internal fun ExpenseCsvExportAction(
+  ledger: ExpenseLedgerStateHolder,
+  entries: List<ExpenseEntry>,
+  filename: String,
+  enabled: Boolean,
+) {
+  val picker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+    if (uri != null) ledger.exportCsv(uri, entries)
+  }
+  AppHeaderIconButton(Icons.Outlined.FileDownload, "导出 CSV", enabled = enabled && entries.isNotEmpty(),
+    onClick = { picker.launch(filename) })
 }
 
 @Composable

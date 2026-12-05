@@ -39,10 +39,12 @@ import cn.pxyb.mycontrol.ui.components.feedback.AppFeedbackType
 import cn.pxyb.mycontrol.ui.components.layout.AppPanel
 import java.time.LocalDate
 
-internal fun LazyListScope.expenseCreditBills(state: ExpenseLedgerUiState, onEdit: (ExpenseCreditBill) -> Unit) {
+internal fun LazyListScope.expenseCreditBills(
+  state: ExpenseLedgerUiState, accountId: String?, onEdit: (ExpenseCreditBill) -> Unit,
+) {
   val today = LocalDate.now()
-  val cards = state.settings.accounts.filter { it.type == ExpenseAccountType.CreditCard }
-  val bills = state.settings.tracking?.creditBills.orEmpty()
+  val cards = state.settings.accounts.filter { it.type == ExpenseAccountType.CreditCard && it.id == accountId }
+  val bills = state.settings.tracking?.creditBills.orEmpty().filter { it.accountId == accountId }
   val active = cards.firstOrNull { !it.archived }
   if (active != null) {
     item(key = "new-credit-bill") {
@@ -54,7 +56,7 @@ internal fun LazyListScope.expenseCreditBills(state: ExpenseLedgerUiState, onEdi
   if (bills.isEmpty()) {
     item(key = "empty-credit-bills") {
       AppEmptyState(title = "还没有信用卡账单",
-        detail = if (active == null) "先在资金账户里添加可用的信用卡。" else "录入账单后可关联还款转账。")
+        detail = if (active == null) "此账户当前不可录入账单。" else "录入账单后可关联还款转账。")
     }
   }
   val names = cards.associate { it.id to it.name }

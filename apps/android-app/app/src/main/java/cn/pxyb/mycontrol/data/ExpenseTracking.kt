@@ -102,14 +102,34 @@ internal fun ExpenseLedgerSnapshot.saveBalanceCheck(check: ExpenseBalanceCheck):
   }
 }
 
-internal fun ExpenseLedgerSnapshot.searchExpenses(keyword: String, tag: String?): List<ExpenseEntry> {
-  val query = keyword.trim()
+internal data class ExpenseSearchFilter(
+  val query: String = "",
+  val tag: String? = null,
+  val categoryId: String? = null,
+  val accountId: String? = null,
+  val kind: ExpenseKind? = null,
+  val from: LocalDate? = null,
+  val through: LocalDate? = null,
+) {
+  constructor(month: YearMonth) : this(from = month.atDay(1), through = month.atEndOfMonth())
+}
+
+internal fun ExpenseLedgerSnapshot.searchExpenses(keyword: String, tag: String?): List<ExpenseEntry> =
+  searchExpenses(ExpenseSearchFilter(query = keyword, tag = tag))
+
+internal fun ExpenseLedgerSnapshot.searchExpenses(filter: ExpenseSearchFilter): List<ExpenseEntry> {
+  val query = filter.query.trim()
   val tags = settings.tracking?.tags.orEmpty()
   val categories = settings.allCategories().associate { it.id to it.label }
   val accounts = settings.accounts.associate { it.id to it.name }
   return entries.filter { entry ->
-    (tag == null || tag in tags[entry.backupId].orEmpty()) && (query.isEmpty() ||
-      sequenceOf(entry.note, categories[entry.categoryId], accounts[entry.accountId], accounts[entry.targetAccountId])
+    (filter.from == null || entry.date >= filter.from) &&
+      (filter.through == null || entry.date <= filter.through) &&
+      (filter.kind == null || entry.kind == filter.kind) &&
+      (filter.categoryId == null || entry.categoryId == filter.categoryId) &&
+      (filter.accountId == null || filter.accountId == entry.accountId.orEmpty() || filter.accountId == entry.targetAccountId) &&
+      (filter.tag == null || filter.tag in tags[entry.backupId].orEmpty()) && (query.isEmpty() ||
+      sequenceOf(entry.note, categories[entry.categoryId], accounts[entry.accountId], accounts[entry.targetAccountId], entry.paymentMethod)
         .filterNotNull().any { it.contains(query, ignoreCase = true) } ||
       tags[entry.backupId].orEmpty().any { it.contains(query, ignoreCase = true) })
   }

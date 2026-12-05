@@ -75,6 +75,8 @@ fun <T> AppSelectField(
     enabled: Boolean = true,
     icon: ImageVector? = null,
     externalLabel: Boolean = false,
+    compact: Boolean = false,
+    singleLineValue: Boolean = false,
     optionLeadingContent: (@Composable (AppSelectOption<T>) -> Unit)? = null,
 ) {
     val selectedOption = options.firstOrNull { it.value == value }
@@ -104,6 +106,8 @@ fun <T> AppSelectField(
             showLabel = !externalLabel,
             expanded = expanded && canExpand,
             leadingContent = fieldLeading,
+            compact = compact,
+            singleLineValue = singleLineValue,
             onClick = { onExpandedChange(true) },
         )
         if (expanded && canExpand) {
@@ -226,6 +230,8 @@ fun AppPickerField(
     showLabel: Boolean = true,
     leadingContent: (@Composable () -> Unit)? = null,
     expanded: Boolean = false,
+    compact: Boolean = false,
+    singleLineValue: Boolean = false,
 ) {
     val haptics = LocalHapticFeedback.current
     val scheme = MaterialTheme.colorScheme
@@ -249,7 +255,24 @@ fun AppPickerField(
         animationSpec = MotionTokens.navigationTween(),
         label = "picker-chevron-tint",
     )
-    val showLeading = leadingContent != null || icon != null
+    val showLeading = !compact && (leadingContent != null || icon != null)
+    val chevronInLabel = compact && showLabel
+    val chevron: @Composable () -> Unit = {
+        Box(
+            modifier = Modifier
+                .size(if (compact) 20.dp else 28.dp)
+                .background(chevronBackground, CircleShape)
+                .graphicsLayer { rotationZ = chevronRotation },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Outlined.ExpandMore,
+                contentDescription = null,
+                modifier = Modifier.size(if (compact) 14.dp else 18.dp),
+                tint = chevronTint,
+            )
+        }
+    }
 
     Surface(
         modifier = modifier
@@ -265,52 +288,52 @@ fun AppPickerField(
         color = containerColor,
     ) {
         Row(
-            modifier = Modifier.padding(start = if (showLeading) 10.dp else 16.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
+            modifier = if (compact) Modifier.padding(8.dp) else {
+                Modifier.padding(start = if (showLeading) 10.dp else 16.dp, end = 10.dp, top = 10.dp, bottom = 10.dp)
+            },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (leadingContent != null) {
+            if (showLeading && leadingContent != null) {
                 Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { leadingContent() }
                 Spacer(Modifier.width(12.dp))
-            } else if (icon != null) {
+            } else if (showLeading && icon != null) {
                 AppIconTile(icon, tint = scheme.primary, background = scheme.primaryContainer)
                 Spacer(Modifier.width(12.dp))
             }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 4.dp)) {
                 if (showLabel) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 1f else 0.38f),
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = label,
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = scheme.onSurfaceVariant.copy(alpha = if (enabled) 1f else 0.38f),
+                            maxLines = if (chevronInLabel) 1 else Int.MAX_VALUE,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (chevronInLabel) {
+                            Spacer(Modifier.width(4.dp))
+                            chevron()
+                        }
+                    }
                 }
                 val hasValue = value.isNotBlank()
                 Text(
                     text = if (hasValue) value else placeholder,
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = if (compact) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.SemiBold,
                     color = when {
                         !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
                         hasValue -> MaterialTheme.colorScheme.onSurface
                         else -> MaterialTheme.colorScheme.onSurfaceVariant
                     },
-                    maxLines = if (showLabel) 2 else 1,
+                    maxLines = if (singleLineValue || compact || !showLabel) 1 else 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Spacer(Modifier.width(12.dp))
-            Box(
-                modifier = Modifier
-                    .size(28.dp)
-                    .background(chevronBackground, CircleShape)
-                    .graphicsLayer { rotationZ = chevronRotation },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    Icons.Outlined.ExpandMore,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                    tint = chevronTint,
-                )
+            if (!chevronInLabel) {
+                Spacer(Modifier.width(if (compact) 4.dp else 12.dp))
+                chevron()
             }
         }
     }

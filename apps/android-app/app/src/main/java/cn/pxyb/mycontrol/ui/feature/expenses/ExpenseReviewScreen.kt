@@ -3,6 +3,7 @@ package cn.pxyb.mycontrol.ui.feature.expenses
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
@@ -24,12 +25,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import cn.pxyb.mycontrol.data.ExpenseEntry
 import cn.pxyb.mycontrol.data.ExpenseCreditBill
+import cn.pxyb.mycontrol.data.ExpenseDraft
 import cn.pxyb.mycontrol.data.ExpenseKind
 import cn.pxyb.mycontrol.data.ExpenseReceivable
 import cn.pxyb.mycontrol.data.ExpenseReceivableKind
+import cn.pxyb.mycontrol.data.ExpenseSearchFilter
 import cn.pxyb.mycontrol.data.expenseCategoryLabel
 import cn.pxyb.mycontrol.data.formatExpenseAmount
 import cn.pxyb.mycontrol.data.parseExpenseCents
+import cn.pxyb.mycontrol.data.parseExpenseDate
 import cn.pxyb.mycontrol.data.receivablePaid
 import cn.pxyb.mycontrol.data.searchExpenses
 import cn.pxyb.mycontrol.ui.components.button.AppSecondaryButton
@@ -47,9 +51,10 @@ import cn.pxyb.mycontrol.ui.components.input.AppTextField
 import cn.pxyb.mycontrol.ui.components.layout.AppPanel
 import cn.pxyb.mycontrol.ui.components.layout.AppSubPage
 import java.time.YearMonth
+import java.time.LocalDate
 
 internal enum class ExpenseReviewSection(val label: String) {
-  Search("查账"), Receivables("待收款"), Credit("信用卡"), MonthEnd("月底对账"),
+  Search("查账"), Receivables("待收款"), Credit("信用卡账单"), MonthEnd("月底对账"),
 }
 
 @Composable
@@ -62,11 +67,19 @@ internal fun ExpenseReviewScreen(
   onOpenRecurring: (YearMonth) -> Unit,
   onOpenAccount: (String) -> Unit,
 ) {
-  var section by rememberSaveable(state.reviewSection, state.reviewExpenseId) { mutableStateOf(state.reviewSection) }
-  var query by rememberSaveable { mutableStateOf("") }
-  var tag by rememberSaveable { mutableStateOf<String?>(null) }
-  var monthText by rememberSaveable(state.reviewMonth) { mutableStateOf(minOf(state.reviewMonth, YearMonth.now()).toString()) }
-  var receivableId by rememberSaveable(state.reviewExpenseId) { mutableStateOf(state.reviewExpenseId) }
+  val initialSection = rememberSaveable { state.reviewSection }
+  val creditAccountId = rememberSaveable { state.reviewAccountId.orEmpty() }
+  var section by rememberSaveable { mutableStateOf(initialSection) }
+  var query by rememberSaveable { mutableStateOf(state.searchFilter.query) }
+  var tag by rememberSaveable { mutableStateOf(state.searchFilter.tag) }
+  var categoryId by rememberSaveable { mutableStateOf(state.searchFilter.categoryId) }
+  var accountId by rememberSaveable { mutableStateOf(state.searchFilter.accountId) }
+  var kind by rememberSaveable { mutableStateOf(state.searchFilter.kind) }
+  var fromText by rememberSaveable { mutableStateOf(state.searchFilter.from?.toString().orEmpty()) }
+  var throughText by rememberSaveable { mutableStateOf(state.searchFilter.through?.toString().orEmpty()) }
+  var filtersOpen by rememberSaveable { mutableStateOf(false) }
+  var monthText by rememberSaveable { mutableStateOf(minOf(state.reviewMonth, YearMonth.now()).toString()) }
+  var receivableId by rememberSaveable { mutableStateOf(state.reviewExpenseId) }
   var draft by remember { mutableStateOf<ExpenseDraft?>(null) }
   var creditBill by remember { mutableStateOf<ExpenseCreditBill?>(null) }
   val month = YearMonth.parse(monthText)
@@ -75,27 +88,50 @@ internal fun ExpenseReviewScreen(
   val tracking = state.settings.tracking
   val categories = remember(state.settings.categories) { state.settings.allCategories() }
   val tags = remember(tracking?.tags) { tracking?.tags.orEmpty().values.flatten().distinct().sorted() }
-  val search = remember(snapshot, query, tag, section) {
-    if (section == ExpenseReviewSection.Search) snapshot.searchExpenses(query, tag) else emptyList()
+  val from = parseExpenseDate(fromText.trim())
+  val through = parseExpenseDate(throughText.trim())
+  val reversed = from != null && through != null && from > through
+  val datesValid = !reversed && (fromText.isBlank() || from != null) && (throughText.isBlank() || through != null)
+  val filter = ExpenseSearchFilter(query, tag, categoryId, accountId, kind, from, through)
+  val search = remember(snapshot, filter, section, datesValid) {
+    if (section == ExpenseReviewSection.Search && datesValid) snapshot.searchExpenses(filter) else emptyList()
   }
+  val searchTabs = initialSection in listOf(ExpenseReviewSection.Search, ExpenseReviewSection.Receivables)
+  val creditName = state.settings.accounts.firstOrNull { it.id == creditAccountId }?.name
   val track: (ExpenseEntry) -> Unit = {
     receivableId = it.backupId
     section = ExpenseReviewSection.Receivables
   }
   AppSubPage(
-    title = "查账与对账",
+    title = if (initialSection == ExpenseReviewSection.Credit && creditName != null) "$creditName · 信用卡账单"
+      else initialSection.label,
     contentPadding = padding,
     onBack = onBack,
     listState = list,
     refreshing = state.refreshing,
     onRefresh = ledger::load,
+    actions = {
+      if (state.loaded && section == ExpenseReviewSection.Search) {
+        ExpenseCsvExportAction(ledger, search, "MY-查账结果-${LocalDate.now()}.csv", !state.busy)
+      }
+    },
   ) {
-    item(key = "section") {
-      AppSegmentedControl(ExpenseReviewSection.entries, section, {
-        section = it
-        ledger.clearFeedback()
-        list.requestScrollToItem(0)
-      }, ExpenseReviewSection::label, enabled = !state.busy)
+    if (searchTabs) {
+      item(key = "section") {
+        AppSegmentedControl(listOf(ExpenseReviewSection.Search, ExpenseReviewSection.Receivables), section, {
+          section = it
+          ledger.clearFeedback()
+          list.requestScrollToItem(0)
+        }, ExpenseReviewSection::label, enabled = !state.busy)
+      }
+    }
+    if (state.fileBusy) item(key = "csv-progress") { AppLoadingState("正在导出账目") }
+    (state.fileError ?: state.message)?.let { message ->
+      item(key = "csv-feedback") {
+        AppFeedbackBanner(message,
+          type = if (state.fileError == null) AppFeedbackType.Success else AppFeedbackType.Error,
+          onDismiss = ledger::clearFeedback)
+      }
     }
     if (state.error != null && draft == null && receivableId == null && creditBill == null) {
       item(key = "review-error") {
@@ -110,16 +146,59 @@ internal fun ExpenseReviewScreen(
         item(key = "search") {
           Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             AppSearchBar(query, { query = it }, placeholder = "搜索备注、分类、账户或标签")
-            if (tags.isNotEmpty() || tag != null) {
-              ExpenseChoice("项目标签", tag, listOf(null to "全部标签") + tags.map { it to it }, !state.busy) {
-                tag = it
+            val active = listOf(tag, categoryId, accountId, kind).count { it != null } +
+              if (fromText.isNotBlank() || throughText.isNotBlank()) 1 else 0
+            val filterLabel = if (filtersOpen) "收起筛选" else if (active > 0) "筛选 · 已选 $active 项" else "筛选"
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              AppSecondaryButton(filterLabel, { filtersOpen = !filtersOpen }, Modifier.weight(1f))
+              if (active > 0) {
+                AppSecondaryButton("清除筛选", {
+                  tag = null
+                  categoryId = null
+                  accountId = null
+                  kind = null
+                  fromText = ""
+                  throughText = ""
+                }, Modifier.weight(1f))
               }
+            }
+            if (filtersOpen) {
+              AppTextField(fromText, { fromText = it.take(10) }, label = "开始日期（含）", placeholder = "YYYY-MM-DD",
+                errorMessage = "请输入有效日期。".takeIf { fromText.isNotBlank() && from == null })
+              AppTextField(throughText, { throughText = it.take(10) }, label = "结束日期（含）", placeholder = "YYYY-MM-DD",
+                errorMessage = when {
+                  reversed -> "结束日期不能早于开始日期。"
+                  throughText.isNotBlank() && through == null -> "请输入有效日期。"
+                  else -> null
+                })
+              ExpenseChoice("类型", kind, listOf(null to "全部类型") + ExpenseKind.entries.map {
+                it to when (it) {
+                  ExpenseKind.BalanceIncrease -> "余额调增"
+                  ExpenseKind.BalanceDecrease -> "余额调减"
+                  else -> it.label
+                }
+              }, !state.busy) { kind = it }
+              ExpenseChoice("分类", categoryId, listOf(null to "全部分类") + categories.map { it.id to it.label },
+                !state.busy) { categoryId = it }
+              if (state.settings.accounts.isNotEmpty() || accountId != null) {
+                ExpenseChoice("账户", accountId,
+                  listOf(null to "全部账户", "" to "未关联账户") + state.settings.accounts.map { it.id to it.name },
+                  !state.busy) { accountId = it }
+              }
+              if (tags.isNotEmpty() || tag != null) {
+                ExpenseChoice("项目标签", tag, listOf(null to "全部标签") + tags.map { it to it }, !state.busy) { tag = it }
+              }
+            } else if (fromText.isNotBlank() || throughText.isNotBlank()) {
+              Text("${fromText.ifBlank { "不限起始" }} 至 ${throughText.ifBlank { "不限结束" }}",
+                style = MaterialTheme.typography.bodySmall)
             }
             Text("${search.size} 笔 · 净支出 ¥${formatExpenseAmount(search.sumOf(ExpenseEntry::netCents))}",
               style = MaterialTheme.typography.bodySmall)
           }
         }
-        if (search.isEmpty()) item { AppEmptyState(title = "没有符合条件的账目") }
+        if (search.isEmpty()) item {
+          AppEmptyState(title = if (datesValid) "没有符合条件的账目" else "请检查日期范围")
+        }
         items(search, key = ExpenseEntry::backupId) { entry ->
           val entryTags = tracking?.tags?.get(entry.backupId).orEmpty()
           AppPanel {
@@ -134,7 +213,7 @@ internal fun ExpenseReviewScreen(
         ledger.clearFeedback()
         receivableId = entry
       }, onSearch = { section = ExpenseReviewSection.Search })
-      ExpenseReviewSection.Credit -> expenseCreditBills(state) {
+      ExpenseReviewSection.Credit -> expenseCreditBills(state, creditAccountId) {
         ledger.clearFeedback()
         creditBill = it
       }
@@ -166,7 +245,7 @@ internal fun ExpenseReviewScreen(
     }
   }
   draft?.let {
-    ExpenseRecordDialog(it, state, categories, ledger::save, ledger::delete, ledger::clearFeedback,
+    ExpenseRecordDialog(it, state, categories, ledger,
       onChange = { next -> draft = next }, onClose = { draft = null }, onTrackReceivable = track)
   }
 }

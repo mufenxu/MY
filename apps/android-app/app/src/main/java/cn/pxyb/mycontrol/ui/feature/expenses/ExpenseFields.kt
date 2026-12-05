@@ -33,6 +33,7 @@ internal fun <T> ExpenseChoice(
   enabled: Boolean = true,
   modifier: Modifier = Modifier,
   externalLabel: Boolean = false,
+  compact: Boolean = false,
   optionLeadingContent: (@Composable (AppSelectOption<T>) -> Unit)? = null,
   onSelect: (T) -> Unit,
 ) {
@@ -42,6 +43,7 @@ internal fun <T> ExpenseChoice(
     options = options.map { (id, title) -> AppSelectOption(id, title) },
     onValueChange = onSelect, expanded = expanded, onExpandedChange = { expanded = it },
     enabled = enabled, modifier = modifier, externalLabel = externalLabel,
+    compact = compact, singleLineValue = true,
     optionLeadingContent = optionLeadingContent,
   )
 }
@@ -53,11 +55,12 @@ internal fun ExpenseCategoryChoice(
   enabled: Boolean,
   modifier: Modifier = Modifier,
   externalLabel: Boolean = false,
+  label: String = "分类",
   onSelect: (String) -> Unit,
 ) {
   val options = categories.filter { !it.archived || it.id == value }
   ExpenseChoice(
-    "分类", value, options.map { it.id to it.label }, enabled, modifier, externalLabel,
+    label, value, options.map { it.id to it.label }, enabled, modifier, externalLabel,
     optionLeadingContent = { ExpenseCategoryIcon(it.value, it.label) }, onSelect = onSelect,
   )
 }
@@ -71,6 +74,7 @@ internal fun ExpenseAccountChoice(
   optional: Boolean = true,
   excludeId: String? = null,
   modifier: Modifier = Modifier,
+  compact: Boolean = false,
   onSelect: (String?) -> Unit,
 ) {
   val choices = buildList {
@@ -80,7 +84,7 @@ internal fun ExpenseAccountChoice(
     }
   }
   ExpenseChoice(
-    label, value, choices, enabled = enabled && choices.isNotEmpty(), modifier = modifier,
+    label, value, choices, enabled = enabled && choices.isNotEmpty(), modifier = modifier, compact = compact,
     optionLeadingContent = { option -> ExpenseAccountIcon(accounts.firstOrNull { it.id == option.value }) },
     onSelect = onSelect,
   )

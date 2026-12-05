@@ -45,6 +45,22 @@ internal data class ExpenseEntry(
   }
 }
 
+internal data class ExpenseDraft(
+  val original: ExpenseEntry? = null,
+  val amount: String = original?.let { formatExpenseAmount(it.amountCents) }.orEmpty(),
+  val date: String = (original?.date ?: LocalDate.now()).toString(),
+  val categoryId: String? = original?.categoryId,
+  val note: String = original?.note.orEmpty(),
+  val legacyPaymentMethod: String = original?.paymentMethod.orEmpty(),
+  val kind: ExpenseKind = original?.kind ?: ExpenseKind.Spending,
+  val parentBackupId: String? = original?.parentBackupId,
+  val sourceKey: String? = original?.sourceKey,
+  val accountId: String? = original?.accountId,
+  val targetAccountId: String? = original?.targetAccountId,
+  val tagText: String? = null,
+  val recordId: String? = null,
+)
+
 internal data class ExpensePreset(
   val id: String,
   val name: String,
@@ -305,14 +321,25 @@ internal data class ExpenseRestoreResult(
   val matched: Int = 0,
 )
 
-internal fun ExpenseLedgerSnapshot.saveExpense(entry: ExpenseEntry, tags: Set<String>? = null): ExpenseLedgerSnapshot {
+internal fun ExpenseLedgerSnapshot.saveExpense(
+  entry: ExpenseEntry, tags: Set<String>? = null, newRecordId: String? = null,
+): ExpenseLedgerSnapshot {
+  if (newRecordId != null) {
+    val submitted = entries.firstOrNull { it.backupId == newRecordId }
+    if (submitted != null) {
+      if (submitted == entry.copy(backupId = newRecordId) &&
+        settings.tracking?.tags?.get(newRecordId).orEmpty() == tags.orEmpty()
+      ) return this
+      throw ExpenseLedgerException("这份草稿已保存，请在流水中打开原账目修改。")
+    }
+  }
   val existing = entries.firstOrNull { it.backupId == entry.backupId }
   if (entry.backupId.isNotEmpty() && existing == null) throw ExpenseLedgerException("这笔记录已不存在。")
   val candidate = existing?.copy(
     date = entry.date, amountCents = entry.amountCents, categoryId = entry.categoryId,
     note = entry.note, paymentMethod = entry.paymentMethod,
     accountId = entry.accountId, targetAccountId = entry.targetAccountId,
-  ) ?: entry.copy(backupId = newExpenseId())
+  ) ?: entry.copy(backupId = newRecordId ?: newExpenseId())
   validateEntry(candidate, settings)
   val accounts = settings.accounts.associateBy(ExpenseAccount::id)
   candidate.validateAccountLinks(accounts)
@@ -373,7 +400,7 @@ internal fun ExpenseLedgerSnapshot.importExpenses(
       if (accounts[entry.accountId]?.archived == true) throw ExpenseLedgerException("请选择可用的资金账户。")
       check(entry.backupId.isEmpty() && entry.kind == ExpenseKind.Spending && entry.sourceKey != null)
       if (!known.add(entry.sourceKey)) continue
-      val matchId = matches[entry.sourceKey]
+      val matchId = matches[entry.sourceKey]?.takeIf(String::isNotEmpty)
       if (matchId == null) {
         add(entry.copy(backupId = newExpenseId()))
       } else {

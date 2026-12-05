@@ -5,6 +5,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.net.Uri
 import java.time.LocalDate
+import java.time.YearMonth
 import org.json.JSONObject
 
 private const val BACKUP_INDEX = "CREATE UNIQUE INDEX expenses_by_account_backup ON expenses (account, backup_id)"
@@ -17,6 +18,49 @@ internal class ExpenseLedgerStore(private val context: Context) :
   SQLiteOpenHelper(context, LEGACY_LEDGER, null, 3) {
 
   private val resolver = context.contentResolver
+  private val inputs by lazy { context.getSharedPreferences("expense_ledger_inputs", Context.MODE_PRIVATE) }
+
+  fun readRecordDraft(account: String): ExpenseDraft? {
+    val key = scopedStorageKey(account, "draft") ?: return null
+    val raw = inputs.getString(key, null) ?: return null
+    return runCatching {
+      val json = JSONObject(raw)
+      fun optional(name: String) = json.optString(name).takeIf(String::isNotEmpty)
+      ExpenseDraft(
+        amount = json.getString("amount"), date = json.getString("date"),
+        categoryId = optional("category"), note = json.optString("note"),
+        legacyPaymentMethod = json.optString("payment"), kind = ExpenseKind.valueOf(json.getString("kind")),
+        accountId = optional("account"), targetAccountId = optional("target"),
+        tagText = optional("tags"), recordId = json.getString("id"),
+      )
+    }.getOrNull()
+  }
+
+  fun writeRecordDraft(account: String, draft: ExpenseDraft?) {
+    val key = scopedStorageKey(account, "draft") ?: return
+    val editor = inputs.edit()
+    if (draft == null) editor.remove(key)
+    else editor.putString(key, JSONObject()
+      .put("id", draft.recordId).put("amount", draft.amount).put("date", draft.date)
+      .put("category", draft.categoryId).put("note", draft.note).put("payment", draft.legacyPaymentMethod)
+      .put("kind", draft.kind.name).put("account", draft.accountId).put("target", draft.targetAccountId)
+      .put("tags", draft.tagText).toString())
+    editor.apply()
+  }
+
+  fun readImportAccounts(account: String, provider: String): Map<String, String> {
+    val key = scopedStorageKey(account, "import_$provider") ?: return emptyMap()
+    return runCatching {
+      val json = JSONObject(inputs.getString(key, "{}").orEmpty())
+      json.keys().asSequence().associateWith { json.getString(it) }
+    }.getOrDefault(emptyMap())
+  }
+
+  fun rememberImportAccounts(account: String, provider: String, groups: Set<String>, chosen: Map<String, String>) {
+    val key = scopedStorageKey(account, "import_$provider") ?: return
+    val mapping = (readImportAccounts(account, provider) - groups) + chosen.filterKeys { it in groups }
+    inputs.edit().putString(key, JSONObject(mapping).toString()).apply()
+  }
 
   override fun onCreate(db: SQLiteDatabase) {
     db.execSQL(
@@ -85,6 +129,26 @@ internal class ExpenseLedgerStore(private val context: Context) :
     return snapshot.entries.size
   }
 
+  fun exportCsv(snapshot: ExpenseLedgerSnapshot, entries: List<ExpenseEntry>, target: Uri): Int {
+    val categories = snapshot.settings.allCategories().associate { it.id to it.label }
+    val accounts = snapshot.settings.accounts.associate { it.id to it.name }
+    val tags = snapshot.settings.tracking?.tags.orEmpty()
+    checkNotNull(resolver.openOutputStream(target, "wt")).bufferedWriter(Charsets.UTF_8).use { writer ->
+      writer.write("\uFEFF日期,类型,金额（元）,分类,资金账户,转入账户,付款方式,备注,标签\r\n")
+      for (entry in entries) {
+        val fields = listOf(
+          entry.date.toString(), entry.kind.label, formatExpenseAmount(entry.amountCents),
+          categories[entry.categoryId].orEmpty(), accounts[entry.accountId].orEmpty(),
+          accounts[entry.targetAccountId].orEmpty(), entry.paymentMethod, entry.note,
+          tags[entry.backupId].orEmpty().sorted().joinToString("，"),
+        )
+        writer.write(fields.joinToString(",", transform = ::csvField))
+        writer.write("\r\n")
+      }
+    }
+    return entries.size
+  }
+
   fun openBackup(source: Uri): ExpenseLedgerSnapshot =
     checkNotNull(resolver.openInputStream(source)).use(::readExpenseBackup)
 
@@ -111,4 +175,12 @@ internal class ExpenseLedgerStore(private val context: Context) :
     return ExpenseLedgerSnapshot(entries, settings)
   }
 
+}
+
+private fun csvField(text: String): String {
+  // Keep notes and custom labels from being evaluated as spreadsheet formulas.
+  val first = text.trimStart().firstOrNull()
+  val safe = if (first in listOf('=', '+', '-', '@', '＝', '＋', '－', '＠') ||
+    text.firstOrNull() in listOf('\t', '\r', '\n')) "'$text" else text
+  return "\"${safe.replace("\"", "\"\"")}\""
 }

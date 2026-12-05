@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
+import cn.pxyb.mycontrol.data.ExpenseSearchFilter
 import cn.pxyb.mycontrol.ui.feature.expenses.ExpenseAccountDetailsScreen
 import cn.pxyb.mycontrol.ui.feature.expenses.ExpenseAccountsScreen
 import cn.pxyb.mycontrol.ui.feature.expenses.ExpenseLedgerScreen
@@ -40,10 +41,15 @@ internal fun NavGraphBuilder.personalRoutes(shell: ShellRouteContext) {
     val ledger = shell.viewModel.expenseLedger
     val state by ledger.state.collectAsStateWithLifecycle()
     LaunchedEffect(ledger) { if (!state.loaded) ledger.load() }
-    ExpenseAccountDetailsScreen(state, ledger, shell.contentPadding, shell.navigateBackFromSubScreen) { entry ->
-      ledger.openReview(ExpenseReviewSection.Receivables, YearMonth.from(entry.date), entry.backupId)
-      shell.navigateToSubScreen(AppRoute.ExpenseReview)
-    }
+    ExpenseAccountDetailsScreen(state, ledger, shell.contentPadding, shell.navigateBackFromSubScreen,
+      onTrackReceivable = { entry ->
+        ledger.openReview(ExpenseReviewSection.Receivables, YearMonth.from(entry.date), entry.backupId)
+        shell.navigateToSubScreen(AppRoute.ExpenseReview)
+      },
+      onOpenCredit = { id ->
+        ledger.openReview(ExpenseReviewSection.Credit, YearMonth.now(), accountId = id)
+        shell.navigateToSubScreen(AppRoute.ExpenseReview)
+      })
   }
   composable(AppRoute.ExpenseReview) {
     val ledger = shell.viewModel.expenseLedger
@@ -74,14 +80,9 @@ private fun ExpenseLedgerRoute(shell: ShellRouteContext, showMonthDetails: Boole
   }
   ExpenseLedgerScreen(
     state = state,
+    ledger = ledger,
     contentPadding = shell.contentPadding,
     onBack = shell.navigateBackFromSubScreen,
-    onRetry = ledger::load,
-    onSave = ledger::save,
-    onDelete = ledger::delete,
-    onExportBackup = ledger::exportBackup,
-    onRestoreBackup = ledger::restoreBackup,
-    onClearFeedback = ledger::clearFeedback,
     onOpenTools = { tool, month ->
       ledger.openTool(tool, month)
       shell.navigateToSubScreen(AppRoute.ExpenseTools)
@@ -91,6 +92,10 @@ private fun ExpenseLedgerRoute(shell: ShellRouteContext, showMonthDetails: Boole
       shell.navigateToSubScreen(AppRoute.ExpenseMonthDetails)
     },
     onOpenAccounts = { shell.navigateToSubScreen(AppRoute.ExpenseAccounts) },
+    onOpenSearch = { filter: ExpenseSearchFilter ->
+      ledger.openReview(ExpenseReviewSection.Search, YearMonth.now(), filter = filter)
+      shell.navigateToSubScreen(AppRoute.ExpenseReview)
+    },
     onOpenReview = { section, month, expenseId ->
       ledger.openReview(section, month, expenseId)
       shell.navigateToSubScreen(AppRoute.ExpenseReview)

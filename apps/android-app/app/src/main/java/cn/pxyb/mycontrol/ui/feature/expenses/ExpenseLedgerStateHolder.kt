@@ -6,19 +6,23 @@ import cn.pxyb.mycontrol.data.ExpenseAccount
 import cn.pxyb.mycontrol.data.ExpenseBackupTooLarge
 import cn.pxyb.mycontrol.data.ExpenseBalanceCheck
 import cn.pxyb.mycontrol.data.ExpenseCreditBill
+import cn.pxyb.mycontrol.data.ExpenseDraft
 import cn.pxyb.mycontrol.data.ExpenseEntry
 import cn.pxyb.mycontrol.data.ExpenseImportPreview
+import cn.pxyb.mycontrol.data.ExpenseKind
 import cn.pxyb.mycontrol.data.ExpenseLedgerException
 import cn.pxyb.mycontrol.data.ExpenseLedgerRepository
 import cn.pxyb.mycontrol.data.ExpenseLedgerSettings
 import cn.pxyb.mycontrol.data.ExpenseLedgerSnapshot
 import cn.pxyb.mycontrol.data.ExpenseLedgerStore
 import cn.pxyb.mycontrol.data.ExpenseReceivable
+import cn.pxyb.mycontrol.data.ExpenseSearchFilter
 import cn.pxyb.mycontrol.data.ExpenseStatementException
 import cn.pxyb.mycontrol.data.InvalidExpenseBackup
 import cn.pxyb.mycontrol.data.adjustAccountBalance
 import cn.pxyb.mycontrol.data.assignUnlinkedExpenses
 import cn.pxyb.mycontrol.data.importExpenses
+import cn.pxyb.mycontrol.data.matchStatementRefunds
 import cn.pxyb.mycontrol.data.mergeBackup
 import cn.pxyb.mycontrol.data.removeExpense
 import cn.pxyb.mycontrol.data.removeCreditBill
@@ -59,6 +63,9 @@ internal data class ExpenseLedgerUiState(
   val reviewSection: ExpenseReviewSection = ExpenseReviewSection.Search,
   val reviewMonth: YearMonth = YearMonth.now(),
   val reviewExpenseId: String? = null,
+  val reviewAccountId: String? = null,
+  val searchFilter: ExpenseSearchFilter = ExpenseSearchFilter(),
+  val recordDraft: ExpenseDraft? = null,
 ) {
   val entries get() = snapshot.entries
   val settings get() = snapshot.settings
@@ -76,8 +83,13 @@ internal class ExpenseLedgerStateHolder(
 
   fun openMonthDetails(month: YearMonth) = mutableState.update { it.copy(reportMonth = month) }
 
-  fun openReview(section: ExpenseReviewSection, month: YearMonth, expenseId: String? = null) =
-    mutableState.update { it.copy(reviewSection = section, reviewMonth = month, reviewExpenseId = expenseId, error = null) }
+  fun openReview(
+    section: ExpenseReviewSection, month: YearMonth, expenseId: String? = null, accountId: String? = null,
+    filter: ExpenseSearchFilter = ExpenseSearchFilter(),
+  ) = mutableState.update {
+    it.copy(reviewSection = section, reviewMonth = month, reviewExpenseId = expenseId, reviewAccountId = accountId,
+      searchFilter = filter, error = null, fileError = null, message = null)
+  }
 
   fun openAccountDetails(id: String?, month: YearMonth? = null) =
     mutableState.update { it.copy(selectedAccountId = id, unlinkedMonth = month, error = null) }
@@ -87,7 +99,11 @@ internal class ExpenseLedgerStateHolder(
     launchAction(
       isBusy = { busy },
       start = { copy(busy = true, refreshing = loaded, error = null) },
-      action = { repository.load(accountId) },
+      action = {
+        val draft = withContext(Dispatchers.IO) { store.readRecordDraft(accountId) }
+        mutableState.update { it.copy(recordDraft = it.recordDraft ?: draft) }
+        repository.load(accountId)
+      },
       success = { cloud ->
         val migration = cloud.migration
         val migrationMessage = when {
@@ -106,8 +122,25 @@ internal class ExpenseLedgerStateHolder(
   fun save(entry: ExpenseEntry, onSaved: () -> Unit) =
     editLedger("保存失败，请检查网络后重试。", onSaved) { saveExpense(entry) }
 
-  fun save(entry: ExpenseEntry, tags: Set<String>, onSaved: () -> Unit) =
-    editLedger("保存失败，请检查网络后重试。", onSaved) { saveExpense(entry, tags) }
+  fun saveRecord(entry: ExpenseEntry, tags: Set<String>, recordId: String?, onSaved: () -> Unit) =
+    editLedger("保存失败，请检查网络后重试。", {
+      clearRecordDraft(recordId)
+      onSaved()
+    }) { saveExpense(entry, tags, newRecordId = recordId) }
+
+  fun keepRecordDraft(draft: ExpenseDraft) {
+    val accountId = account() ?: return
+    if (draft.recordId == null) return
+    store.writeRecordDraft(accountId, draft)
+    mutableState.update { it.copy(recordDraft = draft) }
+  }
+
+  fun clearRecordDraft(recordId: String?) {
+    val accountId = account() ?: return
+    if (recordId == null || mutableState.value.recordDraft?.recordId != recordId) return
+    store.writeRecordDraft(accountId, null)
+    mutableState.update { it.copy(recordDraft = null) }
+  }
 
   fun saveReceivable(item: ExpenseReceivable, onSaved: () -> Unit) =
     editLedger("待收款保存失败。", onSaved) { saveReceivable(item) }
@@ -158,15 +191,25 @@ internal class ExpenseLedgerStateHolder(
   }
 
   fun previewImport(source: Uri) {
-    if (account() == null) return
+    val accountId = account() ?: return
     launchAction(
       isBusy = { busy || !loaded },
       start = {
         copy(busy = true, error = null, message = null, importPreview = null,
           excludedImports = emptySet(), importAccounts = emptyMap(), importMatches = emptyMap())
       },
-      action = { withContext(Dispatchers.IO) { store.previewImport(mutableState.value.snapshot, source, LocalDate.now()) } },
-      success = { copy(busy = false, importPreview = it) },
+      action = {
+        val snapshot = mutableState.value.snapshot
+        withContext(Dispatchers.IO) {
+          val preview = store.previewImport(snapshot, source, LocalDate.now())
+          val active = snapshot.settings.accounts.filterNot(ExpenseAccount::archived).mapTo(HashSet(), ExpenseAccount::id)
+          val mapping = store.readImportAccounts(accountId, preview.provider).filterValues { it in active }
+          val ids = snapshot.entries.mapTo(HashSet(), ExpenseEntry::backupId)
+          val refunds = preview.refunds.filterNot { it.id in ids }
+          preview.copy(refunds = refunds, duplicates = preview.duplicates + preview.refunds.size - refunds.size) to mapping
+        }
+      },
+      success = { (preview, mapping) -> copy(busy = false, importPreview = preview, importAccounts = mapping) },
       failure = { copy(busy = false, error = (it as? ExpenseStatementException)?.message ?: "账单读取失败，请检查文件。") },
     )
   }
@@ -191,30 +234,52 @@ internal class ExpenseLedgerStateHolder(
     )
   }
 
-  fun setImportMatch(source: String, id: String?) = mutableState.update { state ->
-    if (state.busy) state else state.copy(importMatches = if (id == null) state.importMatches - source
-      else state.importMatches.filterValues { it != id } + (source to id))
+  fun setImportMatch(source: String, id: String) = mutableState.update { state ->
+    if (state.busy) state else state.copy(importMatches = (if (id.isEmpty()) state.importMatches
+      else state.importMatches.filterValues { it != id }) + (source to id))
   }
 
   fun confirmImport() {
     val accountId = account() ?: return
     val preview = mutableState.value
-    val selected = preview.importPreview?.entries.orEmpty()
+    val statement = preview.importPreview ?: return
+    val selected = statement.entries
       .filterNot { it.sourceKey in preview.excludedImports }
       .map { it.copy(accountId = preview.importAccounts[it.paymentMethod]) }
-    if (selected.isEmpty()) return
+    val refunds = statement.refunds.filterNot { it.id in preview.excludedImports }
+    if (selected.isEmpty() && refunds.isEmpty()) return
     launchAction(
       isBusy = { busy || !loaded },
       start = { copy(busy = true, error = null, message = null) },
       action = {
-        val result = compute { importExpenses(selected, preview.importMatches) }
-        result to persist(accountId, result.snapshot)
+        val result = compute {
+          val expenses = importExpenses(selected, preview.importMatches)
+          val imported = expenses.snapshot.matchStatementRefunds(refunds).map { (refund, purchase) ->
+            val accountId = preview.importAccounts[refund.paymentMethod]
+              ?.takeIf { id -> settings.accounts.any { it.id == id && !it.archived } }
+            ExpenseEntry(
+              refund.date, refund.amountCents, purchase.categoryId, refund.note, refund.id, purchase.paymentMethod,
+              kind = ExpenseKind.Refund, parentBackupId = purchase.backupId, accountId = accountId,
+            )
+          }
+          val next = expenses.snapshot.copy(entries = (imported + expenses.snapshot.entries).sortedByDescending(ExpenseEntry::date))
+          expenses.copy(snapshot = next) to imported.size
+        }
+        val savedRevision = persist(accountId, result.first.snapshot)
+        val groups = (selected.map(ExpenseEntry::paymentMethod) + refunds.map { it.paymentMethod }).toSet()
+        withContext(Dispatchers.IO) {
+          runCatching { store.rememberImportAccounts(accountId, statement.provider, groups, preview.importAccounts) }
+        }
+        result to savedRevision
       },
-      success = { (result, savedRevision) ->
+      success = { (outcome, savedRevision) ->
+        val (result, importedRefunds) = outcome
         val text = buildList {
-          add("新增 ${result.added} 笔")
+          add("新增支出 ${result.added} 笔")
           if (result.matched > 0) add("匹配手记 ${result.matched} 笔")
           if (result.skipped > 0) add("跳过已有账目 ${result.skipped} 笔")
+          if (importedRefunds > 0) add("登记退款 ${importedRefunds} 笔")
+          if (refunds.size > importedRefunds) add("未能关联或已登记的退款 ${refunds.size - importedRefunds} 笔")
         }.joinToString("，", postfix = "。")
         copy(snapshot = result.snapshot, revision = savedRevision, busy = false,
           importPreview = null, excludedImports = emptySet(), importAccounts = emptyMap(), importMatches = emptyMap(), message = text)
@@ -226,6 +291,20 @@ internal class ExpenseLedgerStateHolder(
   fun discardImport() = mutableState.update {
     if (it.busy) it else it.copy(importPreview = null, excludedImports = emptySet(),
       importAccounts = emptyMap(), importMatches = emptyMap(), error = null)
+  }
+
+  fun exportCsv(target: Uri, entries: List<ExpenseEntry>) {
+    if (account() == null || entries.isEmpty()) return
+    launchAction(
+      isBusy = { busy || !loaded },
+      start = { copy(busy = true, fileBusy = true, fileError = null, message = null) },
+      action = {
+        val snapshot = mutableState.value.snapshot
+        withContext(Dispatchers.IO) { store.exportCsv(snapshot, entries, target) }
+      },
+      success = { count -> copy(busy = false, fileBusy = false, message = "已导出 ${count} 笔账目。") },
+      failure = { copy(busy = false, fileBusy = false, fileError = "CSV 导出失败，请重新选择保存位置。") },
+    )
   }
 
   fun exportBackup(target: Uri) {

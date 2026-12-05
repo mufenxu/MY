@@ -26,6 +26,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import cn.pxyb.mycontrol.data.EXPENSE_NAME_MAX_LENGTH
 import cn.pxyb.mycontrol.data.EXPENSE_NOTE_MAX_LENGTH
+import cn.pxyb.mycontrol.data.ExpenseDraft
 import cn.pxyb.mycontrol.data.ExpenseAccount
 import cn.pxyb.mycontrol.data.ExpenseAccountType
 import cn.pxyb.mycontrol.data.ExpenseEntry
@@ -139,6 +140,7 @@ internal fun ExpenseAccountDetailsScreen(
   contentPadding: PaddingValues,
   onBack: () -> Unit,
   onTrackReceivable: (ExpenseEntry) -> Unit,
+  onOpenCredit: (String) -> Unit,
 ) {
   val id = state.selectedAccountId
   if (id == null) {
@@ -204,6 +206,13 @@ internal fun ExpenseAccountDetailsScreen(
           }
         }
       }
+      if (account.type == ExpenseAccountType.CreditCard) {
+        item(key = "credit-bills") {
+          AppPanel {
+            AppActionRow("信用卡账单", enabled = !state.busy, onClick = { onOpenCredit(account.id) })
+          }
+        }
+      }
       if (entries.isEmpty()) item(key = "empty") { AppEmptyState(title = "此账户还没有流水") }
       items(entries, key = ExpenseEntry::backupId) { entry ->
         val counterpart = if (entry.accountId == id) entry.targetAccountId else entry.accountId
@@ -238,7 +247,7 @@ internal fun ExpenseAccountDetailsScreen(
   if (account != null && adjusting) ExpenseAccountAdjustment(account, state, ledger) { adjusting = false }
   draft?.let {
     val categories = remember(state.settings.categories) { state.settings.allCategories() }
-    ExpenseRecordDialog(it, state, categories, ledger::save, ledger::delete, ledger::clearFeedback,
+    ExpenseRecordDialog(it, state, categories, ledger,
       onChange = { next -> draft = next }, onClose = { draft = null }, onTrackReceivable = onTrackReceivable)
   }
 }

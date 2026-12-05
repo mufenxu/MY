@@ -13,12 +13,22 @@ internal data class ExpenseImportPreview(
   val entries: List<ExpenseEntry>,
   val duplicates: Int,
   val skipped: Int,
+  val refunds: List<ExpenseStatementRefund> = emptyList(),
+)
+
+internal data class ExpenseStatementRefund(
+  val id: String,
+  val originalKey: String,
+  val date: LocalDate,
+  val amountCents: Long,
+  val note: String,
+  val paymentMethod: String,
 )
 
 private const val MAX_STATEMENT_BYTES = 12 * 1024 * 1024
 private val statementDatePattern = Regex("""^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[\sT]|$)""")
 private val groupedAmountPattern = Regex("""[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?""")
-private val failedStatuses = listOf("未支付", "待支付", "支付失败", "交易失败", "交易关闭", "已关闭", "已撤销", "已取消", "交易取消", "处理中", "待收款", "待付款", "退款成功", "全额退款")
+private val failedStatuses = listOf("未支付", "待支付", "支付失败", "交易失败", "交易关闭", "已关闭", "已撤销", "已取消", "交易取消", "处理中", "待收款", "待付款", "退款失败", "待退款")
 private val categoryTerms = listOf(
   "Food" to listOf("餐饮", "美食", "外卖", "餐厅", "饭店", "咖啡", "奶茶"),
   "Transport" to listOf("交通", "出行", "地铁", "公交", "铁路", "车票", "打车", "停车", "加油"),
@@ -67,6 +77,8 @@ private fun parseStatementSheet(
   val weChat = names.contains("交易单号")
   val order = if (weChat) column("交易单号") else column("交易订单号", "交易号")
   if (order < 0) return null
+  val originalOrder = column("原交易单号", "原交易订单号", "原交易号", "原支付单号")
+  val refundOrder = column("退款单号", "退款订单号", "退款交易单号", "退款交易号")
   val time = column(*timeColumns)
   val amount = column(*amountColumns)
   val direction = column(*directionColumns)
@@ -80,6 +92,10 @@ private fun parseStatementSheet(
   val provider = if (weChat) "微信支付" else "支付宝"
   val prefix = if (weChat) "wechat" else "alipay"
   val digest = MessageDigest.getInstance("SHA-256")
+  fun hash(orderNumber: String): String = digest.digest(orderNumber.toByteArray(Charsets.UTF_8))
+    .joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
+  val refunds = mutableListOf<ExpenseStatementRefund>()
+  val refundIds = mutableSetOf<String>()
   var duplicates = 0
   var skipped = 0
   val expenses = buildList {
@@ -87,42 +103,88 @@ private fun parseStatementSheet(
       fun field(column: Int): String = row.getOrNull(column).orEmpty().trim()
       val rawDate = field(time)
       val rawDirection = field(direction)
-      val rawOrder = field(order)
-      if (rawDate.isEmpty() && rawDirection.isEmpty() && rawOrder.isEmpty()) continue
+      val rawOrder = field(order).removePrefix("'")
+      val originalNumber = field(originalOrder).removePrefix("'")
+      val refundNumber = field(refundOrder).removePrefix("'")
+      if (rawDate.isEmpty() && rawDirection.isEmpty() && rawOrder.isEmpty() && refundNumber.isEmpty()) continue
       if (row.count(String::isNotBlank) == 1 && rawDirection.isEmpty() && rawOrder.isEmpty()) continue
       val date = statementDate(rawDate, sheet.excelEpoch)
       val rawAmount = field(amount).removePrefix("¥").removePrefix("￥").trim()
       val cents = parseExpenseCents(if (groupedAmountPattern.matches(rawAmount)) rawAmount.replace(",", "") else rawAmount)
       val statementType = field(type)
       val statementStatus = field(status)
-      if (rawDirection != "支出" || date == null || date > today || cents == null ||
-        rawOrder.isBlank() || "退款" in statementType || failedStatuses.any(statementStatus::contains)
-      ) {
+      if (date == null || date > today || cents == null || failedStatuses.any(statementStatus::contains)) {
         skipped++
         continue
       }
-      val digestHex = digest.digest(rawOrder.removePrefix("'").toByteArray(Charsets.UTF_8))
-        .joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
-      val key = "$prefix:$digestHex"
+      val title = listOf(field(merchant), field(product), field(memo)).filter(String::isNotBlank).distinct()
+      val note = title.joinToString(" · ").take(EXPENSE_NOTE_MAX_LENGTH)
+      val paymentMethod = field(payment).ifBlank { provider }.take(EXPENSE_PAYMENT_MAX_LENGTH)
+      if ("退款" in statementType || refundNumber.isNotEmpty()) {
+        val parentNumber = originalNumber.ifBlank { rawOrder }
+        val identity = refundNumber.ifBlank { rawOrder.takeIf { it != parentNumber }.orEmpty() }
+        if (rawDirection == "支出" || parentNumber.isEmpty() || identity.isEmpty() || identity == parentNumber ||
+          ("成功" !in statementStatus && "到账" !in statementStatus)
+        ) {
+          skipped++
+          continue
+        }
+        // A stable refund ID keeps the existing cloud and backup formats compatible.
+        val id = hash("$prefix:refund:$identity").take(32)
+        if (refundIds.add(id)) {
+          refunds += ExpenseStatementRefund(id, "$prefix:${hash(parentNumber)}", date, cents, note, paymentMethod)
+        } else duplicates++
+        continue
+      }
+      if (rawDirection != "支出" || rawOrder.isBlank() || "退款成功" in statementStatus || "全额退款" in statementStatus) {
+        skipped++
+        continue
+      }
+      val key = "$prefix:${hash(rawOrder)}"
       if (!seen.add(key)) {
         duplicates++
         continue
       }
-      val title = listOf(field(merchant), field(product), field(memo)).filter(String::isNotBlank).distinct()
       val categoryText = (title + statementType).joinToString(" ")
       val category = categoryTerms.firstOrNull { (_, terms) -> terms.any(categoryText::contains) }?.first
         ?: OTHER_EXPENSE_CATEGORY
       add(
         ExpenseEntry(
           date = date, amountCents = cents, categoryId = category,
-          note = title.joinToString(" · ").take(EXPENSE_NOTE_MAX_LENGTH),
-          paymentMethod = field(payment).ifBlank { provider }.take(EXPENSE_PAYMENT_MAX_LENGTH),
+          note = note,
+          paymentMethod = paymentMethod,
           sourceKey = key,
         ),
       )
     }
   }
-  return ExpenseImportPreview(provider, expenses, duplicates, skipped)
+  return ExpenseImportPreview(provider, expenses, duplicates, skipped, refunds)
+}
+
+internal fun ExpenseLedgerSnapshot.matchStatementRefunds(
+  refunds: List<ExpenseStatementRefund>,
+  incoming: List<ExpenseEntry> = emptyList(),
+): List<Pair<ExpenseStatementRefund, ExpenseEntry>> {
+  val purchases = (entries.asSequence() + incoming.asSequence())
+    .filter { it.kind == ExpenseKind.Spending && it.sourceKey != null }.associateBy(ExpenseEntry::sourceKey)
+  val knownIds = entries.mapTo(HashSet(), ExpenseEntry::backupId)
+  val refundIds = refunds.mapTo(HashSet(), ExpenseStatementRefund::id)
+  val returns = entries.filter { it.kind.isReturn }.groupBy(ExpenseEntry::parentBackupId)
+  val accepted = mutableMapOf<String, Long>()
+  return buildList {
+    for (refund in refunds) {
+      if (refund.id in knownIds) continue
+      val purchase = purchases[refund.originalKey] ?: continue
+      val past = returns[purchase.backupId].orEmpty()
+      val returned = past.sumOf(ExpenseEntry::amountCents) + accepted.getOrDefault(refund.originalKey, 0L)
+      if (refund.date < purchase.date || refund.amountCents > purchase.amountCents - returned ||
+        past.any { it.backupId !in refundIds && it.kind == ExpenseKind.Refund &&
+          it.date == refund.date && it.amountCents == refund.amountCents }
+      ) continue
+      add(refund to purchase)
+      accepted[refund.originalKey] = accepted.getOrDefault(refund.originalKey, 0L) + refund.amountCents
+    }
+  }
 }
 
 private val timeColumns = arrayOf("交易时间", "付款时间", "交易创建时间", "创建时间")
