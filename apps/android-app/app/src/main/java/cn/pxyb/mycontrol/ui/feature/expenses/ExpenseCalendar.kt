@@ -34,7 +34,6 @@ import cn.pxyb.mycontrol.ui.components.button.AppButton
 import cn.pxyb.mycontrol.ui.components.button.AppSecondaryButton
 import cn.pxyb.mycontrol.ui.components.layout.AppHeaderIconButton
 import cn.pxyb.mycontrol.ui.components.layout.AppPanel
-import cn.pxyb.mycontrol.ui.theme.ColorTokens
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.LocalDate
@@ -105,11 +104,10 @@ private fun ExpenseCalendarCell(
   modifier: Modifier = Modifier,
   onClick: () -> Unit,
 ) {
-  val warm = ColorTokens.Orange
   val scheme = MaterialTheme.colorScheme
   val titleColor = when {
-    selected -> warm.container
-    date == today -> warm.foreground
+    selected -> scheme.onPrimary
+    date == today -> scheme.primary
     date > today -> scheme.onSurfaceVariant
     else -> scheme.onSurface
   }
@@ -122,7 +120,7 @@ private fun ExpenseCalendarCell(
     modifier
       .heightIn(min = 48.dp)
       .clip(MaterialTheme.shapes.medium)
-      .background(if (selected) warm.foreground else Color.Transparent)
+      .background(if (selected) scheme.primary else Color.Transparent)
       .selectable(selected, enabled = enabled, role = Role.Button, onClick = onClick)
       .semantics { contentDescription = description }
       .padding(vertical = 4.dp),
@@ -137,7 +135,7 @@ private fun ExpenseCalendarCell(
     if (cents != null) {
       Text(
         calendarAmount(cents), style = MaterialTheme.typography.labelSmall,
-        color = if (selected) warm.container else scheme.onSurfaceVariant,
+        color = if (selected) scheme.onPrimary else scheme.onSurfaceVariant,
         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.clearAndSetSemantics {},
       )
     }
@@ -156,16 +154,16 @@ private fun calendarAmount(cents: Long): String {
 
 @Composable
 internal fun ExpenseCalendarMonthTotal(cents: Long, enabled: Boolean, onOpenDetails: () -> Unit) {
-  val warm = ColorTokens.Orange
-  AppPanel(containerColor = warm.container) {
+  val colors = MaterialTheme.colorScheme
+  AppPanel(containerColor = colors.primaryContainer) {
     Row(
       Modifier.fillMaxWidth().padding(16.dp),
       horizontalArrangement = Arrangement.spacedBy(12.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
       Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("当月净支出", style = MaterialTheme.typography.labelMedium, color = warm.foreground)
-        Text("¥${formatExpenseAmount(cents)}", style = MaterialTheme.typography.titleLarge, color = warm.foreground)
+        Text("当月净支出", style = MaterialTheme.typography.labelMedium, color = colors.onPrimaryContainer)
+        Text("¥${formatExpenseAmount(cents)}", style = MaterialTheme.typography.titleLarge, color = colors.onPrimaryContainer)
       }
       AppSecondaryButton("月度明细", onOpenDetails, enabled = enabled)
     }
@@ -174,12 +172,8 @@ internal fun ExpenseCalendarMonthTotal(cents: Long, enabled: Boolean, onOpenDeta
 
 @Composable
 internal fun ExpenseCalendarRecordButton(date: LocalDate, enabled: Boolean, onClick: () -> Unit) {
-  val warm = ColorTokens.Orange
-  val scheme = MaterialTheme.colorScheme
-  MaterialTheme(colorScheme = scheme.copy(primary = warm.foreground, onPrimary = warm.container)) {
-    AppButton(
-      text = "为 ${expenseDayLabel(date)} 记一笔", onClick = onClick,
-      modifier = Modifier.fillMaxWidth(), icon = Icons.Outlined.Add, enabled = enabled,
-    )
-  }
+  AppButton(
+    text = "为 ${expenseDayLabel(date)} 记一笔", onClick = onClick,
+    modifier = Modifier.fillMaxWidth(), icon = Icons.Outlined.Add, enabled = enabled,
+  )
 }

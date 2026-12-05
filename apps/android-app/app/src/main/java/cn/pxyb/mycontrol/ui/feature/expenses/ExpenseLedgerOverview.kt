@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ChevronLeft
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -17,6 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import cn.pxyb.mycontrol.data.ExpenseCategory
@@ -45,8 +48,11 @@ internal fun ExpenseMonthSummary(
   currentMonth: YearMonth,
   summary: ExpenseLedgerSummary,
   enabled: Boolean,
+  overview: Boolean = false,
   onMonthChange: (YearMonth) -> Unit,
 ) {
+  val colors = MaterialTheme.colorScheme
+  val periodLabel = if (month == currentMonth) "本月" else "当月"
   var choosingMonth by remember { mutableStateOf(false) }
   val options = remember(months, currentMonth) {
     months.map { option ->
@@ -54,30 +60,58 @@ internal fun ExpenseMonthSummary(
       AppSelectOption(option, if (option == currentMonth) "$dateLabel · 本月" else dateLabel)
     }
   }
-  AppPanel {
+  AppPanel(containerColor = colors.primaryContainer) {
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-      AppSelectField(
-        label = "查账月份",
-        value = month,
-        options = options,
-        onValueChange = onMonthChange,
-        expanded = choosingMonth,
-        onExpandedChange = { choosingMonth = it },
-        enabled = enabled,
-      )
-      Text("当月净支出", style = MaterialTheme.typography.labelLarge)
-      Text("¥${formatExpenseAmount(summary.monthCents)}", style = MaterialTheme.typography.headlineMedium)
-      if (summary.monthIncomeCents > 0L) {
-        Text("当月收入 ¥${formatExpenseAmount(summary.monthIncomeCents)}", style = MaterialTheme.typography.bodyMedium)
+      if (overview) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+          Text("${periodLabel}净支出", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelLarge,
+            color = colors.onPrimaryContainer)
+          AppHeaderIconButton(
+            Icons.Outlined.ChevronLeft, "上个月", onClick = { onMonthChange(month.minusMonths(1)) },
+            enabled = enabled && (month.year > 1 || month.monthValue > 1),
+          )
+          Text("${month.year}年${month.monthValue}月", style = MaterialTheme.typography.titleSmall,
+            color = colors.onPrimaryContainer)
+          AppHeaderIconButton(
+            Icons.Outlined.ChevronRight, "下个月", onClick = { onMonthChange(month.plusMonths(1)) },
+            enabled = enabled && month < currentMonth,
+          )
+        }
+      } else {
+        AppSelectField(
+          label = "查账月份",
+          value = month,
+          options = options,
+          onValueChange = onMonthChange,
+          expanded = choosingMonth,
+          onExpandedChange = { choosingMonth = it },
+          enabled = enabled,
+        )
+        Text("${periodLabel}净支出", style = MaterialTheme.typography.labelLarge, color = colors.onPrimaryContainer)
       }
-      if (summary.monthReturnedCents > 0) {
+      Text("¥${formatExpenseAmount(summary.monthCents)}", style = MaterialTheme.typography.headlineLarge,
+        color = colors.onPrimaryContainer)
+      Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+          Text("${periodLabel}收入", style = MaterialTheme.typography.labelMedium, color = colors.onPrimaryContainer)
+          Text("¥${formatExpenseAmount(summary.monthIncomeCents)}", style = MaterialTheme.typography.titleSmall,
+            color = colors.onPrimaryContainer)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+          Text("${periodLabel}收支结余", style = MaterialTheme.typography.labelMedium, color = colors.onPrimaryContainer)
+          Text("¥${formatExpenseAmount(summary.monthIncomeCents - summary.monthCents)}",
+            style = MaterialTheme.typography.titleSmall, color = colors.onPrimaryContainer)
+        }
+      }
+      if (!overview && summary.monthReturnedCents > 0) {
         Text(
           "支出 ¥${formatExpenseAmount(summary.monthGrossCents)} · 抵扣 ¥${formatExpenseAmount(summary.monthReturnedCents)}",
-          style = MaterialTheme.typography.bodyMedium,
+          style = MaterialTheme.typography.bodyMedium, color = colors.onPrimaryContainer,
         )
       }
-      if (month == currentMonth) {
-        Text("今日净支出 ¥${formatExpenseAmount(summary.todayCents)}", style = MaterialTheme.typography.bodyMedium)
+      if (!overview && month == currentMonth) {
+        Text("今日净支出 ¥${formatExpenseAmount(summary.todayCents)}",
+          style = MaterialTheme.typography.bodyMedium, color = colors.onPrimaryContainer)
       }
     }
   }
