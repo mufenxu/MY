@@ -234,7 +234,7 @@ internal fun ExpenseLedgerScreen(
       if (homeView == ExpenseHomeView.Timeline) {
         item(key = "home-month") {
           ExpenseHomeMonthSummary(
-            month, currentMonth, summary, enabled = !state.busy, onMonthChange = ::selectMonth,
+            month, currentMonth, today, summary, categories, enabled = !state.busy, onMonthChange = ::selectMonth,
           )
         }
         item(key = "home-actions") {
