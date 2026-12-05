@@ -36,10 +36,12 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
 /** 填充胶囊字段：实色填充定形，聚焦转亮并加深主色内描边。提供外置标签、清空、密码显隐和就地校验提示。 */
@@ -69,10 +71,12 @@ fun AppTextField(
      * `performTextInput` 会直接失败。
      */
     testTag: String? = null,
+    textStyle: TextStyle = MaterialTheme.typography.bodyLarge,
 ) {
     var passwordVisible by remember { mutableStateOf(false) }
     val isError = !errorMessage.isNullOrBlank()
     val fieldLabel = label?.takeIf { it.isNotBlank() }
+    val centered = textStyle.textAlign == TextAlign.Center
     val isSingleLine = singleLine && minLines <= 1
     val fieldShape = if (isSingleLine) RoundedCornerShape(50) else RoundedCornerShape(24.dp)
     val labelColor = when {
@@ -85,10 +89,11 @@ fun AppTextField(
         if (fieldLabel != null) {
             Row(
                 modifier = Modifier
+                    .then(if (centered) Modifier.fillMaxWidth() else Modifier)
                     .padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
                     .clearAndSetSemantics {},
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, if (centered) Alignment.CenterHorizontally else Alignment.Start),
             ) {
                 if (leadingIcon != null) {
                     Icon(
@@ -126,7 +131,8 @@ fun AppTextField(
                 {
                     Text(
                         text = it,
-                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = if (centered) Modifier.fillMaxWidth() else Modifier,
+                        style = if (centered) textStyle else MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -141,7 +147,7 @@ fun AppTextField(
                     )
                 }
             },
-            trailingIcon = {
+            trailingIcon = if (centered && trailingIcon == null && !isPassword && !clearable) null else ({
                 when {
                     trailingIcon != null -> trailingIcon()
                     isPassword -> {
@@ -165,7 +171,7 @@ fun AppTextField(
                         }
                     }
                 }
-            },
+            }),
             visualTransformation = if (isPassword && !passwordVisible) {
                 PasswordVisualTransformation()
             } else {
@@ -174,7 +180,7 @@ fun AppTextField(
             keyboardOptions = keyboardOptions,
             keyboardActions = keyboardActions,
             isError = isError,
-            textStyle = MaterialTheme.typography.bodyLarge,
+            textStyle = textStyle,
             shape = fieldShape,
             colors = OutlinedTextFieldDefaults.colors(
                 focusedContainerColor = MaterialTheme.colorScheme.surface,

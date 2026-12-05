@@ -34,16 +34,22 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import cn.pxyb.mycontrol.data.EXPENSE_AMOUNT_EXPRESSION_MAX_LENGTH
 import cn.pxyb.mycontrol.data.EXPENSE_NOTE_MAX_LENGTH
 import cn.pxyb.mycontrol.data.OTHER_EXPENSE_CATEGORY
 import cn.pxyb.mycontrol.data.ExpenseAccount
+import cn.pxyb.mycontrol.data.ExpenseAmountCalculation
 import cn.pxyb.mycontrol.data.ExpenseCategory
 import cn.pxyb.mycontrol.data.ExpenseEntry
 import cn.pxyb.mycontrol.data.ExpenseKind
 import cn.pxyb.mycontrol.data.ExpensePreset
+import cn.pxyb.mycontrol.data.calculateExpenseAmount
 import cn.pxyb.mycontrol.data.dueExpenseBills
 import cn.pxyb.mycontrol.data.expenseBudgetUsage
 import cn.pxyb.mycontrol.data.expenseCategoryLabel
@@ -227,9 +233,8 @@ internal fun ExpenseLedgerScreen(
     if (state.loaded && !showMonthDetails) {
       if (homeView == ExpenseHomeView.Timeline) {
         item(key = "home-month") {
-          ExpenseMonthSummary(
-            month, months, currentMonth, summary, enabled = !state.busy,
-            overview = true, onMonthChange = ::selectMonth,
+          ExpenseHomeMonthSummary(
+            month, currentMonth, summary, enabled = !state.busy, onMonthChange = ::selectMonth,
           )
         }
         item(key = "home-actions") {
@@ -307,12 +312,12 @@ internal fun ExpenseLedgerScreen(
         AppGroupedCard {
           AppActionRow(
             title = "资金账户",
-            subtitle = if (settings.accounts.isEmpty()) "添加现金、卡片或电子钱包" else "查看余额和流水",
+            subtitle = "尚未添加账户".takeIf { settings.accounts.isEmpty() },
             icon = Icons.Outlined.AccountBalanceWallet, enabled = !state.busy, onClick = onOpenAccounts,
           )
           AppDivider(paddingStart = 52.dp)
           AppActionRow(
-            title = "查账与对账", subtitle = "跨月查账、待收款、信用卡和月底对账",
+            title = "查账与对账",
             icon = Icons.Outlined.Search, enabled = !state.busy,
             onClick = { onOpenReview(ExpenseReviewSection.Search, month, null) },
           )
@@ -594,7 +599,10 @@ private fun ExpenseEditor(
 ) {
   var pickingDate by remember { mutableStateOf(false) }
   var submitted by remember { mutableStateOf(false) }
+  var resultJustCalculated by remember { mutableStateOf(false) }
+  var showCalculationError by remember { mutableStateOf(false) }
   val quickRecord = draft.original == null && !draft.kind.isReturn
+  val showTemplates = quickRecord && draft.kind == ExpenseKind.Spending && templates.isNotEmpty()
   val transfers = draft.kind == ExpenseKind.Transfer
   val requiresAccount = draft.kind == ExpenseKind.Income || draft.kind.accountOnly
   val startingAccount = accounts.firstOrNull { it.id == draft.accountId }
@@ -608,7 +616,19 @@ private fun ExpenseEditor(
     if (activeAccounts.isNotEmpty()) add(ExpenseKind.Income)
     if (activeAccounts.size >= 2) add(ExpenseKind.Transfer)
   }
-  val amountCents = remember(draft.amount) { parseExpenseCents(draft.amount) }
+  val calculation = remember(draft.amount, quickRecord) {
+    if (quickRecord) calculateExpenseAmount(draft.amount) else null
+  }
+  val calculationError = (calculation as? ExpenseAmountCalculation.Error)?.message
+  val amountCents = remember(draft.amount, calculation, quickRecord) {
+    if (quickRecord) (calculation as? ExpenseAmountCalculation.Value)?.cents?.takeIf { it > 0 }
+    else parseExpenseCents(draft.amount)
+  }
+  fun updateAmount(amount: String, calculated: Boolean = false) {
+    resultJustCalculated = calculated
+    showCalculationError = false
+    onChange(draft.copy(amount = amount))
+  }
   val tags = remember(draft.tagText) { parseExpenseTags(draft.tagText.orEmpty()) }
   val date = remember(draft.date, today) {
     parseExpenseDate(draft.date)?.takeIf { !it.isAfter(today) }
@@ -621,7 +641,8 @@ private fun ExpenseEditor(
   val accountDateValid = !draft.kind.accountOnly || !beforeOpening
   val categoryId = if (draft.kind == ExpenseKind.Spending || draft.kind.isReturn) draft.categoryId else OTHER_EXPENSE_CATEGORY
   val validationError = when {
-    amountCents == null -> "请输入大于 0 的金额，最多两位小数。"
+    amountCents == null -> calculationError?.takeIf { draft.amount.isNotBlank() }
+      ?: "请输入大于 0 的金额，最多两位小数。"
     categoryId == null -> "请选择分类。"
     !requiredAccountsPresent -> if (transfers) "请选择两个不同的账户。" else "请选择资金账户。"
     date == null -> "请输入今天或更早的日期，格式为 YYYY-MM-DD。"
@@ -646,6 +667,9 @@ private fun ExpenseEditor(
           text = "保存账目",
           onClick = {
             submitted = true
+            if (calculation is ExpenseAmountCalculation.Value) {
+              updateAmount(formatExpenseAmount(calculation.cents), calculated = true)
+            }
             if (validationError == null && amountCents != null && date != null && categoryId != null) {
               onSave(
                 ExpenseEntry(
@@ -690,15 +714,19 @@ private fun ExpenseEditor(
       }
       AppTextField(
         value = draft.amount,
-        onValueChange = { onChange(draft.copy(amount = it)) },
+        onValueChange = { updateAmount(it) },
         label = when (draft.kind) {
           ExpenseKind.BalanceIncrease -> "增加金额（元）"
           ExpenseKind.BalanceDecrease -> "减少金额（元）"
           else -> "金额（元）"
         },
         placeholder = "0.00",
+        clearable = !quickRecord,
+        errorMessage = calculationError.takeIf { showCalculationError },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, showKeyboardOnFocus = !quickRecord),
         enabled = enabled,
+        textStyle = if (quickRecord) MaterialTheme.typography.displaySmall.copy(textAlign = TextAlign.Center)
+        else MaterialTheme.typography.bodyLarge,
       )
       if (draft.kind == ExpenseKind.Spending) {
         if (quickRecord) {
@@ -712,34 +740,58 @@ private fun ExpenseEditor(
           enabled = enabled)
       }
       if (quickRecord) {
-        ExpenseAmountKeypad(draft.amount, enabled) { onChange(draft.copy(amount = it)) }
+        ExpenseAmountKeypad(draft.amount, enabled) { key ->
+          if (key == "=") {
+            if (calculation is ExpenseAmountCalculation.Value) {
+              updateAmount(formatExpenseAmount(calculation.cents), calculated = true)
+            } else {
+              showCalculationError = true
+            }
+          } else {
+            val startingFresh = resultJustCalculated && (key == "." || key.singleOrNull()?.isDigit() == true)
+            val next = expenseAmountAfterKey(if (startingFresh) "" else draft.amount, key)
+            if (next != draft.amount) updateAmount(next)
+          }
+        }
         if (draft.kind == ExpenseKind.Spending && availableCategories.size > 8) {
           ExpenseCategoryChoice(categories, draft.categoryId, enabled) { onChange(draft.copy(categoryId = it)) }
         }
-        if (draft.kind == ExpenseKind.Spending && templates.isNotEmpty()) {
-          ExpenseChoice("常用模板", null, templates.map { it.id to it.name }, enabled = enabled) { id ->
-            templates.firstOrNull { it.id == id }?.let { preset ->
-              onChange(draft.copy(
-                amount = formatExpenseAmount(preset.amountCents), categoryId = preset.categoryId,
-                note = preset.note, legacyPaymentMethod = preset.paymentMethod,
-                accountId = preset.accountId?.takeIf { accountId -> activeAccounts.any { it.id == accountId } }
-                  ?: draft.accountId,
-              ))
+      }
+      if (showTemplates || accounts.isNotEmpty()) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          if (showTemplates) {
+            ExpenseChoice(
+              "常用模板", null, templates.map { it.id to it.name }, enabled = enabled, modifier = Modifier.weight(1f),
+            ) { id ->
+              templates.firstOrNull { it.id == id }?.let { preset ->
+                resultJustCalculated = false
+                showCalculationError = false
+                onChange(draft.copy(
+                  amount = formatExpenseAmount(preset.amountCents), categoryId = preset.categoryId,
+                  note = preset.note, legacyPaymentMethod = preset.paymentMethod,
+                  accountId = preset.accountId?.takeIf { accountId -> activeAccounts.any { it.id == accountId } }
+                    ?: draft.accountId,
+                ))
+              }
+            }
+          }
+          if (accounts.isNotEmpty()) {
+            val label = when {
+              transfers -> "转出账户"
+              draft.kind == ExpenseKind.Spending -> "付款账户"
+              draft.kind.accountOnly -> "资金账户"
+              else -> "到账账户"
+            }
+            ExpenseAccountChoice(
+              label, accounts, draft.accountId, enabled, optional = !requiresAccount,
+              excludeId = draft.targetAccountId, modifier = Modifier.weight(1f),
+            ) {
+              onChange(draft.copy(accountId = it))
             }
           }
         }
       }
       if (accounts.isNotEmpty()) {
-        val label = when {
-          transfers -> "转出账户"
-          draft.kind == ExpenseKind.Spending -> "付款账户"
-          draft.kind.accountOnly -> "资金账户"
-          else -> "到账账户"
-        }
-        ExpenseAccountChoice(label, accounts, draft.accountId, enabled,
-          optional = !requiresAccount, excludeId = draft.targetAccountId) {
-          onChange(draft.copy(accountId = it))
-        }
         if (transfers) {
           ExpenseAccountChoice("转入账户", accounts, draft.targetAccountId, enabled,
             optional = false, excludeId = draft.accountId) {
@@ -851,31 +903,57 @@ private fun ExpenseQuickCategories(
   }
 }
 
-private val expenseKeypadRows = listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"),
-  listOf(".", "0", "退格"))
+private const val EXPENSE_OPERATORS = "+-−×÷*/"
+
+private fun expenseAmountAfterKey(amount: String, key: String): String {
+  val expression = amount.trim()
+  when (key) {
+    "清空" -> return ""
+    "⌫" -> return expression.dropLast(1)
+  }
+  val symbol = key.singleOrNull()
+  val next = if (symbol != null && symbol in EXPENSE_OPERATORS) {
+    val prefix = expression.trimEnd { it in EXPENSE_OPERATORS || it.isWhitespace() }
+    if (prefix.isEmpty() && key != "−") return amount
+    prefix + key
+  } else {
+    val operandStart = expression.indexOfLast { it in EXPENSE_OPERATORS } + 1
+    val operand = expression.substring(operandStart).trim()
+    val digits = when {
+      key == "." && operand.isEmpty() -> "0."
+      operand == "0" && key != "." -> key
+      else -> operand + key
+    }
+    if (parseSignedExpenseCents(digits) == null) return amount
+    expression.take(operandStart) + digits
+  }
+  return next.takeIf { it.length <= EXPENSE_AMOUNT_EXPRESSION_MAX_LENGTH } ?: amount
+}
+
+private val expenseKeypadRows = listOf(
+  listOf("7", "8", "9", "÷"),
+  listOf("4", "5", "6", "×"),
+  listOf("1", "2", "3", "−"),
+  listOf(".", "0", "⌫", "+"),
+  listOf("清空", "="),
+)
+
+private val expenseKeyDescriptions = mapOf("÷" to "除", "×" to "乘", "−" to "减", "+" to "加", "⌫" to "退格", "=" to "等于")
 
 @Composable
-private fun ExpenseAmountKeypad(amount: String, enabled: Boolean, onAmountChange: (String) -> Unit) {
+private fun ExpenseAmountKeypad(amount: String, enabled: Boolean, onKeyPress: (String) -> Unit) {
   Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
     expenseKeypadRows.forEach { row ->
       Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        row.forEach { digit ->
+        row.forEach { key ->
+          val description = expenseKeyDescriptions[key]
+          val needsAmount = key == "⌫" || key == "清空" || key == "="
           AppSecondaryButton(
-            text = digit,
-            onClick = {
-              val current = amount.trim()
-              val next = when {
-                digit == "退格" -> current.dropLast(1)
-                digit == "." && current.isEmpty() -> "0."
-                current == "0" && digit != "." -> digit
-                else -> current + digit
-              }
-              if (digit == "退格" || parseSignedExpenseCents(next)?.let { it >= 0L } == true) {
-                onAmountChange(next)
-              }
-            },
-            modifier = Modifier.weight(1f),
-            enabled = enabled && (digit != "退格" || amount.isNotEmpty()),
+            text = key,
+            onClick = { onKeyPress(key) },
+            modifier = Modifier.weight(if (key == "=") 2f else 1f)
+              .then(if (description == null) Modifier else Modifier.semantics { contentDescription = description }),
+            enabled = enabled && (!needsAmount || amount.isNotEmpty()),
             compact = true,
           )
         }

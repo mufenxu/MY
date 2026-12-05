@@ -21,6 +21,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import cn.pxyb.mycontrol.data.ExpenseCategory
 import cn.pxyb.mycontrol.data.ExpenseBudgetUsage
@@ -31,15 +34,104 @@ import cn.pxyb.mycontrol.ui.components.button.AppDialogPrimaryButton
 import cn.pxyb.mycontrol.ui.components.button.AppDialogSecondaryButton
 import cn.pxyb.mycontrol.ui.components.dialog.AppDialog
 import cn.pxyb.mycontrol.ui.components.display.AppActionRow
+import cn.pxyb.mycontrol.ui.components.display.AppDivider
 import cn.pxyb.mycontrol.ui.components.feedback.AppLinearProgressIndicator
 import cn.pxyb.mycontrol.ui.components.input.AppSelectField
 import cn.pxyb.mycontrol.ui.components.input.AppSelectOption
 import cn.pxyb.mycontrol.ui.components.layout.AppHeaderIconButton
 import cn.pxyb.mycontrol.ui.components.layout.AppPanel
+import java.math.BigDecimal
 import java.text.NumberFormat
 import java.time.LocalDate
 import java.time.YearMonth
 import java.util.Locale
+
+@Composable
+internal fun ExpenseHomeMonthSummary(
+  month: YearMonth,
+  currentMonth: YearMonth,
+  summary: ExpenseLedgerSummary,
+  enabled: Boolean,
+  onMonthChange: (YearMonth) -> Unit,
+) {
+  val period = if (month == currentMonth) "本月" else "当月"
+  val amountFormat = remember {
+    NumberFormat.getNumberInstance(Locale.SIMPLIFIED_CHINESE).apply {
+      minimumFractionDigits = 2
+      maximumFractionDigits = 2
+    }
+  }
+  AppPanel {
+    Column(
+      Modifier.fillMaxWidth().padding(start = 16.dp, top = 4.dp, end = 16.dp, bottom = 16.dp),
+      verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+          "${month.year}年${month.monthValue}月",
+          modifier = Modifier.weight(1f),
+          style = MaterialTheme.typography.titleSmall,
+        )
+        AppHeaderIconButton(
+          Icons.Outlined.ChevronLeft, "上个月", onClick = { onMonthChange(month.minusMonths(1)) },
+          enabled = enabled && (month.year > 1 || month.monthValue > 1),
+        )
+        AppHeaderIconButton(
+          Icons.Outlined.ChevronRight, "下个月", onClick = { onMonthChange(month.plusMonths(1)) },
+          enabled = enabled && month < currentMonth,
+        )
+      }
+      ExpenseHomeSummaryMetric("${period}净支出", summary.monthCents, amountFormat, emphasized = true)
+      AppDivider(paddingStart = 0.dp, paddingEnd = 0.dp)
+      Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        ExpenseHomeSummaryMetric("${period}收入", summary.monthIncomeCents, amountFormat, Modifier.weight(1f))
+        ExpenseHomeSummaryMetric(
+          "${period}结余",
+          summary.monthIncomeCents - summary.monthCents,
+          amountFormat,
+          modifier = Modifier.weight(1f),
+          isBalance = true,
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun ExpenseHomeSummaryMetric(
+  label: String,
+  cents: Long,
+  amountFormat: NumberFormat,
+  modifier: Modifier = Modifier,
+  emphasized: Boolean = false,
+  isBalance: Boolean = false,
+) {
+  val typography = MaterialTheme.typography
+  val colors = MaterialTheme.colorScheme
+  val hasDeficit = isBalance && cents < 0
+  val sign = when {
+    cents < 0 -> "−"
+    isBalance && cents > 0 -> "+"
+    else -> ""
+  }
+  Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Text(label, style = typography.labelMedium, color = colors.onSurfaceVariant)
+    Text(
+      text = buildAnnotatedString {
+        withStyle(
+          SpanStyle(
+            color = if (hasDeficit) colors.error else colors.onSurfaceVariant,
+            fontSize = if (emphasized) typography.headlineSmall.fontSize else typography.bodySmall.fontSize,
+          ),
+        ) { append("${sign}¥") }
+        append('\u202F')
+        append(amountFormat.format(BigDecimal.valueOf(cents, 2).abs()))
+      },
+      style = if (emphasized) typography.displayMedium else typography.titleMedium,
+      color = if (hasDeficit) colors.error else colors.onSurface,
+    )
+  }
+}
 
 @Composable
 internal fun ExpenseMonthSummary(
@@ -48,7 +140,6 @@ internal fun ExpenseMonthSummary(
   currentMonth: YearMonth,
   summary: ExpenseLedgerSummary,
   enabled: Boolean,
-  overview: Boolean = false,
   onMonthChange: (YearMonth) -> Unit,
 ) {
   val colors = MaterialTheme.colorScheme
@@ -62,33 +153,16 @@ internal fun ExpenseMonthSummary(
   }
   AppPanel(containerColor = colors.primaryContainer) {
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-      if (overview) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-          Text("${periodLabel}净支出", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelLarge,
-            color = colors.onPrimaryContainer)
-          AppHeaderIconButton(
-            Icons.Outlined.ChevronLeft, "上个月", onClick = { onMonthChange(month.minusMonths(1)) },
-            enabled = enabled && (month.year > 1 || month.monthValue > 1),
-          )
-          Text("${month.year}年${month.monthValue}月", style = MaterialTheme.typography.titleSmall,
-            color = colors.onPrimaryContainer)
-          AppHeaderIconButton(
-            Icons.Outlined.ChevronRight, "下个月", onClick = { onMonthChange(month.plusMonths(1)) },
-            enabled = enabled && month < currentMonth,
-          )
-        }
-      } else {
-        AppSelectField(
-          label = "查账月份",
-          value = month,
-          options = options,
-          onValueChange = onMonthChange,
-          expanded = choosingMonth,
-          onExpandedChange = { choosingMonth = it },
-          enabled = enabled,
-        )
-        Text("${periodLabel}净支出", style = MaterialTheme.typography.labelLarge, color = colors.onPrimaryContainer)
-      }
+      AppSelectField(
+        label = "查账月份",
+        value = month,
+        options = options,
+        onValueChange = onMonthChange,
+        expanded = choosingMonth,
+        onExpandedChange = { choosingMonth = it },
+        enabled = enabled,
+      )
+      Text("${periodLabel}净支出", style = MaterialTheme.typography.labelLarge, color = colors.onPrimaryContainer)
       Text("¥${formatExpenseAmount(summary.monthCents)}", style = MaterialTheme.typography.headlineLarge,
         color = colors.onPrimaryContainer)
       Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -103,13 +177,13 @@ internal fun ExpenseMonthSummary(
             style = MaterialTheme.typography.titleSmall, color = colors.onPrimaryContainer)
         }
       }
-      if (!overview && summary.monthReturnedCents > 0) {
+      if (summary.monthReturnedCents > 0) {
         Text(
           "支出 ¥${formatExpenseAmount(summary.monthGrossCents)} · 抵扣 ¥${formatExpenseAmount(summary.monthReturnedCents)}",
           style = MaterialTheme.typography.bodyMedium, color = colors.onPrimaryContainer,
         )
       }
-      if (!overview && month == currentMonth) {
+      if (month == currentMonth) {
         Text("今日净支出 ¥${formatExpenseAmount(summary.todayCents)}",
           style = MaterialTheme.typography.bodyMedium, color = colors.onPrimaryContainer)
       }

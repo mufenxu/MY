@@ -126,10 +126,10 @@ internal fun HomeScheduleCard(
                 )
                 Text(course?.courseName ?: if (state.timetable == null) "查看今日课程" else "今天暂无后续课程",
                     style = MaterialTheme.typography.headlineMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(course?.let { listOf(it.location, it.teacher).filter(String::isNotBlank).joinToString(" · ") }
-                        ?.ifBlank { "打开日程查看课程详情" }
-                        ?: if (state.timetable == null) "打开日程加载课表" else "把时间留给想做的事",
-                    color = onAccent.copy(alpha = 0.8f), style = MaterialTheme.typography.bodySmall)
+                course?.let { listOf(it.location, it.teacher).filter(String::isNotBlank).joinToString(" · ") }
+                    ?.takeIf(String::isNotBlank)?.let { detail ->
+                        Text(detail, color = onAccent.copy(alpha = 0.8f), style = MaterialTheme.typography.bodySmall)
+                    }
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(course?.timeRange?.ifBlank { "查看日程" } ?: "查看日程",
                         modifier = Modifier.weight(1f), style = if (course != null) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.titleLarge)

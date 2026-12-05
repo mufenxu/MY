@@ -194,7 +194,6 @@ fun ToolsScreen(
             AppPanel {
                 AppActionRow(
                     title = "场景与自动化",
-                    subtitle = "管理场景、条件规则与执行记录",
                     icon = Icons.Outlined.AutoMode,
                     onClick = onOpenScenes,
                 )
@@ -236,8 +235,7 @@ fun ToolsScreen(
             }
             AppPanel {
                 AppActionRow(
-                    title = "消息统计",
-                    subtitle = if (showConnectionDetails) "收起消息统计" else "查看消息统计",
+                    title = if (showConnectionDetails) "收起消息统计" else "展开消息统计",
                     icon = Icons.Outlined.Router,
                     onClick = { showConnectionDetails = !showConnectionDetails },
                 )

@@ -112,7 +112,6 @@ fun AccountManagementScreen(
             AppPanel {
                 AppActionRow(
                     title = "登录设备与会话",
-                    subtitle = "管理登录设备、撤销会话与电脑端免密登录",
                     icon = Icons.Outlined.Devices,
                     onClick = onOpenLoginSessions,
                 )
@@ -229,11 +228,7 @@ fun AccountManagementScreen(
                                             ),
                                         )
                                         Text(
-                                            text = if (state.appLockEnabled) {
-                                                "已开启 · 每次打开 App 需指纹或 PIN 验证"
-                                            } else {
-                                                "已关闭 · 打开 App 无需验证"
-                                            },
+                                            text = "启用后每次打开 App 需指纹或 PIN 验证",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
@@ -262,14 +257,12 @@ fun AccountManagementScreen(
                                 AccountActionRow(
                                     icon = Icons.Outlined.LockReset,
                                     title = "修改登录密码",
-                                    subtitle = "更新当前平台账号的登录密码",
                                     onClick = { showChangePasswordDialog = true }
                                 )
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                                 AccountActionRow(
                                     icon = Icons.Outlined.Shield,
                                     title = "二次动态验证（TOTP MFA）",
-                                    subtitle = if (totpEnabled) "已开启 · 动态口令双重防护" else "尚未开启 · 建议绑定 Auth 验证器",
                                     statusText = if (totpEnabled) "已开启" else "去开启",
                                     statusColor = if (totpEnabled) ColorTokens.Green.foreground else ColorTokens.Amber.foreground,
                                     onClick = {
@@ -280,7 +273,7 @@ fun AccountManagementScreen(
                                 AccountActionRow(
                                     icon = Icons.Outlined.Fingerprint,
                                     title = "Passkey 生物识别密钥",
-                                    subtitle = "$passkeyCount 个已绑定的设备通行密钥",
+                                    subtitle = "已绑定 $passkeyCount 个",
                                     statusText = "管理",
                                     onClick = { showPasskeyDialog = true }
                                 )
@@ -288,7 +281,7 @@ fun AccountManagementScreen(
                                 AccountActionRow(
                                     icon = Icons.Outlined.VpnKey,
                                     title = "紧急恢复码（Backup Codes）",
-                                    subtitle = recoveryCodesRemaining?.let { "剩余 $it 个可使用的恢复码" } ?: "紧急情况下用于无手机登录",
+                                    subtitle = recoveryCodesRemaining?.let { "剩余 $it 个" },
                                     statusText = "管理",
                                     onClick = {
                                         if (totpEnabled) showTotpManageDialog = true else showTotpSetupDialog = true
@@ -368,14 +361,12 @@ fun AccountManagementScreen(
                         AccountActionRow(
                             icon = Icons.Outlined.LockReset,
                             title = "修改登录密码",
-                            subtitle = "更新当前平台账号的登录密码",
                             onClick = { showChangePasswordDialog = true }
                         )
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                         AccountActionRow(
                             icon = Icons.Outlined.Shield,
                             title = "二次动态验证（TOTP MFA）",
-                            subtitle = if (totpEnabled) "已开启 · 动态口令双重防护" else "尚未开启 · 建议绑定 Auth 验证器",
                             statusText = if (totpEnabled) "已开启" else "去开启",
                             statusColor = if (totpEnabled) ColorTokens.Green.foreground else ColorTokens.Amber.foreground,
                             onClick = {
@@ -386,7 +377,7 @@ fun AccountManagementScreen(
                         AccountActionRow(
                             icon = Icons.Outlined.Fingerprint,
                             title = "Passkey 生物识别密钥",
-                            subtitle = "$passkeyCount 个已绑定的设备通行密钥",
+                            subtitle = "已绑定 $passkeyCount 个",
                             statusText = "管理",
                             onClick = { showPasskeyDialog = true }
                         )
@@ -394,7 +385,7 @@ fun AccountManagementScreen(
                         AccountActionRow(
                             icon = Icons.Outlined.VpnKey,
                             title = "紧急恢复码（Backup Codes）",
-                            subtitle = recoveryCodesRemaining?.let { "剩余 $it 个可使用的恢复码" } ?: "紧急情况下用于无手机登录",
+                            subtitle = recoveryCodesRemaining?.let { "剩余 $it 个" },
                             statusText = "管理",
                             onClick = {
                                 if (totpEnabled) showTotpManageDialog = true else showTotpSetupDialog = true
@@ -437,11 +428,7 @@ fun AccountManagementScreen(
                                     ),
                                 )
                                 Text(
-                                    text = if (state.appLockEnabled) {
-                                        "已开启 · 每次打开 App 需指纹或 PIN 验证"
-                                    } else {
-                                        "已关闭 · 打开 App 无需验证"
-                                    },
+                                    text = "启用后每次打开 App 需指纹或 PIN 验证",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,

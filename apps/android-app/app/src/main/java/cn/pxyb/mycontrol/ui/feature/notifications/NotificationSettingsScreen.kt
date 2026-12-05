@@ -87,7 +87,7 @@ fun NotificationSettingsScreen(
             AppPanel {
                 AppActionRow(
                     title = "系统通知权限",
-                    subtitle = if (notificationsEnabled) "已开启，可显示系统通知" else "尚未开启，点击允许通知",
+                    subtitle = if (notificationsEnabled) "已开启" else "未开启，点击允许通知",
                     icon = Icons.Outlined.NotificationsActive,
                     onClick = if (notificationsEnabled) null else onRequestNotifications,
                     trailingContent = null,
@@ -97,7 +97,7 @@ fun NotificationSettingsScreen(
         item(key = "quiet-title") { AppSectionHeader(title = "免打扰与专注", subtitle = "设置普通提醒的接收时段") }
         item(key = "quiet") {
             AppPanel {
-                AppSwitchRow("启用安静时段", quietEnabled, { quietEnabled = it }, enabled = !saving, subtitle = "时段内保留通知历史，减少推送打扰")
+                AppSwitchRow("启用安静时段", quietEnabled, { quietEnabled = it }, enabled = !saving, subtitle = "安静时段仍保留通知历史")
                 if (quietEnabled) {
                     AppDivider()
                     AppActionRow("开始时间", subtitle = "%02d:00".format(quietStart), icon = Icons.Outlined.AccessTime, enabled = !saving, onClick = { pickingHour = "start" })
@@ -136,13 +136,13 @@ fun NotificationSettingsScreen(
         item(key = "subscriptions-title") { AppSectionHeader(title = "业务订阅", subtitle = "按功能选择需要关注的提醒") }
         item(key = "subscriptions") {
             AppPanel {
-                AppSwitchRow("系统与服务", incidentAlerts, { incidentAlerts = it }, enabled = !saving, subtitle = "服务故障与运维提醒")
+                AppSwitchRow("系统与服务", incidentAlerts, { incidentAlerts = it }, enabled = !saving)
                 AppDivider()
-                AppSwitchRow("设备与自动化", iotAlerts, { iotAlerts = it }, enabled = !saving, subtitle = "智能设备与节点状态")
+                AppSwitchRow("设备与自动化", iotAlerts, { iotAlerts = it }, enabled = !saving)
                 AppDivider()
-                AppSwitchRow("校园与课程", campusAlerts, { campusAlerts = it }, enabled = !saving, subtitle = "课程与校园日程提醒")
+                AppSwitchRow("校园与课程", campusAlerts, { campusAlerts = it }, enabled = !saving)
                 AppDivider()
-                AppSwitchRow("备份与巡检", backupAlerts, { backupAlerts = it }, enabled = !saving, subtitle = "备份结果与系统体检报告")
+                AppSwitchRow("备份与巡检", backupAlerts, { backupAlerts = it }, enabled = !saving)
             }
         }
         item(key = "brief-title") { AppSectionHeader(title = "每日简报", subtitle = "汇总课程、待办与需要关注的事项") }

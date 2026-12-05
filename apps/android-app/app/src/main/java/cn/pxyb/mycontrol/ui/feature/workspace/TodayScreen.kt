@@ -284,10 +284,7 @@ fun TodayScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         AppIconTile(Icons.Outlined.Add, MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.primaryContainer)
-                        Column {
-                            Text("添加第一项待办", style = MaterialTheme.typography.titleMedium)
-                            Text("支持截止时间、优先级、重复和课程关联", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
+                        Text("添加第一项待办", style = MaterialTheme.typography.titleMedium)
                     }
                 }
             }

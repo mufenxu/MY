@@ -286,7 +286,6 @@ fun OverviewScreen(
                 AppPanel {
                     AppActionRow(
                         title = "校园服务",
-                        subtitle = "课表、预约和校园生活",
                         icon = Icons.Outlined.School,
                         onClick = { onOpenWorkspace(WorkspaceDestination.Campus) },
                     )

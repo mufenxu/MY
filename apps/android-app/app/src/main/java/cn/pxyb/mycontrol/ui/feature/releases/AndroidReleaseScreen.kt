@@ -258,7 +258,7 @@ private fun AndroidReleasePlanCard(
                 AppActionRow(
                     title = "版本号 · v$versionName",
                     subtitle = if (canSelectVersion) {
-                        "点击选择，最低可选 v${androidReleaseVersionName(minimumVersionCode)}"
+                        "最低可选 v${androidReleaseVersionName(minimumVersionCode)}"
                     } else {
                         "当前版本已达到可发布上限"
                     },

@@ -99,7 +99,6 @@ fun LoginSessionsScreen(
             AppPanel {
                 AppActionRow(
                     title = "电脑端快捷免密登录",
-                    subtitle = "生成单次使用、5 分钟内有效的登录链接",
                     icon = Icons.Outlined.Laptop,
                     enabled = state.busyAction != "desktop-magic-link",
                     onClick = { confirmMagicLink = true },

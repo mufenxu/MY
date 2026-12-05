@@ -372,9 +372,9 @@ fun MediaDownloadScreen(
             onDismiss = { pendingDelete = null }, onConfirm = { deleteFailedTask(task) })
     }
     if (showSettings) AppDialog(onDismissRequest = { showSettings = false }, title = "下载设置") {
-        AppSwitchRow(title = "自动读取剪贴板", subtitle = "进入页面时提示粘贴分享链接", icon = Icons.Outlined.ContentPaste,
+        AppSwitchRow(title = "自动提示粘贴剪贴板链接", icon = Icons.Outlined.ContentPaste,
             checked = state.autoPaste, onCheckedChange = onAutoPasteChange)
-        AppActionRow(title = "保存位置", subtitle = "系统下载目录", icon = Icons.Outlined.FolderOpen, onClick = ::openDownloads)
+        AppActionRow(title = "打开系统下载目录", icon = Icons.Outlined.FolderOpen, onClick = ::openDownloads)
         AppActionRow(title = "移动网络下载", subtitle = "下载前确认流量使用", icon = Icons.Outlined.NetworkCheck)
         AppActionRow(title = "分片视频格式", subtitle = "自动合并为 MP4，保留原始画质", icon = Icons.Outlined.Movie)
     }

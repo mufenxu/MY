@@ -1,6 +1,7 @@
 package cn.pxyb.mycontrol.data
 
 import java.math.BigDecimal
+import java.math.RoundingMode
 import java.time.LocalDate
 import java.time.YearMonth
 import java.util.UUID
@@ -120,6 +121,7 @@ internal class ExpenseLedgerException(message: String) : Exception(message)
 
 internal const val EXPENSE_NOTE_MAX_LENGTH = 200
 internal const val EXPENSE_AMOUNT_MAX_CENTS = 99_999_999_999L
+internal const val EXPENSE_AMOUNT_EXPRESSION_MAX_LENGTH = 128
 
 private val expenseAmountPattern = Regex("""(?:[0-9]{1,9}(?:[.,][0-9]{0,2})?|[.,][0-9]{1,2})""")
 
@@ -134,6 +136,61 @@ internal fun parseSignedExpenseCents(input: String): Long? {
   val amount = input.trim()
   val cents = parseExpenseMagnitude(amount.removePrefix("-")) ?: return null
   return if (amount.startsWith("-")) -cents else cents
+}
+
+internal sealed interface ExpenseAmountCalculation {
+  data class Value(val cents: Long) : ExpenseAmountCalculation
+
+  enum class Error(val message: String) : ExpenseAmountCalculation {
+    Invalid("请检查金额格式或补全算式。"),
+    DivisionByZero("除数不能为 0。"),
+    TooLarge("计算结果超出可记账金额范围。"),
+  }
+}
+
+internal fun calculateExpenseAmount(input: String): ExpenseAmountCalculation {
+  val expression = input.trim()
+  if (expression.length > EXPENSE_AMOUNT_EXPRESSION_MAX_LENGTH) return ExpenseAmountCalculation.Error.Invalid
+  val normalized = expression.replace('−', '-').replace('×', '*').replace('÷', '/')
+  val unsigned = normalized.removePrefix("-")
+  val operands = unsigned.split('+', '-', '*', '/').map { operand ->
+    val cents = parseExpenseMagnitude(operand.trim()) ?: return ExpenseAmountCalculation.Error.Invalid
+    BigDecimal.valueOf(cents, 2)
+  }
+  val operators = unsigned.filter { it == '+' || it == '-' || it == '*' || it == '/' }
+  var totalNumerator = BigDecimal.ZERO
+  var totalDenominator = BigDecimal.ONE
+  var termNumerator = if (normalized.startsWith('-')) operands.first().negate() else operands.first()
+  var termDenominator = BigDecimal.ONE
+
+  // 保留分数到最后一步，避免先舍入除法结果导致分值算错。
+  fun addTerm() {
+    totalNumerator = totalNumerator * termDenominator + termNumerator * totalDenominator
+    totalDenominator *= termDenominator
+  }
+
+  operators.forEachIndexed { index, operator ->
+    val operand = operands[index + 1]
+    when (operator) {
+      '*' -> termNumerator *= operand
+      '/' -> {
+        if (operand.signum() == 0) return ExpenseAmountCalculation.Error.DivisionByZero
+        termDenominator *= operand
+      }
+      else -> {
+        addTerm()
+        termNumerator = if (operator == '-') operand.negate() else operand
+        termDenominator = BigDecimal.ONE
+      }
+    }
+  }
+  addTerm()
+  val cents = totalNumerator.divide(totalDenominator, 2, RoundingMode.HALF_UP).movePointRight(2)
+  return if (cents.abs() <= BigDecimal.valueOf(EXPENSE_AMOUNT_MAX_CENTS)) {
+    ExpenseAmountCalculation.Value(cents.longValueExact())
+  } else {
+    ExpenseAmountCalculation.Error.TooLarge
+  }
 }
 
 internal fun formatExpenseAmount(cents: Long): String = BigDecimal.valueOf(cents, 2).toPlainString()

@@ -70,6 +70,7 @@ internal fun ExpenseAccountChoice(
   enabled: Boolean,
   optional: Boolean = true,
   excludeId: String? = null,
+  modifier: Modifier = Modifier,
   onSelect: (String?) -> Unit,
 ) {
   val choices = buildList {
@@ -79,7 +80,7 @@ internal fun ExpenseAccountChoice(
     }
   }
   ExpenseChoice(
-    label, value, choices, enabled = enabled && choices.isNotEmpty(),
+    label, value, choices, enabled = enabled && choices.isNotEmpty(), modifier = modifier,
     optionLeadingContent = { option -> ExpenseAccountIcon(accounts.firstOrNull { it.id == option.value }) },
     onSelect = onSelect,
   )

@@ -148,7 +148,6 @@ fun ProfileScreen(
             AppGroupedCard {
                 AppActionRow(
                     title = "账号与安全",
-                    subtitle = "密码、MFA、Passkey、应用锁与登录会话",
                     icon = Icons.Outlined.Security,
                     onClick = onOpenAccountManagement,
                     trailingContent = { AppStatusBadge(if (security == null) "unknown" else if (protected) "healthy" else "warning", if (security == null) "同步中" else if (protected) "已保护" else "待完善") },
@@ -156,11 +155,11 @@ fun ProfileScreen(
             }
             ProfileSectionTitle("账号工具", "第三方账号与离线验证码")
             AppGroupedCard {
-                AppActionRow("Google 邮箱台账", subtitle = "主邮箱、别名与 OpenAI 使用状态", icon = Icons.Outlined.Email, onClick = onOpenGoogleAccountDesk)
+                AppActionRow("Google 邮箱台账", icon = Icons.Outlined.Email, onClick = onOpenGoogleAccountDesk)
                 AppDivider()
-                AppActionRow("联通账户", subtitle = "话费、通用流量、语音与积分", icon = Icons.Outlined.Phone, onClick = onOpenUnicom)
+                AppActionRow("联通账户", icon = Icons.Outlined.Phone, onClick = onOpenUnicom)
                 AppDivider()
-                AppActionRow("本地验证器", subtitle = "离线生成第三方网站的 TOTP 动态码", icon = Icons.Outlined.LockClock, onClick = onOpenAuthenticator)
+                AppActionRow("本地验证器", icon = Icons.Outlined.LockClock, onClick = onOpenAuthenticator)
             }
         }
     }
@@ -170,29 +169,29 @@ fun ProfileScreen(
             AppGroupedCard {
                 AppActionRow(
                     title = "通知设置",
-                    subtitle = if (state.alertPreferences.quietHoursEnabled) "安静时段已开启 · 订阅与每日简报" else "业务订阅、免打扰与每日简报",
+                    subtitle = "安静时段已开启".takeIf { state.alertPreferences.quietHoursEnabled },
                     icon = Icons.Outlined.NotificationsActive,
                     onClick = onOpenNotificationSettings,
                 )
                 AppDivider()
-                AppActionRow("应用设置", subtitle = "外观、数据同步与键盘操作", icon = Icons.Outlined.Settings, onClick = onOpenSettings)
+                AppActionRow("应用设置", icon = Icons.Outlined.Settings, onClick = onOpenSettings)
                 AppDivider()
-                AppSwitchRow("AI 小助手", assistantButtonVisible, onAssistantButtonVisibleChange, subtitle = "显示底部助手入口")
+                AppSwitchRow("显示 AI 小助手入口", assistantButtonVisible, onAssistantButtonVisibleChange)
             }
             ProfileSectionTitle("通用与维护", "缓存清理与应用更新")
             AppGroupedCard {
-                AppActionRow("清理本地缓存", subtitle = "可释放 ${state.cacheStorageInfo.totalFormatted}，保留登录与个人设置", icon = Icons.Outlined.CleaningServices, enabled = state.busyAction != "clear-cache", onClick = { confirmClearCache = true })
+                AppActionRow("清理本地缓存", subtitle = "可释放 ${state.cacheStorageInfo.totalFormatted}", icon = Icons.Outlined.CleaningServices, enabled = state.busyAction != "clear-cache", onClick = { confirmClearCache = true })
                 AppDivider()
-                AppActionRow("关于与更新", subtitle = "当前版本 v${BuildConfig.VERSION_NAME} · 检查更新", icon = Icons.Outlined.Info, onClick = { showUpdateDialog = true; onCheckUpdates() })
+                AppActionRow("关于与更新", icon = Icons.Outlined.Info, onClick = { showUpdateDialog = true; onCheckUpdates() })
                 AppDivider()
-                AppActionRow("隐私政策", subtitle = "了解数据的收集、存储与保护方式", icon = Icons.Outlined.PrivacyTip, onClick = { showPrivacyPolicy = true })
+                AppActionRow("隐私政策", icon = Icons.Outlined.PrivacyTip, onClick = { showPrivacyPolicy = true })
                 AppDivider()
                 AppActionRow(
-                    title = "诊断日志",
+                    title = "导出诊断日志",
                     subtitle = when {
-                        crashReportCount == null -> "正在读取本地异常记录"
-                        crashReportCount == 0 -> "暂无异常记录，应用运行正常"
-                        else -> "最近 ${crashReportTime} · 共 ${crashReportCount} 条，点击导出"
+                        crashReportCount == null -> "正在读取异常记录"
+                        crashReportCount == 0 -> "暂无异常记录"
+                        else -> "最近 ${crashReportTime} · 共 ${crashReportCount} 条"
                     },
                     icon = Icons.Outlined.BugReport,
                     enabled = (crashReportCount ?: 0) > 0,

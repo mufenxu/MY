@@ -276,7 +276,7 @@ fun OperationsScreen(
                     Pair(networkNeedsAttention, @Composable {
                         AppActionRow(
                             title = "网络连接",
-                            subtitle = state.networkHealth.message ?: state.networkHealth.gatewayUrl.ifBlank { "查看 DNS 与 API 连通性" },
+                            subtitle = state.networkHealth.message ?: state.networkHealth.gatewayUrl.takeIf(String::isNotBlank),
                             icon = Icons.Outlined.Wifi,
                             onClick = { selectTab(OperationsTab.Maintenance, MaintenanceSection.Network) },
                             trailingContent = {
@@ -345,7 +345,7 @@ fun OperationsScreen(
                             AppPanel {
                                 AppActionRow(
                                     title = "查看全部到期资源",
-                                    subtitle = "共 ${upcomingResources.size} 项，按到期时间排序",
+                                    subtitle = "共 ${upcomingResources.size} 项",
                                     icon = Icons.Outlined.ErrorOutline,
                                     onClick = { selectTab(OperationsTab.Maintenance, MaintenanceSection.Resources) },
                                 )
@@ -446,14 +446,12 @@ fun OperationsScreen(
                         AppGroupedCard {
                             AppActionRow(
                                 title = "项目与发布",
-                                subtitle = "GitHub 项目、Android 发布、CT8 任务与容器镜像",
                                 icon = Icons.Outlined.Code,
                                 onClick = onOpenProjects,
                             )
                             AppDivider()
                             AppActionRow(
                                 title = "环境变量对照表",
-                                subtitle = "服务器 .env 各参数的中文含义与用途",
                                 icon = Icons.Outlined.Tune,
                                 onClick = onOpenEnvReference,
                             )

@@ -41,7 +41,7 @@ internal fun AccountSectionHeader(title: String) {
 internal fun AccountActionRow(
     icon: ImageVector,
     title: String,
-    subtitle: String,
+    subtitle: String? = null,
     statusText: String? = null,
     statusColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     onClick: () -> Unit,
