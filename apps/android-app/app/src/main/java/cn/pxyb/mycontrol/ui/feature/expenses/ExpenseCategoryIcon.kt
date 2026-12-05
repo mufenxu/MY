@@ -1,5 +1,7 @@
 package cn.pxyb.mycontrol.ui.feature.expenses
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apartment
 import androidx.compose.material.icons.rounded.Bolt
@@ -25,6 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.dp
 import cn.pxyb.mycontrol.data.DRINKS_EXPENSE_CATEGORY
 import cn.pxyb.mycontrol.data.EDUCATION_EXPENSE_CATEGORY
 import cn.pxyb.mycontrol.data.GIFTS_EXPENSE_CATEGORY
@@ -60,8 +63,14 @@ internal fun expenseCategoryAccent(categoryId: String): AccentColors? = when (ca
 }
 
 @Composable
-internal fun ExpenseCategoryIcon(categoryId: String, label: String, parentId: String? = null) {
+internal fun ExpenseCategoryIcon(
+  categoryId: String,
+  label: String,
+  parentId: String? = null,
+  circular: Boolean = false,
+) {
   val name = label.trim()
+  val shape = if (circular) CircleShape else MaterialTheme.shapes.small
   val icon = when (categoryId) {
     "Food" -> Icons.Rounded.Restaurant
     "Transport" -> Icons.Rounded.DirectionsSubway
@@ -84,7 +93,7 @@ internal fun ExpenseCategoryIcon(categoryId: String, label: String, parentId: St
     OTHER_EXPENSE_CATEGORY -> Icons.Rounded.Category
     else -> {
       if (parentId == null && name.firstOrNull()?.isLetterOrDigit() == true) {
-        AppAvatar(name, modifier = Modifier.clearAndSetSemantics {}, shape = MaterialTheme.shapes.small)
+        AppAvatar(name, modifier = Modifier.clearAndSetSemantics {}, shape = shape)
         return
       }
       Icons.Rounded.LocalOffer
@@ -96,5 +105,7 @@ internal fun ExpenseCategoryIcon(categoryId: String, label: String, parentId: St
     icon = icon,
     tint = accent?.foreground ?: colors.onSurfaceVariant,
     background = accent?.container ?: colors.surfaceContainerHigh,
+    modifier = if (circular) Modifier.size(44.dp) else Modifier,
+    shape = shape,
   )
 }

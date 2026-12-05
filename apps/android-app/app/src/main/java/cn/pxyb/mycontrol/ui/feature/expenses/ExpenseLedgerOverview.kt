@@ -381,18 +381,20 @@ internal fun LazyListScope.expenseCategorySummary(
               animateProgress = false,
             )
           }
-        }
-      }
-    }
-    if (expanded && children.isNotEmpty()) {
-      summary.categoryTotals[id]?.let { direct ->
-        item(key = "category-direct-$id") {
-          ExpenseCategorySubtotal("未细分", direct)
-        }
-      }
-      children.forEach { (child, total) ->
-        item(key = "category-subtotal-${child.id}") {
-          ExpenseCategorySubtotal(child.label, total, child, onSelect = { onSelect(child.id) })
+          if (expanded && children.isNotEmpty()) {
+            val direct = summary.categoryTotals[id]
+            val subtotals = if (direct == null) children else listOf(null to direct) + children
+            ExpenseSubcategoryGrid(subtotals, { it.first?.id ?: "direct" }, minCellWidth = 88.dp) { (child, subtotal) ->
+              ExpenseSubcategoryTile(
+                title = child?.label ?: "未细分",
+                amount = "¥${formatExpenseAmount(subtotal.netCents)}",
+                detail = expenseCategoryReturnedLabel(subtotal),
+                onClick = child?.let { { onSelect(it.id) } },
+              ) {
+                ExpenseCategoryIcon(child?.id ?: id, child?.label ?: label, child?.parentId, circular = true)
+              }
+            }
+          }
         }
       }
     }
@@ -401,26 +403,6 @@ internal fun LazyListScope.expenseCategorySummary(
 
 private fun expenseCategoryReturnedLabel(total: ExpenseCategoryTotal): String? =
   "抵扣 ¥${formatExpenseAmount(total.returnedCents)}".takeIf { total.returnedCents > 0 }
-
-@Composable
-private fun ExpenseCategorySubtotal(
-  label: String,
-  total: ExpenseCategoryTotal,
-  category: ExpenseCategory? = null,
-  onSelect: (() -> Unit)? = null,
-) {
-  AppPanel(modifier = Modifier.padding(start = 16.dp)) {
-    AppActionRow(
-      title = label,
-      subtitle = expenseCategoryReturnedLabel(total),
-      onClick = onSelect,
-      leadingContent = if (category == null) null else {
-        { ExpenseCategoryIcon(category.id, category.label, category.parentId) }
-      },
-      trailingContent = { ExpenseMoney(total.netCents) },
-    )
-  }
-}
 
 @Composable
 internal fun ExpenseBudgetSummary(

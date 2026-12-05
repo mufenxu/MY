@@ -2,11 +2,17 @@ package cn.pxyb.mycontrol.ui.feature.expenses
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.Check
@@ -20,14 +26,21 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import cn.pxyb.mycontrol.R
 import cn.pxyb.mycontrol.data.ExpenseAccount
@@ -42,6 +55,7 @@ import cn.pxyb.mycontrol.ui.components.input.AppSelectField
 import cn.pxyb.mycontrol.ui.components.input.AppSelectOption
 import cn.pxyb.mycontrol.ui.components.layout.AppHeaderIconButton
 import cn.pxyb.mycontrol.ui.components.layout.AppPanel
+import cn.pxyb.mycontrol.ui.components.layout.adaptiveGridColumnCount
 
 @Composable
 internal fun <T> ExpenseChoice(
@@ -119,7 +133,7 @@ internal fun ExpenseCategoryChoice(
                 subtitle = "已停用".takeIf { root.archived },
                 enabled = enabled && (showArchived || !root.archived || root.id == value),
                 onClick = { pick(root.id) },
-                leadingContent = { ExpenseCategoryIcon(root.id, root.label) },
+                leadingContent = { ExpenseCategoryIcon(root.id, root.label, circular = true) },
                 trailingContent = {
                   if (children.isNotEmpty()) {
                     ExpenseCategoryExpandButton(root.label, expanded, enabled) {
@@ -130,26 +144,89 @@ internal fun ExpenseCategoryChoice(
                   }
                 },
               )
-            }
-          }
-          if (expanded) items(children, key = ExpenseCategory::id) { child ->
-            AppPanel(modifier = Modifier.padding(start = 16.dp), selected = child.id == value) {
-              AppActionRow(
-                child.label,
-                modifier = Modifier.semantics { this.selected = child.id == value },
-                subtitle = "已停用".takeIf { child.archived || root.archived },
-                enabled = enabled,
-                onClick = { pick(child.id) },
-                leadingContent = { ExpenseCategoryIcon(child.id, child.label, root.id) },
-                trailingContent = {
-                  if (child.id == value) {
-                    Icon(Icons.Outlined.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+              if (expanded && children.isNotEmpty()) {
+                ExpenseSubcategoryGrid(children, ExpenseCategory::id, modifier = Modifier.selectableGroup()) { child ->
+                  ExpenseSubcategoryTile(
+                    title = child.label,
+                    detail = "已停用".takeIf { child.archived || root.archived },
+                    enabled = enabled,
+                    selected = child.id == value,
+                    onClick = { pick(child.id) },
+                  ) {
+                    ExpenseCategoryIcon(child.id, child.label, root.id, circular = true)
                   }
-                },
-              )
+                }
+              }
             }
           }
         }
+      }
+    }
+  }
+}
+
+@Composable
+internal fun <T> ExpenseSubcategoryGrid(
+  items: List<T>,
+  itemKey: (T) -> Any,
+  modifier: Modifier = Modifier,
+  minCellWidth: Dp = 54.dp,
+  content: @Composable (T) -> Unit,
+) {
+  BoxWithConstraints(modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
+    val spacing = 4.dp
+    val columns = adaptiveGridColumnCount(maxWidth, LocalDensity.current.fontScale, minCellWidth, 5, spacing)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      items.chunked(columns).forEach { row ->
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacing)) {
+          row.forEach { item ->
+            key(itemKey(item)) {
+              Box(Modifier.weight(1f)) { content(item) }
+            }
+          }
+          repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+internal fun ExpenseSubcategoryTile(
+  title: String,
+  detail: String? = null,
+  amount: String? = null,
+  enabled: Boolean = true,
+  selected: Boolean = false,
+  onClick: (() -> Unit)? = null,
+  icon: @Composable () -> Unit,
+) {
+  val colors = MaterialTheme.colorScheme
+  AppPanel(
+    modifier = Modifier.heightIn(min = 48.dp),
+    containerColor = Color.Transparent,
+    enabled = enabled,
+    selected = selected,
+    onClick = onClick,
+  ) {
+    Column(
+      Modifier.fillMaxWidth().padding(vertical = 4.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+      icon()
+      Text(
+        title, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center,
+        color = when {
+          !enabled -> colors.onSurfaceVariant
+          selected -> colors.primary
+          else -> colors.onSurface
+        },
+        maxLines = 2, overflow = TextOverflow.Ellipsis,
+      )
+      amount?.let { Text(it, style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center) }
+      detail?.let {
+        Text(it, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
       }
     }
   }

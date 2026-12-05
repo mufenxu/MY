@@ -1,18 +1,23 @@
 package cn.pxyb.mycontrol.ui.feature.expenses
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -25,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import cn.pxyb.mycontrol.data.EXPENSE_NAME_MAX_LENGTH
 import cn.pxyb.mycontrol.data.OTHER_EXPENSE_CATEGORY
@@ -40,7 +46,6 @@ import cn.pxyb.mycontrol.ui.components.button.AppSecondaryButton
 import cn.pxyb.mycontrol.ui.components.dialog.AppConfirmDialog
 import cn.pxyb.mycontrol.ui.components.dialog.AppDialog
 import cn.pxyb.mycontrol.ui.components.display.AppActionRow
-import cn.pxyb.mycontrol.ui.components.display.AppDivider
 import cn.pxyb.mycontrol.ui.components.input.AppSwitch
 import cn.pxyb.mycontrol.ui.components.input.AppTextField
 import cn.pxyb.mycontrol.ui.components.layout.AppHeaderIconButton
@@ -64,38 +69,53 @@ internal fun LazyListScope.expenseCategoryManager(
     val expanded = root.id == expandedId
     item(key = root.id) {
       AppPanel {
-        Column {
-          AppActionRow(
-            root.label,
-            subtitle = if (root.archived) "已停用" else "${children.size} 个子分类".takeIf { children.isNotEmpty() },
-            enabled = !busy,
-            onClick = { onExpand(root.id.takeUnless { expanded }) },
-            leadingContent = { ExpenseCategoryIcon(root.id, root.label) },
-            trailingContent = {
-              Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
-                contentDescription = if (expanded) "已展开" else "已折叠")
-            },
-          )
-          if (expanded) {
-            AppDivider(paddingStart = 16.dp)
-            AppActionRow("编辑${root.label}", enabled = !busy, onClick = { onEdit(root) })
-            AppActionRow(
-              "新增子分类", enabled = !busy && !root.archived,
-              onClick = { onEdit(ExpenseCategory(newExpenseId(), "", parentId = root.id)) },
-            )
+        AppActionRow(
+          root.label,
+          modifier = Modifier.semantics { stateDescription = if (expanded) "已展开" else "已折叠" },
+          subtitle = if (root.archived) "已停用" else "${children.size} 个子分类",
+          enabled = !busy,
+          onClick = { onExpand(root.id.takeUnless { expanded }) },
+          leadingContent = { ExpenseCategoryIcon(root.id, root.label, circular = true) },
+          trailingContent = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              AppHeaderIconButton(
+                Icons.Outlined.MoreVert, "管理${root.label}", onClick = { onEdit(root) },
+                enabled = !busy, useTopBarIcon = false,
+              )
+              Icon(
+                if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          },
+        )
+        if (expanded) {
+          ExpenseSubcategoryGrid(children + listOf(null), { it?.id ?: "add" }) { child ->
+            if (child != null) {
+              ExpenseSubcategoryTile(
+                title = child.label,
+                detail = "已停用".takeIf { child.archived || root.archived },
+                enabled = !busy,
+                onClick = { onEdit(child) },
+              ) {
+                ExpenseCategoryIcon(child.id, child.label, root.id, circular = true)
+              }
+            } else {
+              ExpenseSubcategoryTile(
+                title = "添加", enabled = !busy && !root.archived,
+                onClick = { onEdit(ExpenseCategory(newExpenseId(), "", parentId = root.id)) },
+              ) {
+                val colors = MaterialTheme.colorScheme
+                Box(
+                  Modifier.size(44.dp).border(1.dp, colors.outlineVariant, CircleShape),
+                  contentAlignment = Alignment.Center,
+                ) {
+                  Icon(Icons.Outlined.Add, contentDescription = null, tint = colors.onSurfaceVariant)
+                }
+              }
+            }
           }
         }
-      }
-    }
-    if (expanded) items(children, key = ExpenseCategory::id) { child ->
-      AppPanel(modifier = Modifier.padding(start = 16.dp)) {
-        AppActionRow(
-          child.label,
-          subtitle = "已停用".takeIf { child.archived || root.archived },
-          enabled = !busy,
-          onClick = { onEdit(child) },
-          leadingContent = { ExpenseCategoryIcon(child.id, child.label, root.id) },
-        )
       }
     }
   }
