@@ -31,6 +31,7 @@ data class OperationsUiState(
     val backup: BackupQuality?,
     val diagnostics: DiagnosticData?,
     val networkHealth: NetworkHealth = NetworkHealth(),
+    val resourcesAvailable: Boolean = false,
 )
 
 internal fun AppUiState.toOperationsUiState(
@@ -48,4 +49,7 @@ internal fun AppUiState.toOperationsUiState(
     backup = backup,
     diagnostics = diagnostics,
     networkHealth = networkHealth,
+    resourcesAvailable = campus.resourceExpiries.isNotEmpty() || sectionLoadStates[DataSection.Resources]?.let {
+        it.updatedAtMillis != null || it.fromCache
+    } == true,
 )

@@ -17,10 +17,10 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material.icons.outlined.VolumeOff
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -40,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -48,7 +49,9 @@ import cn.pxyb.mycontrol.data.ResourceExpiry
 import cn.pxyb.mycontrol.data.ServiceInfo
 import cn.pxyb.mycontrol.ui.components.button.AppButton
 import cn.pxyb.mycontrol.ui.components.button.AppNotificationButton
+import cn.pxyb.mycontrol.ui.components.button.AppSecondaryButton
 import cn.pxyb.mycontrol.ui.components.dialog.AppConfirmDialog
+import cn.pxyb.mycontrol.ui.components.dialog.AppDialog
 import cn.pxyb.mycontrol.ui.components.dialog.AppDialogForm
 import cn.pxyb.mycontrol.ui.components.display.AppActionRow
 import cn.pxyb.mycontrol.ui.components.display.AppDivider
@@ -56,7 +59,6 @@ import cn.pxyb.mycontrol.ui.components.display.AppGroupedCard
 import cn.pxyb.mycontrol.ui.components.display.AppIconTile
 import cn.pxyb.mycontrol.ui.components.display.AppSectionHeader
 import cn.pxyb.mycontrol.ui.components.display.AppStatusBadge
-import cn.pxyb.mycontrol.ui.components.display.statusStyle
 import cn.pxyb.mycontrol.ui.components.feedback.AppCircularProgressIndicator
 import cn.pxyb.mycontrol.ui.components.feedback.AppEmptyState
 import cn.pxyb.mycontrol.ui.components.feedback.AppFeedbackBanner
@@ -64,9 +66,13 @@ import cn.pxyb.mycontrol.ui.components.feedback.AppSkeletonList
 import cn.pxyb.mycontrol.ui.components.feedback.GlassShimmerList
 import cn.pxyb.mycontrol.ui.components.filter.AppSegmentedControl
 import cn.pxyb.mycontrol.ui.components.input.AppTextField
+import cn.pxyb.mycontrol.ui.components.layout.AppPageHorizontalPadding
 import cn.pxyb.mycontrol.ui.components.layout.AppPanel
 import cn.pxyb.mycontrol.ui.components.layout.AppSubPage
 import cn.pxyb.mycontrol.ui.components.layout.ImmersiveHeader
+import cn.pxyb.mycontrol.ui.components.layout.adaptiveGridColumnCount
+import cn.pxyb.mycontrol.ui.components.layout.appContentWidth
+import cn.pxyb.mycontrol.ui.components.layout.appGridItems
 import cn.pxyb.mycontrol.ui.components.layout.useTwoPaneLayout
 import cn.pxyb.mycontrol.ui.openPlatformWebLink
 import cn.pxyb.mycontrol.ui.state.blocksAction
@@ -107,6 +113,8 @@ fun OperationsScreen(
     var maintenanceSection by rememberSaveable { mutableStateOf<MaintenanceSection?>(null) }
     var openingServiceId by remember { mutableStateOf<String?>(null) }
     var serviceOpenError by remember { mutableStateOf<String?>(null) }
+    var selectedServiceId by rememberSaveable { mutableStateOf<String?>(null) }
+    var showDevices by rememberSaveable { mutableStateOf(false) }
     val services = remember(state.overview?.services) {
         state.overview?.services.orEmpty().sortedWith(compareBy<ServiceInfo> { it.state == "healthy" }.thenBy { it.name })
     }
@@ -137,7 +145,7 @@ fun OperationsScreen(
     val activeIncidents = unresolvedIncidents.size
     val monitoredServices = state.overview?.monitoredCount ?: 0
     val healthyServices = state.overview?.healthyCount ?: 0
-    val serviceIssueCount = if (state.overview == null) 0 else (monitoredServices - healthyServices).coerceAtLeast(0)
+    val serviceIssueCount = (monitoredServices - healthyServices).coerceAtLeast(0)
     val onlineDevices = state.iot?.devices.orEmpty().count { it.online }
     val totalDevices = state.iot?.devices.orEmpty().size
     val today = LocalDate.now()
@@ -149,33 +157,22 @@ fun OperationsScreen(
         }.sortedBy { it.second }
     }
     val networkNeedsAttention = state.networkHealth.status in setOf("warning", "error")
-    val backupNeedsAttention = state.backup != null && state.backup?.rpoState != "healthy"
+    val backupNeedsAttention = state.backup != null && state.backup.rpoState != "healthy"
     val attentionCount = activeIncidents + serviceIssueCount + upcomingResources.size +
         (if (networkNeedsAttention) 1 else 0) + (if (backupNeedsAttention) 1 else 0)
     val attentionParts = buildList {
         if (activeIncidents > 0) add("$activeIncidents 个活动问题")
-        if (serviceIssueCount > 0) add("$serviceIssueCount 项服务异常")
+        if (serviceIssueCount > 0) add("$serviceIssueCount 项服务需关注")
         if (upcomingResources.isNotEmpty()) add("${upcomingResources.size} 个资源待续期")
         if (networkNeedsAttention) add("网络需检查")
         if (backupNeedsAttention) add("备份需检查")
     }
-    val summaryStatus = when {
-        attentionCount > 0 -> "warning"
-        state.overview != null -> "healthy"
-        else -> "unknown"
-    }
-    val summaryTitle = when {
-        attentionCount > 0 -> "$attentionCount 项需要关注"
-        state.overview != null -> "一切正常"
-        state.refreshing -> "正在获取系统状态"
-        else -> "状态待确认"
-    }
-    val summarySubtitle = when {
-        attentionCount > 0 -> attentionParts.joinToString(" · ")
-        state.overview != null -> "$monitoredServices 项服务可用，没有需要处理的事项"
-        state.refreshing -> "正在更新服务、设备与维护信息"
-        else -> "下拉刷新获取最新运行状态"
-    }
+    val columns = adaptiveGridColumnCount(
+        maxWidth = appContentWidth() - AppPageHorizontalPadding * 2,
+        fontScale = LocalDensity.current.fontScale,
+        minCellWidth = 144.dp,
+        maxColumns = 2,
+    )
     val contentLimit = if (useTwoPaneLayout()) 8 else 6
     val listState = rememberLazyListState()
 
@@ -186,19 +183,44 @@ fun OperationsScreen(
         listState.requestScrollToItem(0)
     }
 
-    services.firstOrNull { it.id == focusedId }?.let { service ->
-        cn.pxyb.mycontrol.ui.components.dialog.AppDialog(
+    services.firstOrNull { it.id == (focusedId ?: selectedServiceId) }?.let { service ->
+        val dismiss = {
+            selectedServiceId = null
+            if (focusedId != null) onFocusConsumed()
+        }
+        AppDialog(
             title = service.name,
-            subtitle = "搜索定位 · ${service.category}",
-            onDismissRequest = onFocusConsumed,
-            footer = { cn.pxyb.mycontrol.ui.components.button.AppSecondaryButton(text = "关闭", onClick = onFocusConsumed) },
+            subtitle = service.category,
+            onDismissRequest = dismiss,
+            footer = { AppSecondaryButton(text = "关闭", onClick = dismiss) },
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                AppStatusBadge(service.state)
+                AppStatusBadge(service.state, label = operationsServiceStatus(service.state))
                 Text("响应耗时：${service.latencyMs?.let { "$it ms" } ?: "暂无数据"}", style = MaterialTheme.typography.bodyMedium)
                 Text("HTTP 状态：${service.httpStatus ?: "暂无数据"}", style = MaterialTheme.typography.bodyMedium)
                 if (!service.adminUrl.isNullOrBlank()) {
-                    AppButton(text = "打开服务", onClick = { onFocusConsumed(); openService(service) })
+                    AppButton(
+                        text = "打开服务",
+                        enabled = openingServiceId == null,
+                        onClick = { dismiss(); openService(service) },
+                    )
+                }
+            }
+        }
+    }
+
+    if (showDevices) {
+        AppDialog(
+            title = "在线设备",
+            onDismissRequest = { showDevices = false },
+            footer = { AppSecondaryButton(text = "关闭", onClick = { showDevices = false }) },
+        ) {
+            if (state.iot == null) {
+                Text("等待设备数据", style = MaterialTheme.typography.bodyMedium)
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("在线 $onlineDevices 台", style = MaterialTheme.typography.bodyMedium)
+                    Text("离线 ${totalDevices - onlineDevices} 台", style = MaterialTheme.typography.bodyMedium)
                 }
             }
         }
@@ -231,143 +253,137 @@ fun OperationsScreen(
             }
         }
 
-        item(key = "summary", contentType = "summary") {
-            OperationsSummaryCard(
-                title = summaryTitle,
-                subtitle = summarySubtitle,
-                status = summaryStatus,
-            )
+        serviceOpenError?.let { message ->
+            item(key = "service-open-error", contentType = "banner") {
+                AppFeedbackBanner(message, error = true)
+            }
         }
 
-        item(key = "tabs", contentType = "tabs") {
-            AppSegmentedControl(
-                options = OperationsTab.entries,
-                selected = selectedTab,
-                onSelect = { selectTab(it) },
-                label = { it.label },
-                count = { tab -> if (tab == OperationsTab.Overview) attentionCount else null },
-            )
+        if (selectedTab != OperationsTab.Overview) {
+            item(key = "tabs", contentType = "tabs") {
+                AppSegmentedControl(
+                    options = OperationsTab.entries,
+                    selected = selectedTab,
+                    onSelect = { selectTab(it) },
+                    label = { it.label },
+                    count = { tab -> if (tab == OperationsTab.Overview) attentionCount else null },
+                )
+            }
         }
 
         when (selectedTab) {
             OperationsTab.Overview -> {
-                val statusRows: List<Pair<Boolean, @Composable () -> Unit>> = listOf(
-                    Pair(serviceIssueCount > 0, @Composable {
-                        AppActionRow(
-                            title = "服务监控",
-                            subtitle = when {
-                                state.overview == null -> "暂未获取服务数据"
-                                serviceIssueCount > 0 -> "$serviceIssueCount 项服务异常，共 $monitoredServices 项"
-                                else -> "$healthyServices 项健康，共 $monitoredServices 项"
-                            },
-                            icon = Icons.Outlined.Hub,
-                            onClick = { selectTab(OperationsTab.Services) },
-                            trailingContent = {
-                                AppStatusBadge(
-                                    when {
-                                        state.overview == null -> "unknown"
-                                        serviceIssueCount == 0 -> "healthy"
-                                        else -> "unhealthy"
-                                    },
-                                )
-                            },
-                        )
-                    }),
-                    Pair(networkNeedsAttention, @Composable {
-                        AppActionRow(
-                            title = "网络连接",
-                            subtitle = state.networkHealth.message ?: state.networkHealth.gatewayUrl.takeIf(String::isNotBlank),
-                            icon = Icons.Outlined.Wifi,
-                            onClick = { selectTab(OperationsTab.Maintenance, MaintenanceSection.Network) },
-                            trailingContent = {
-                                Text(
-                                    networkStatusLabel(state.networkHealth.status),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = networkStatusColor(state.networkHealth.status),
-                                )
-                            },
-                        )
-                    }),
-                    Pair(backupNeedsAttention, @Composable {
-                        AppActionRow(
-                            title = "备份健康",
-                            subtitle = state.backup?.ageHours?.let { "最近备份距今 ${"%.1f".format(it)} 小时" } ?: "等待首次备份结果",
-                            icon = Icons.Outlined.Backup,
-                            onClick = { selectTab(OperationsTab.Maintenance, MaintenanceSection.Backup) },
-                            trailingContent = { AppStatusBadge(state.backup?.rpoState ?: "unknown") },
-                        )
-                    }),
-                    Pair(false, @Composable {
-                        AppActionRow(
-                            title = "在线设备",
-                            subtitle = if (state.iot == null) "暂未获取设备数据" else "$onlineDevices 台在线，共 $totalDevices 台",
-                            icon = Icons.Outlined.Hub,
-                        )
-                    }),
-                )
-                val (attentionRows, normalRows) = statusRows.partition { (needsAttention) -> needsAttention }
-                if (attentionCount > 0) {
-                    item(key = "attention-title", contentType = "section") {
-                        AppSectionHeader(title = "需要关注")
+                item(key = "service-health", contentType = "summary") {
+                    OperationsHealthCard(
+                        overview = state.overview,
+                        refreshing = state.refreshing,
+                        attentionCount = attentionCount,
+                        attentionSummary = attentionParts.joinToString(" · "),
+                    )
+                }
+                item(key = "workbench-metrics", contentType = "card") {
+                    val network = state.networkHealth
+                    val hasMeasurement = network.checkedAtMillis != null && network.status != "measuring"
+                    val networkDetail = when {
+                        network.status == "measuring" -> "正在测速"
+                        !hasMeasurement -> "等待测速"
+                        !network.dnsOk -> "DNS 解析失败"
+                        !network.apiOk -> "API 连接失败"
+                        network.status == "healthy" -> "DNS、API 均连通"
+                        else -> network.checks.firstOrNull { !it.ok }?.let { "${it.label}需检查" } ?: "响应偏慢"
                     }
-                    if (attentionRows.isNotEmpty()) {
-                        item(key = "attention-status", contentType = "card") {
-                            AppGroupedCard {
-                                attentionRows.forEachIndexed { index, (_, row) ->
-                                    if (index > 0) AppDivider()
-                                    row()
-                                }
-                            }
+                    OperationsCardPair(
+                        columns = columns,
+                        first = { modifier ->
+                            OperationsMetricCard(
+                                title = "网络连接",
+                                icon = Icons.Outlined.Wifi,
+                                accent = when (network.status) {
+                                    "error" -> ColorTokens.Red
+                                    "warning" -> ColorTokens.Amber
+                                    else -> ColorTokens.Blue
+                                },
+                                value = network.latencyMs?.takeIf { hasMeasurement && network.apiOk }?.toString(),
+                                unit = "ms",
+                                detail = networkDetail,
+                                onClick = { selectTab(OperationsTab.Maintenance, MaintenanceSection.Network) },
+                                modifier = modifier,
+                            )
+                        },
+                        second = { modifier ->
+                            OperationsMetricCard(
+                                title = "在线设备",
+                                icon = Icons.Outlined.Hub,
+                                accent = if (onlineDevices < totalDevices) ColorTokens.Amber else ColorTokens.Teal,
+                                value = onlineDevices.toString().takeIf { state.iot != null },
+                                unit = "/ $totalDevices 台",
+                                detail = when {
+                                    state.iot == null -> "等待设备数据"
+                                    totalDevices == 0 -> "暂无接入设备"
+                                    else -> "${totalDevices - onlineDevices} 台离线"
+                                },
+                                onClick = { showDevices = true },
+                                modifier = modifier,
+                            )
+                        },
+                    )
+                }
+                item(key = "workbench-services-title", contentType = "section") {
+                    OperationsWorkbenchHeading("服务明细", "全部服务") { selectTab(OperationsTab.Services) }
+                }
+                if (services.isEmpty()) {
+                    item(key = "workbench-services-empty", contentType = "empty") {
+                        if (state.refreshing) {
+                            GlassShimmerList(itemCount = 2, itemHeight = 56.dp)
+                        } else {
+                            AppEmptyState("暂无服务数据", detail = "下拉刷新可重新获取服务状态。")
                         }
                     }
-                    items(
-                        items = unresolvedIncidents.take(contentLimit),
-                        key = { "attention-incident:${it.id}" },
-                        contentType = { "incident" },
-                    ) { incident ->
-                        OperationsIncidentCard(
-                            incident = incident,
-                            canOperate = canOperate,
-                            onNote = { noteTarget = incident; noteText = "" },
-                            onMute = { muteTarget = incident },
-                            onResolve = { resolveTarget = incident },
-                        )
+                } else {
+                    appGridItems(services, columns, itemKey = { it.id }, contentType = "workbench-service") { service ->
+                        OperationsServiceTile(service, onClick = { selectedServiceId = service.id })
                     }
-                    items(
-                        items = upcomingResources.take(2),
-                        key = { "attention-resource:${it.first.id}" },
-                        contentType = { "resource" },
-                    ) { (resource, days) ->
-                        OperationsResourceCard(resource = resource, days = days)
+                }
+                item(key = "workbench-maintenance-title", contentType = "section") {
+                    OperationsWorkbenchHeading("维护", "更多维护") { selectTab(OperationsTab.Maintenance) }
+                }
+                item(key = "workbench-maintenance", contentType = "card") {
+                    val backup = state.backup
+                    val backupDetail = when {
+                        backup == null -> "等待备份结果"
+                        backup.ageHours == null -> "暂无可恢复备份"
+                        else -> "${"%.1f".format(backup.ageHours)} 小时前 · RPO ${backup.rpoHours} 小时"
                     }
-                    if (upcomingResources.size > 2) {
-                        item(key = "attention-more-resources", contentType = "attention") {
-                            AppPanel {
+                    val resourceDetail = upcomingResources.firstOrNull()?.let { (resource, days) ->
+                        "${resource.name} · ${resourceExpiryLabel(days)}"
+                    } ?: if (state.resourcesAvailable) "近期无到期资源" else "等待资源数据"
+                    OperationsCardPair(
+                        columns = columns,
+                        first = { modifier ->
+                            AppPanel(modifier = modifier) {
                                 AppActionRow(
-                                    title = "查看全部到期资源",
-                                    subtitle = "共 ${upcomingResources.size} 项",
-                                    icon = Icons.Outlined.ErrorOutline,
-                                    onClick = { selectTab(OperationsTab.Maintenance, MaintenanceSection.Resources) },
+                                    title = "备份健康",
+                                    subtitle = if (backupNeedsAttention) "需关注 · $backupDetail" else backupDetail,
+                                    icon = Icons.Outlined.Backup,
+                                    iconTint = if (backupNeedsAttention) ColorTokens.Amber.foreground else ColorTokens.Blue.foreground,
+                                    onClick = { selectTab(OperationsTab.Maintenance, MaintenanceSection.Backup) },
+                                    trailingContent = null,
                                 )
                             }
-                        }
-                    }
-                }
-
-                item(key = "overview-title", contentType = "section") {
-                    AppSectionHeader(title = "系统概况", subtitle = "关键状态集中查看")
-                }
-                item(key = "overview", contentType = "card") {
-                    AppGroupedCard {
-                        normalRows.forEachIndexed { index, (_, row) ->
-                            if (index > 0) AppDivider()
-                            row()
-                        }
-                    }
-                }
-
-                item(key = "diagnostics-title", contentType = "section") {
-                    AppSectionHeader(title = "一键巡检", subtitle = "检查系统与微服务状态")
+                        },
+                        second = { modifier ->
+                            AppPanel(modifier = modifier) {
+                                AppActionRow(
+                                    title = "资源与续期",
+                                    subtitle = resourceDetail,
+                                    icon = Icons.Outlined.CalendarMonth,
+                                    iconTint = if (upcomingResources.isEmpty()) ColorTokens.Indigo.foreground else ColorTokens.Amber.foreground,
+                                    onClick = { selectTab(OperationsTab.Maintenance, MaintenanceSection.Resources) },
+                                    trailingContent = null,
+                                )
+                            }
+                        },
+                    )
                 }
                 item(key = "diagnostics", contentType = "card") {
                     AppPanel {
@@ -385,7 +401,7 @@ fun OperationsScreen(
                             state.diagnostics?.checks.orEmpty().take(4).forEach { check ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Text(check.label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
@@ -395,16 +411,29 @@ fun OperationsScreen(
                         }
                     }
                 }
+                if (unresolvedIncidents.isNotEmpty()) {
+                    item(key = "incidents-title", contentType = "section") {
+                        AppSectionHeader(title = "待处理事件", subtitle = "共 $activeIncidents 项")
+                    }
+                    items(
+                        items = unresolvedIncidents.take(contentLimit),
+                        key = { "attention-incident:${it.id}" },
+                        contentType = { "incident" },
+                    ) { incident ->
+                        OperationsIncidentCard(
+                            incident = incident,
+                            canOperate = canOperate,
+                            onNote = { noteTarget = incident; noteText = "" },
+                            onMute = { muteTarget = incident },
+                            onResolve = { resolveTarget = incident },
+                        )
+                    }
+                }
             }
 
             OperationsTab.Services -> {
                 item(key = "services-title", contentType = "section") {
                     AppSectionHeader(title = "服务监控", subtitle = "${services.size} 项服务 · 查看指标与管理入口")
-                }
-                serviceOpenError?.let { message ->
-                    item(key = "service-open-error", contentType = "banner") {
-                        AppFeedbackBanner(message, error = true)
-                    }
                 }
                 if (services.isEmpty()) {
                     item(key = "services-empty", contentType = "empty") {
@@ -431,7 +460,7 @@ fun OperationsScreen(
                                     if (openingServiceId == service.id) {
                                         AppCircularProgressIndicator(Modifier.size(18.dp))
                                     } else {
-                                        AppStatusBadge(service.state)
+                                        AppStatusBadge(service.state, label = operationsServiceStatus(service.state))
                                     }
                                 },
                             )
@@ -536,7 +565,11 @@ fun OperationsScreen(
                         }
                     } else if (upcomingResources.isEmpty()) {
                         item(key = "resources-empty", contentType = "empty") {
-                            AppEmptyState("近期没有资源到期", detail = "资源接近提醒日期后会显示在这里。")
+                            if (state.resourcesAvailable) {
+                                AppEmptyState("近期没有资源到期", detail = "资源接近提醒日期后会显示在这里。")
+                            } else {
+                                AppEmptyState("等待资源数据", detail = "下拉刷新可重新获取资源状态。")
+                            }
                         }
                     } else {
                         items(
@@ -657,35 +690,6 @@ fun OperationsScreen(
 }
 
 @Composable
-private fun OperationsSummaryCard(
-    title: String,
-    subtitle: String,
-    status: String,
-) {
-    val style = statusStyle(status)
-    AppPanel {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            AppIconTile(style.icon, style.foreground, style.background, modifier = Modifier.size(48.dp))
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Medium)
-                Text(
-                    subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            AppStatusBadge(status)
-        }
-    }
-}
-
-@Composable
 private fun OperationsIncidentCard(
     incident: IncidentInfo,
     canOperate: Boolean,
@@ -748,11 +752,7 @@ private fun OperationsResourceCard(
                 Text(resource.type, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Text(
-                when {
-                    days < 0 -> "已过期 ${-days} 天"
-                    days == 0 -> "今天到期"
-                    else -> "$days 天后"
-                },
+                resourceExpiryLabel(days),
                 style = MaterialTheme.typography.labelLarge,
                 color = if (days <= 7) ColorTokens.Red.foreground else ColorTokens.Amber.foreground,
             )
@@ -812,12 +812,10 @@ private fun OperationsStatusRow(
     }
 }
 
-@Composable
-private fun networkStatusColor(status: String): Color = when (status) {
-    "healthy" -> ColorTokens.Green.foreground
-    "warning" -> ColorTokens.Amber.foreground
-    "error" -> ColorTokens.Red.foreground
-    else -> MaterialTheme.colorScheme.onSurfaceVariant
+private fun resourceExpiryLabel(days: Int): String = when {
+    days < 0 -> "已过期 ${-days} 天"
+    days == 0 -> "今天到期"
+    else -> "$days 天后到期"
 }
 
 private fun networkStatusLabel(status: String): String = when (status) {
