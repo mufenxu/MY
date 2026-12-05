@@ -539,7 +539,6 @@ internal fun AuthenticatedShell(
                         onRunDiagnostics = viewModel::runDiagnostics,
                         onTriggerBackup = { viewModel.triggerBackup(onSensitiveActionConfirmation) },
                         onOpenGoogleAccountDesk = viewModel::openGoogleAccountDesk,
-                        onOpenOperations = { navigateToTab(MainTab.Operations) },
                         onOpenSearch = viewModel::openGlobalSearch,
                         onOpenQrLogin = viewModel::openQrScanner,
                         onOpenWorkspace = viewModel::openWorkspace,

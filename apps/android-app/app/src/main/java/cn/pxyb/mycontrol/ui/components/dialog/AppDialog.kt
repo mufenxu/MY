@@ -269,6 +269,7 @@ fun AppDialog(
                                     contentDescription = "关闭",
                                     onClick = requestDismiss,
                                     size = 32.dp,
+                                    useTopBarIcon = false,
                                 )
                             }
                         }

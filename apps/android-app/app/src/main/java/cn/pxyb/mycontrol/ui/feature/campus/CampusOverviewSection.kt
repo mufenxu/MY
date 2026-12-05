@@ -16,7 +16,6 @@ import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Chair
 import androidx.compose.material.icons.outlined.CreditCard
-import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.MeetingRoom
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.School
@@ -65,7 +64,6 @@ internal fun CampusServiceScreen(
     onOpenEnergy: () -> Unit,
     onOpenWaterValve: () -> Unit,
     onOpenSchoolAccountLogin: () -> Unit,
-    onOpenSchoolPortal: (String, String) -> Unit,
 ) {
     val sections = listOf(
         DataSection.Campus,
@@ -174,18 +172,6 @@ internal fun CampusServiceScreen(
                     }
                 },
             )
-        }
-        item(key = "school-portal") {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                AppSectionHeader("学校门户")
-                AppGroupedCard {
-                    AppActionRow("官方待办", icon = Icons.Outlined.EditNote, onClick = { onOpenSchoolPortal("myBusiness.html", "官方待办") })
-                    AppDivider()
-                    AppActionRow("校内公告", icon = Icons.Outlined.CalendarMonth, onClick = { onOpenSchoolPortal("myMessage.html", "校内公告") })
-                    AppDivider()
-                    AppActionRow("服务目录", icon = Icons.Outlined.School, onClick = { onOpenSchoolPortal("serviceLists.html", "服务目录") })
-                }
-            }
         }
     }
 }

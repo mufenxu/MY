@@ -4,8 +4,6 @@ import android.content.ActivityNotFoundException
 
 import androidx.compose.animation.animateContentSize
 
-import androidx.compose.foundation.clickable
-import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 
@@ -17,7 +15,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -25,12 +22,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Backup
-import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.StarOutline
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -66,7 +60,6 @@ import cn.pxyb.mycontrol.ui.isRefreshing
 import cn.pxyb.mycontrol.ui.navigation.WorkspaceDestination
 import cn.pxyb.mycontrol.ui.openPlatformWebLink
 import cn.pxyb.mycontrol.ui.sectionError
-import cn.pxyb.mycontrol.ui.theme.ColorTokens
 import cn.pxyb.mycontrol.ui.theme.isAppInDarkTheme
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
@@ -82,7 +75,6 @@ fun OverviewScreen(
     onRunDiagnostics: () -> Unit,
     onTriggerBackup: () -> Unit,
     onOpenGoogleAccountDesk: () -> Unit,
-    onOpenOperations: () -> Unit,
     onOpenSearch: () -> Unit,
     onOpenQrLogin: () -> Unit,
     onOpenWorkspace: (WorkspaceDestination) -> Unit,
@@ -110,10 +102,6 @@ fun OverviewScreen(
     var retryExternalApplicationId by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val overview = state.overview
-    val activeIncidents = remember(state.incidents) { state.incidents.filter { it.status != "resolved" } }
-    val monitored = overview?.services.orEmpty().filter { it.state != "unmonitored" }
-    val needsAttention = activeIncidents.isNotEmpty() || monitored.any { it.state != "healthy" }
     val isTablet = useTwoPaneLayout()
     val width = appContentWidth()
     val quickActionWidth = if (isTablet) (width - AppPageHorizontalPadding * 2 - 24.dp) / 2.6f else width
@@ -242,27 +230,6 @@ fun OverviewScreen(
             }
         }
     }
-    val statusSummary: @Composable () -> Unit = {
-        Row(Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
-            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onOpenOperations)
-            .padding(horizontal = 8.dp, vertical = 16.dp),
-            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            androidx.compose.material3.Icon(
-                if (needsAttention) Icons.Outlined.ErrorOutline else Icons.Outlined.CloudDone, null,
-                tint = if (needsAttention) ColorTokens.Amber.foreground else ColorTokens.Green.foreground,
-                modifier = Modifier.size(16.dp))
-            androidx.compose.material3.Text(when {
-                activeIncidents.isNotEmpty() -> "${activeIncidents.size} 项系统问题需要关注"
-                needsAttention -> "部分服务需要关注"
-                monitored.isNotEmpty() -> "${monitored.size} 项服务运行正常"
-                else -> "服务状态待更新"
-            }, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            androidx.compose.material3.Text("查看状态", style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
     cn.pxyb.mycontrol.ui.components.layout.AppSubPage(
         title = "今日", onBack = {}, showBack = false,
         contentPadding = contentPadding, listState = listState,
@@ -291,7 +258,6 @@ fun OverviewScreen(
                     )
                 }
             }
-            item(key = "status-summary") { statusSummary() }
             if (state.externalApplications.isNotEmpty() || state.externalApplicationsLoading) {
                 item(key = "applications-title") { OverviewSectionTitle("接入应用", "已接入的应用快捷访问", icon = Icons.Outlined.Apps) }
                 externalApplicationOpenError?.let { message ->

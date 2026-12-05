@@ -88,6 +88,7 @@ import cn.pxyb.mycontrol.ui.components.feedback.AppCircularProgressIndicator
 
 internal val LocalAppNavigationHandlesBack = staticCompositionLocalOf { false }
 private val LocalTopBarProgress = compositionLocalOf { 0f }
+private val LocalAppTopBarIcons = staticCompositionLocalOf { false }
 
 internal val AppPageHorizontalPadding = 16.dp
 internal val AppPageTopSpacing = 6.dp
@@ -162,8 +163,10 @@ internal fun AppTopBarSurface(
         shadowElevation = 8.dp,
     ) {}
         // 内容层保留 48dp 热区，视觉表面可收至 44dp。
-        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically, content = content)
+        CompositionLocalProvider(LocalAppTopBarIcons provides true) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically, content = content)
+        }
     }
 }
 
@@ -268,6 +271,7 @@ fun AppHeaderIconButton(
     iconTint: Color = MaterialTheme.colorScheme.onSurface,
     containerColor: Color? = null,
     borderColor: Color? = null,
+    useTopBarIcon: Boolean = LocalAppTopBarIcons.current,
 ) {
     val isDark = isAppInDarkTheme()
     val haptics = LocalHapticFeedback.current
@@ -301,10 +305,14 @@ fun AppHeaderIconButton(
                         modifier = Modifier.size(16.dp),
                     )
                 } else {
+                    val topBarIcon = if (useTopBarIcon && iconTint != Color.Unspecified) {
+                        val accent = MaterialTheme.colorScheme.primary
+                        remember(icon, iconTint, accent) { buildAppTopBarIcon(icon, iconTint, accent) }
+                    } else null
                     Icon(
-                        icon,
+                        imageVector = topBarIcon ?: icon,
                         contentDescription = contentDescription,
-                        tint = iconTint,
+                        tint = if (topBarIcon == null) iconTint else Color.Unspecified,
                         modifier = Modifier.size(iconSize),
                     )
                 }

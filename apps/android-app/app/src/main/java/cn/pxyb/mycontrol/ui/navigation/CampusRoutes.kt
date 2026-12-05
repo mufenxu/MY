@@ -84,7 +84,6 @@ internal fun NavGraphBuilder.campusRoutes(shell: ShellRouteContext) = with(shell
         }
     }
     composable(AppRoute.Campus) {
-        val context = LocalContext.current
         val todayState by viewModel.todayState.collectAsStateWithLifecycle()
         CampusServiceScreen(
             state = todayState,
@@ -100,9 +99,6 @@ internal fun NavGraphBuilder.campusRoutes(shell: ShellRouteContext) = with(shell
             onOpenEnergy = { navigateToSubScreen(AppRoute.Energy) },
             onOpenWaterValve = { navigateToSubScreen(AppRoute.CampusWaterValve) },
             onOpenSchoolAccountLogin = viewModel::openSchoolAccountLogin,
-            onOpenSchoolPortal = { page, title ->
-                openPlatformWebLink(context, "https://my.hgu.edu.cn/sopplus/_web/portalWechat/app/$page", title)
-            },
         )
     }
     composable(AppRoute.Study) {
