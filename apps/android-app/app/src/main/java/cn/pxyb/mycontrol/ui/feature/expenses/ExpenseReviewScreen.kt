@@ -31,6 +31,7 @@ import cn.pxyb.mycontrol.data.ExpenseReceivable
 import cn.pxyb.mycontrol.data.ExpenseReceivableKind
 import cn.pxyb.mycontrol.data.ExpenseSearchFilter
 import cn.pxyb.mycontrol.data.expenseCategoryLabel
+import cn.pxyb.mycontrol.data.expenseCategoryLabel
 import cn.pxyb.mycontrol.data.formatExpenseAmount
 import cn.pxyb.mycontrol.data.parseExpenseCents
 import cn.pxyb.mycontrol.data.parseExpenseDate
@@ -178,8 +179,9 @@ internal fun ExpenseReviewScreen(
                   else -> it.label
                 }
               }, !state.busy) { kind = it }
-              ExpenseChoice("分类", categoryId, listOf(null to "全部分类") + categories.map { it.id to it.label },
-                !state.busy) { categoryId = it }
+              ExpenseCategoryChoice(categories, categoryId, !state.busy, allLabel = "全部分类", showArchived = true) {
+                categoryId = it.ifEmpty { null }
+              }
               if (state.settings.accounts.isNotEmpty() || accountId != null) {
                 ExpenseChoice("账户", accountId,
                   listOf(null to "全部账户", "" to "未关联账户") + state.settings.accounts.map { it.id to it.name },
@@ -201,10 +203,16 @@ internal fun ExpenseReviewScreen(
         }
         items(search, key = ExpenseEntry::backupId) { entry ->
           val entryTags = tracking?.tags?.get(entry.backupId).orEmpty()
+          val category = categories.firstOrNull { it.id == entry.categoryId }
+            ?.takeIf { entry.kind == ExpenseKind.Spending || entry.kind.isReturn }
+          val categoryLabel = category?.let { categories.expenseCategoryLabel(it.id) }
+          val title = entry.note.ifBlank { categoryLabel ?: entry.kind.label }
           AppPanel {
-            AppActionRow(entry.note.ifBlank { entry.kind.label },
-              subtitle = (listOf(entry.date.toString(), entry.kind.label) + entryTags).joinToString(" · "),
+            AppActionRow(title,
+              subtitle = (listOfNotNull(entry.date.toString(), entry.kind.label, categoryLabel?.takeUnless { it == title }) +
+                entryTags).joinToString(" · "),
               enabled = !state.busy, onClick = { ledger.clearFeedback(); draft = ExpenseDraft(original = entry) },
+              leadingContent = category?.let { { ExpenseCategoryIcon(it.id, it.label, it.parentId) } },
               trailingContent = { ExpenseMoney(entry.amountCents) })
           }
         }

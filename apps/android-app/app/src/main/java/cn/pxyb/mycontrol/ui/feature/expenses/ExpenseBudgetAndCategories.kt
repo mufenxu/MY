@@ -5,8 +5,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,65 +38,125 @@ import cn.pxyb.mycontrol.data.parseExpenseCents
 import cn.pxyb.mycontrol.ui.components.button.AppButton
 import cn.pxyb.mycontrol.ui.components.button.AppSecondaryButton
 import cn.pxyb.mycontrol.ui.components.dialog.AppConfirmDialog
+import cn.pxyb.mycontrol.ui.components.dialog.AppDialog
 import cn.pxyb.mycontrol.ui.components.display.AppActionRow
+import cn.pxyb.mycontrol.ui.components.display.AppDivider
 import cn.pxyb.mycontrol.ui.components.input.AppSwitch
 import cn.pxyb.mycontrol.ui.components.input.AppTextField
 import cn.pxyb.mycontrol.ui.components.layout.AppHeaderIconButton
 import cn.pxyb.mycontrol.ui.components.layout.AppPanel
 import java.time.YearMonth
 
-@Composable
-internal fun ExpenseCategoryManager(
+internal fun LazyListScope.expenseCategoryManager(
   categories: List<ExpenseCategory>,
   busy: Boolean,
-  onChange: ChangeExpenseSettings,
+  expandedId: String?,
+  onExpand: (String?) -> Unit,
+  onEdit: (ExpenseCategory) -> Unit,
 ) {
-  var draft by remember { mutableStateOf<ExpenseCategory?>(null) }
-  val current = draft
-  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    if (current == null) {
-      AppButton("新增分类", onClick = { draft = ExpenseCategory(newExpenseId(), "") },
-        enabled = !busy, modifier = Modifier.fillMaxWidth())
-    } else {
-      val name = current.label.trim()
-      val duplicate = name.isNotBlank() && categories.any { it.id != current.id && it.label.equals(name, true) }
-      val existing = categories.firstOrNull { it.id == current.id }
+  item(key = "new-category") {
+    AppButton("新增一级分类", onClick = { onEdit(ExpenseCategory(newExpenseId(), "")) },
+      enabled = !busy, modifier = Modifier.fillMaxWidth())
+  }
+  val groups = categories.groupBy(ExpenseCategory::parentId)
+  groups[null].orEmpty().forEach { root ->
+    val children = groups[root.id].orEmpty()
+    val expanded = root.id == expandedId
+    item(key = root.id) {
       AppPanel {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-          Text(if (existing == null) "新增分类" else "编辑分类", style = MaterialTheme.typography.titleMedium)
-          AppTextField(current.label, { draft = current.copy(label = it.take(EXPENSE_NAME_MAX_LENGTH)) },
-            label = "分类名称", enabled = !busy, errorMessage = "已存在同名分类。".takeIf { duplicate })
-          ExpenseEditorButtons({ draft = null }, busy, name.isNotBlank() && !duplicate) {
-            onChange({ latest ->
-              if (latest.allCategories().any { it.id != current.id && it.label.equals(name, true) }) {
-                throw ExpenseLedgerException("已存在同名分类。")
-              }
-              latest.copy(categories = latest.categories.filterNot { it.id == current.id } + current.copy(label = name))
-            }) { draft = null }
-          }
-          if (existing != null && existing.id != OTHER_EXPENSE_CATEGORY) {
-            AppSecondaryButton(
-              if (existing.archived) "恢复分类" else "停用分类",
-              onClick = {
-                onChange({ latest ->
-                  latest.copy(categories = latest.categories.filterNot { it.id == current.id } +
-                    existing.copy(archived = !existing.archived))
-                }) { draft = null }
-              },
-              enabled = !busy, modifier = Modifier.fillMaxWidth(),
+        Column {
+          AppActionRow(
+            root.label,
+            subtitle = if (root.archived) "已停用" else "${children.size} 个子分类".takeIf { children.isNotEmpty() },
+            enabled = !busy,
+            onClick = { onExpand(root.id.takeUnless { expanded }) },
+            leadingContent = { ExpenseCategoryIcon(root.id, root.label) },
+            trailingContent = {
+              Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                contentDescription = if (expanded) "已展开" else "已折叠")
+            },
+          )
+          if (expanded) {
+            AppDivider(paddingStart = 16.dp)
+            AppActionRow("编辑${root.label}", enabled = !busy, onClick = { onEdit(root) })
+            AppActionRow(
+              "新增子分类", enabled = !busy && !root.archived,
+              onClick = { onEdit(ExpenseCategory(newExpenseId(), "", parentId = root.id)) },
             )
           }
         }
       }
     }
-    categories.forEach { category ->
-      AppPanel {
+    if (expanded) items(children, key = ExpenseCategory::id) { child ->
+      AppPanel(modifier = Modifier.padding(start = 16.dp)) {
         AppActionRow(
-          category.label,
-          subtitle = "已停用".takeIf { category.archived },
+          child.label,
+          subtitle = "已停用".takeIf { child.archived || root.archived },
           enabled = !busy,
-          onClick = { draft = category },
-          leadingContent = { ExpenseCategoryIcon(category.id, category.label) },
+          onClick = { onEdit(child) },
+          leadingContent = { ExpenseCategoryIcon(child.id, child.label, root.id) },
+        )
+      }
+    }
+  }
+}
+
+@Composable
+internal fun ExpenseCategoryEditor(
+  draft: ExpenseCategory,
+  categories: List<ExpenseCategory>,
+  busy: Boolean,
+  error: String?,
+  onChange: ChangeExpenseSettings,
+  onDismiss: () -> Unit,
+) {
+  var label by remember(draft) { mutableStateOf(draft.label) }
+  val name = label.trim()
+  val existing = categories.firstOrNull { it.id == draft.id }
+  val parent = categories.firstOrNull { it.id == draft.parentId }
+  fun hasDuplicate(rows: List<ExpenseCategory>) = rows.any {
+    it.id != draft.id && it.parentId == draft.parentId && it.label.equals(name, ignoreCase = true)
+  }
+  val duplicate = name.isNotBlank() && hasDuplicate(categories)
+  AppDialog(
+    title = when {
+      existing != null -> "编辑分类"
+      parent != null -> "新增子分类"
+      else -> "新增一级分类"
+    },
+    subtitle = parent?.let { "所属分类 · ${it.label}" },
+    onDismissRequest = onDismiss,
+  ) {
+    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+      AppTextField(label, { label = it.take(EXPENSE_NAME_MAX_LENGTH) }, label = "分类名称",
+        enabled = !busy, errorMessage = "同组已存在这个名称。".takeIf { duplicate })
+      error?.let { ExpenseInputError(it) }
+      if (existing != null && existing.id != OTHER_EXPENSE_CATEGORY && existing.parentId == null &&
+        !existing.archived && categories.any { it.parentId == existing.id }
+      ) {
+        Text("停用后，子分类也会从新记账的选择中隐藏。", style = MaterialTheme.typography.bodySmall)
+      }
+      ExpenseEditorButtons(onDismiss, busy, name.isNotBlank() && !duplicate) {
+        onChange({ latest ->
+          val current = latest.allCategories()
+          if (hasDuplicate(current)) throw ExpenseLedgerException("同组已存在这个名称。")
+          val parent = current.firstOrNull { it.id == draft.parentId }
+          if (draft.parentId != null && (parent == null || parent.parentId != null || (parent.archived && existing == null))) {
+            throw ExpenseLedgerException("所属分类已变化，请重新打开分类管理。")
+          }
+          latest.copy(categories = latest.categories.filterNot { it.id == draft.id } + draft.copy(label = name))
+        }, onDismiss)
+      }
+      if (existing != null && existing.id != OTHER_EXPENSE_CATEGORY) {
+        AppSecondaryButton(
+          if (existing.archived) "恢复分类" else "停用分类",
+          onClick = {
+            onChange({ latest ->
+              latest.copy(categories = latest.categories.filterNot { it.id == existing.id } +
+                existing.copy(archived = !existing.archived))
+            }, onDismiss)
+          },
+          enabled = !busy, modifier = Modifier.fillMaxWidth(),
         )
       }
     }
@@ -141,8 +208,6 @@ internal fun ExpenseBudgetManager(state: ExpenseLedgerUiState, categories: List<
     } else {
       val cents = parseExpenseCents(current.amount)
       val duplicate = monthBudgets.any { it.categoryId == current.categoryId && it != current.original }
-      val options = listOf(null to "整月总预算") +
-        categories.filter { !it.archived || it.id == current.categoryId }.map { it.id to it.label }
       AppPanel {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
           Row(verticalAlignment = Alignment.CenterVertically) {
@@ -152,7 +217,9 @@ internal fun ExpenseBudgetManager(state: ExpenseLedgerUiState, categories: List<
                 enabled = !busy, iconTint = MaterialTheme.colorScheme.error)
             }
           }
-          ExpenseChoice("预算范围", current.categoryId, options, !busy) { draft = current.copy(categoryId = it) }
+          ExpenseCategoryChoice(categories, current.categoryId, !busy, label = "预算范围", allLabel = "整月总预算") {
+            draft = current.copy(categoryId = it.ifEmpty { null })
+          }
           ExpenseAmountField(current.amount, !busy) { draft = current.copy(amount = it) }
           if (duplicate) ExpenseInputError("这个月已有该范围的预算，请直接编辑已有预算。")
           ExpenseEditorButtons({ draft = null }, busy, !duplicate && cents != null) {

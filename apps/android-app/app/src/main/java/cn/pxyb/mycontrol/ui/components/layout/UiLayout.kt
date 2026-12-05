@@ -46,6 +46,7 @@ internal fun <T> LazyListScope.appGridItems(
     itemKey: (T) -> Any,
     contentType: String,
     animateRows: Boolean = false,
+    expandLastRow: Boolean = false,
     itemContent: @Composable (T) -> Unit,
 ) {
     val rows = values.chunked(columns)
@@ -63,7 +64,9 @@ internal fun <T> LazyListScope.appGridItems(
                     Box(Modifier.weight(1f)) { itemContent(value) }
                 }
             }
-            repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+            if (!expandLastRow) {
+                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+            }
         }
     }
 }

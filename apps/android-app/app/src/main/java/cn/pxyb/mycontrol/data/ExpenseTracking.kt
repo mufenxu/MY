@@ -120,16 +120,18 @@ internal fun ExpenseLedgerSnapshot.searchExpenses(keyword: String, tag: String?)
 internal fun ExpenseLedgerSnapshot.searchExpenses(filter: ExpenseSearchFilter): List<ExpenseEntry> {
   val query = filter.query.trim()
   val tags = settings.tracking?.tags.orEmpty()
-  val categories = settings.allCategories().associate { it.id to it.label }
+  val categories = settings.allCategories().associateBy(ExpenseCategory::id)
   val accounts = settings.accounts.associate { it.id to it.name }
   return entries.filter { entry ->
+    val category = categories[entry.categoryId]
+    val parent = categories[category?.parentId]
     (filter.from == null || entry.date >= filter.from) &&
       (filter.through == null || entry.date <= filter.through) &&
       (filter.kind == null || entry.kind == filter.kind) &&
-      (filter.categoryId == null || entry.categoryId == filter.categoryId) &&
+      (filter.categoryId == null || entry.categoryId == filter.categoryId || category?.parentId == filter.categoryId) &&
       (filter.accountId == null || filter.accountId == entry.accountId.orEmpty() || filter.accountId == entry.targetAccountId) &&
       (filter.tag == null || filter.tag in tags[entry.backupId].orEmpty()) && (query.isEmpty() ||
-      sequenceOf(entry.note, categories[entry.categoryId], accounts[entry.accountId], accounts[entry.targetAccountId], entry.paymentMethod)
+      sequenceOf(entry.note, category?.label, parent?.label, accounts[entry.accountId], accounts[entry.targetAccountId], entry.paymentMethod)
         .filterNotNull().any { it.contains(query, ignoreCase = true) } ||
       tags[entry.backupId].orEmpty().any { it.contains(query, ignoreCase = true) })
   }

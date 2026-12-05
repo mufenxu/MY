@@ -62,6 +62,7 @@ import cn.pxyb.mycontrol.data.newExpenseId
 import cn.pxyb.mycontrol.data.parseExpenseDate
 import cn.pxyb.mycontrol.data.parseSignedExpenseCents
 import cn.pxyb.mycontrol.data.parseExpenseTags
+import cn.pxyb.mycontrol.data.selectableExpenseCategories
 import cn.pxyb.mycontrol.data.validExpenseTags
 import cn.pxyb.mycontrol.ui.components.button.AppButton
 import cn.pxyb.mycontrol.ui.components.button.AppSecondaryButton
@@ -120,6 +121,7 @@ internal fun ExpenseLedgerScreen(
   val today = LocalDate.now()
   val currentMonth = YearMonth.from(today)
   val month = selectedMonth?.let(YearMonth::parse) ?: currentMonth
+  var expandedCategory by rememberSaveable(month.toString()) { mutableStateOf<String?>(null) }
   val showMonthDetails = reportMonth != null
   val date = expenseCalendarDate(month, today, selectedDay?.let(LocalDate::parse))
   val recordDate = if (showMonthDetails || homeView == ExpenseHomeView.Calendar) date else today
@@ -345,10 +347,8 @@ internal fun ExpenseLedgerScreen(
           )
         }
       } else if (view == ExpenseView.Categories && summary.categoryTotals.isNotEmpty()) {
-        item(key = "categories") {
-          ExpenseCategorySummary(summary, categories) {
-            onOpenSearch(ExpenseSearchFilter(month).copy(categoryId = it))
-          }
+        expenseCategorySummary(summary, categories, expandedCategory, onExpand = { expandedCategory = it }) {
+          onOpenSearch(ExpenseSearchFilter(month).copy(categoryId = it))
         }
       } else {
         summary.entriesByDate.forEach { (entryDate, entries) ->
@@ -401,11 +401,13 @@ internal fun ExpenseRecordDialog(
   var discardingDraft by remember { mutableStateOf(false) }
   val today = LocalDate.now()
   val quickCategories = remember(state.entries, categories) {
-    val active = categories.filterNot(ExpenseCategory::archived)
+    val active = categories.selectableExpenseCategories()
     val byId = active.associateBy(ExpenseCategory::id)
+    val roots = active.filter { it.parentId == null }
     val recent = state.entries.asSequence().filter { it.kind == ExpenseKind.Spending }
-      .mapNotNull { byId[it.categoryId] }.distinct().take(8).toList()
-    (recent + active).distinctBy(ExpenseCategory::id)
+      .mapNotNull { entry -> byId[entry.categoryId]?.let { byId[it.parentId ?: it.id] } }
+      .distinct().take(8).toList()
+    (recent + roots).distinctBy(ExpenseCategory::id)
   }
   val original = state.entries.firstOrNull { it.backupId == draft.parentBackupId }
     ?: draft.original?.takeIf { it.kind == ExpenseKind.Spending }
@@ -459,7 +461,7 @@ internal fun ExpenseRecordDialog(
         val next = ExpenseDraft(
           amount = formatExpenseAmount(entry.amountCents),
           date = today.toString(),
-          categoryId = entry.categoryId.takeIf { id -> categories.any { it.id == id && !it.archived } },
+          categoryId = entry.categoryId.takeIf { id -> categories.selectableExpenseCategories().any { it.id == id } },
           note = entry.note,
           legacyPaymentMethod = entry.paymentMethod,
           accountId = entry.accountId?.takeIf { id -> state.settings.accounts.any { it.id == id && !it.archived } },
@@ -541,6 +543,7 @@ private fun ExpenseLedgerEntry(
   enabled: Boolean, onClick: () -> Unit,
 ) {
   val category = categories.expenseCategoryLabel(entry.categoryId)
+  val parentId = categories.firstOrNull { it.id == entry.categoryId }?.parentId
   val name = entry.note.ifBlank { if (entry.kind == ExpenseKind.Income) entry.kind.label else category }
   val account = entry.accountId?.let(accountNames::get)
     ?: entry.paymentMethod.takeIf(String::isNotBlank)
@@ -552,7 +555,7 @@ private fun ExpenseLedgerEntry(
       .filterNotNull().joinToString(" · ").ifBlank { null },
     enabled = enabled,
     onClick = onClick,
-    leadingContent = { ExpenseCategoryIcon(entry.categoryId, category) },
+    leadingContent = { ExpenseCategoryIcon(entry.categoryId, category, parentId) },
     trailingContent = {
       val sign = if (isSpending) "−" else "+"
       Text("$sign¥${formatExpenseAmount(entry.amountCents)}", style = MaterialTheme.typography.titleSmall,
@@ -596,8 +599,9 @@ private fun ExpenseEditor(
   val startingAccount = accounts.firstOrNull { it.id == draft.accountId }
   val targetAccount = accounts.firstOrNull { it.id == draft.targetAccountId }
   val activeAccounts = accounts.filterNot(ExpenseAccount::archived)
+  val activeCategories = remember(categories) { categories.selectableExpenseCategories() }
   val availableCategories = remember(categories, draft.categoryId) {
-    categories.filter { !it.archived || it.id == draft.categoryId }
+    categories.selectableExpenseCategories(draft.categoryId)
   }
   val recordKinds = if (draft.kind.isReturn) {
     listOf(ExpenseKind.Refund, ExpenseKind.Reimbursement)
@@ -714,9 +718,15 @@ private fun ExpenseEditor(
       )
       if (draft.kind == ExpenseKind.Spending) {
         val selected = availableCategories.firstOrNull { it.id == draft.categoryId }
+        val root = selected?.parentId?.let { id -> availableCategories.firstOrNull { it.id == id } } ?: selected
         ExpenseQuickCategories(
-          if (selected?.archived == true) quickCategories + selected else quickCategories, draft.categoryId, enabled,
+          if (root != null && root !in quickCategories) quickCategories + root else quickCategories, root?.id, enabled,
         ) { onChange(draft.copy(categoryId = it)) }
+        if (availableCategories.size > 8 || availableCategories.any { it.parentId != null }) {
+          ExpenseCategoryChoice(categories, draft.categoryId, enabled, label = "全部分类") {
+            onChange(draft.copy(categoryId = it))
+          }
+        }
       }
       ExpenseAmountKeypad(draft.amount, enabled) { key ->
         if (key == "=") {
@@ -729,11 +739,6 @@ private fun ExpenseEditor(
           val startingFresh = replaceAmountOnDigit && (key == "." || key.singleOrNull()?.isDigit() == true)
           val next = expenseAmountAfterKey(if (startingFresh) "" else draft.amount, key)
           if (next != draft.amount) updateAmount(next)
-        }
-      }
-      if (draft.kind == ExpenseKind.Spending && availableCategories.size > 8) {
-        ExpenseCategoryChoice(categories, draft.categoryId, enabled, label = "全部分类") {
-          onChange(draft.copy(categoryId = it))
         }
       }
       val showAccounts = activeAccounts.isNotEmpty() || startingAccount != null || targetAccount != null
@@ -749,7 +754,8 @@ private fun ExpenseEditor(
                 replaceAmountOnDigit = true
                 showCalculationError = false
                 onChange(draft.copy(
-                  amount = formatExpenseAmount(preset.amountCents), categoryId = preset.categoryId, note = preset.note,
+                  amount = formatExpenseAmount(preset.amountCents), note = preset.note,
+                  categoryId = preset.categoryId.takeIf { id -> activeCategories.any { it.id == id } } ?: draft.categoryId,
                   legacyPaymentMethod = preset.paymentMethod,
                   accountId = preset.accountId?.takeIf { accountId -> activeAccounts.any { it.id == accountId } }
                     ?: draft.accountId,

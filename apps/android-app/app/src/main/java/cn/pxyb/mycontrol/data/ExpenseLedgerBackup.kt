@@ -15,6 +15,7 @@ private const val BACKUP_FORMAT = "my-expense-ledger"
 private const val BASE_BACKUP_VERSION = 2
 private const val ACCOUNT_BACKUP_VERSION = 3
 private const val TRACKING_BACKUP_VERSION = 4
+internal const val CATEGORY_BACKUP_VERSION = 5
 private const val MAX_BACKUP_BYTES = 16 * 1024 * 1024
 private val backupIdPattern = Regex("[0-9a-f]{32}")
 private val sourceKeyPattern = Regex("(?:wechat|alipay):[0-9a-f]{64}|recurring:[0-9a-f]{32}:\\d{4}-\\d{2}-\\d{2}")
@@ -34,9 +35,11 @@ internal fun InputStream.readExpenseBytes(limit: Int, tooLarge: () -> Exception)
 }
 
 internal fun expenseBackupDocument(snapshot: ExpenseLedgerSnapshot): JSONObject {
+  val settings = snapshot.withExpenseCategoryDefinitions().settings
   val version = when {
-    snapshot.settings.tracking != null -> TRACKING_BACKUP_VERSION
-    snapshot.settings.accounts.isNotEmpty() -> ACCOUNT_BACKUP_VERSION
+    settings.categories.any { it.parentId != null } -> CATEGORY_BACKUP_VERSION
+    settings.tracking != null -> TRACKING_BACKUP_VERSION
+    settings.accounts.isNotEmpty() -> ACCOUNT_BACKUP_VERSION
     else -> BASE_BACKUP_VERSION
   }
   val hasAccounts = version >= ACCOUNT_BACKUP_VERSION
@@ -62,7 +65,20 @@ internal fun expenseBackupDocument(snapshot: ExpenseLedgerSnapshot): JSONObject 
     .put("format", BACKUP_FORMAT)
     .put("version", version)
     .put("expenses", rows)
-    .put("settings", snapshot.settings.toExpenseSettingsJson(hasAccounts))
+    .put("settings", settings.toExpenseSettingsJson(hasAccounts, version >= CATEGORY_BACKUP_VERSION))
+}
+
+internal fun ExpenseLedgerSnapshot.withExpenseCategoryDefinitions(): ExpenseLedgerSnapshot {
+  val referenced = entries.mapTo(HashSet(), ExpenseEntry::categoryId)
+  settings.templates.mapTo(referenced, ExpensePreset::categoryId)
+  settings.recurring.mapTo(referenced) { it.preset.categoryId }
+  settings.budgets.mapNotNullTo(referenced, ExpenseBudget::categoryId)
+  val defined = settings.categories.mapTo(defaultExpenseCategories.mapTo(HashSet(), ExpenseCategory::id), ExpenseCategory::id)
+  val categories = settings.allCategories()
+  categories.filter { it.id in referenced || it.id in defined }.mapNotNullTo(referenced, ExpenseCategory::parentId)
+  // Materialize defaults on first use so the hierarchy survives later edits and deletes.
+  val added = categories.filter { it.id in referenced && it.id !in defined }
+  return if (added.isEmpty()) this else copy(settings = settings.copy(categories = settings.categories + added))
 }
 
 internal fun encodeExpenseBackup(snapshot: ExpenseLedgerSnapshot): ByteArray = expenseBackupDocument(snapshot)
@@ -89,14 +105,14 @@ internal fun readExpenseBackup(input: InputStream): ExpenseLedgerSnapshot {
 internal fun parseExpenseBackupDocument(document: JSONObject): ExpenseLedgerSnapshot {
   try {
     val version = document.opt("version") as? Int ?: throw InvalidExpenseBackup()
-    if (document.opt("format") != BACKUP_FORMAT || version !in 1..TRACKING_BACKUP_VERSION) {
+    if (document.opt("format") != BACKUP_FORMAT || version !in 1..CATEGORY_BACKUP_VERSION) {
       throw InvalidExpenseBackup()
     }
     val hasAccounts = version >= ACCOUNT_BACKUP_VERSION
     val hasTracking = version >= TRACKING_BACKUP_VERSION
     val settings = if (version == 1) ExpenseLedgerSettings()
-      else parseExpenseSettings(document.getJSONObject("settings"), hasAccounts, hasTracking)
-    val categoryIds = settings.allCategories().mapTo(HashSet(), ExpenseCategory::id)
+      else parseExpenseSettings(document.getJSONObject("settings"), hasAccounts, hasTracking, version >= CATEGORY_BACKUP_VERSION)
+    val categoryIds = settings.categories.mapTo(defaultExpenseCategories.mapTo(HashSet(), ExpenseCategory::id), ExpenseCategory::id)
     val accounts = settings.accounts.associateBy(ExpenseAccount::id)
     val rows = document.getJSONArray("expenses").mapObjects { row ->
       ExpenseEntry(
@@ -145,9 +161,10 @@ private fun validateBackupEntries(entries: List<ExpenseEntry>) {
     }
 }
 
-private fun ExpenseLedgerSettings.toExpenseSettingsJson(hasAccounts: Boolean): JSONObject = JSONObject()
+private fun ExpenseLedgerSettings.toExpenseSettingsJson(hasAccounts: Boolean, hasSubcategories: Boolean): JSONObject = JSONObject()
   .put("categories", categories.toJsonArray {
     JSONObject().put("id", it.id).put("name", it.label).put("archived", it.archived)
+      .apply { if (hasSubcategories) put("parentId", it.parentId ?: JSONObject.NULL) }
   })
   .put("templates", templates.toJsonArray { it.toJson(hasAccounts) })
   .put("recurring", recurring.toJsonArray {
@@ -166,18 +183,22 @@ private fun ExpenseLedgerSettings.toExpenseSettingsJson(hasAccounts: Boolean): J
         .put("openingDate", it.openingDate.toString()).put("openingBalanceCents", it.openingBalanceCents)
         .put("archived", it.archived)
     })
-    tracking?.let { put("tracking", it.toTrackingJson()) }
+    if (tracking != null || hasSubcategories) put("tracking", tracking?.toTrackingJson() ?: JSONObject.NULL)
   }
 
-internal fun parseExpenseSettings(json: JSONObject, hasAccounts: Boolean = false, hasTracking: Boolean = false): ExpenseLedgerSettings {
+internal fun parseExpenseSettings(
+  json: JSONObject, hasAccounts: Boolean = false, hasTracking: Boolean = false, hasSubcategories: Boolean = false,
+): ExpenseLedgerSettings {
   val defaultIds = defaultExpenseCategories.mapTo(HashSet(), ExpenseCategory::id)
   val categories = json.getJSONArray("categories").mapObjects {
     val id = it.text("id")
     require(id in defaultIds || backupIdPattern.matches(id))
     val archived = it.get("archived") as? Boolean ?: throw IllegalArgumentException()
     require(id != OTHER_EXPENSE_CATEGORY || !archived)
-    ExpenseCategory(id, it.text("name", EXPENSE_NAME_MAX_LENGTH).also { name -> require(name.isNotBlank()) }, archived)
+    val parentId = if (hasSubcategories && it.get("parentId") != JSONObject.NULL) it.text("parentId") else null
+    ExpenseCategory(id, it.text("name", EXPENSE_NAME_MAX_LENGTH).also { name -> require(name.isNotBlank()) }, archived, parentId)
   }
+  require(!hasSubcategories || validExpenseCategoryParents(categories))
   val ids = categories.mapTo(defaultIds, ExpenseCategory::id)
   val accounts = if (hasAccounts) json.getJSONArray("accounts").mapObjects {
     ExpenseAccount(
@@ -222,7 +243,9 @@ internal fun parseExpenseSettings(json: JSONObject, hasAccounts: Boolean = false
     categories, templates, recurring, budgets, skipped,
     json.get("budgetWarnings") as? Boolean ?: throw IllegalArgumentException(),
     accounts,
-    if (hasTracking) parseExpenseTracking(json.getJSONObject("tracking")) else null,
+    if (hasTracking && (!hasSubcategories || json.get("tracking") != JSONObject.NULL)) {
+      parseExpenseTracking(json.getJSONObject("tracking"))
+    } else null,
   )
 }
 

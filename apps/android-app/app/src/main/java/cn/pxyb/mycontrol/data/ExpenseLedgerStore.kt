@@ -116,7 +116,7 @@ internal class ExpenseLedgerStore(private val context: Context) :
 
   fun previewImport(snapshot: ExpenseLedgerSnapshot, source: Uri, today: LocalDate): ExpenseImportPreview {
     val keys = snapshot.entries.mapNotNullTo(HashSet(), ExpenseEntry::sourceKey)
-    val active = snapshot.settings.allCategories().filterNot(ExpenseCategory::archived).mapTo(HashSet(), ExpenseCategory::id)
+    val active = snapshot.settings.allCategories().selectableExpenseCategories().mapTo(HashSet(), ExpenseCategory::id)
     val preview = checkNotNull(resolver.openInputStream(source)).use { readPaymentStatement(it, keys, today) }
     return preview.copy(entries = preview.entries.map {
       if (it.categoryId in active) it else it.copy(categoryId = OTHER_EXPENSE_CATEGORY)
@@ -130,7 +130,7 @@ internal class ExpenseLedgerStore(private val context: Context) :
   }
 
   fun exportCsv(snapshot: ExpenseLedgerSnapshot, entries: List<ExpenseEntry>, target: Uri): Int {
-    val categories = snapshot.settings.allCategories().associate { it.id to it.label }
+    val categories = snapshot.settings.allCategories().let { all -> all.associate { it.id to all.expenseCategoryLabel(it.id) } }
     val accounts = snapshot.settings.accounts.associate { it.id to it.name }
     val tags = snapshot.settings.tracking?.tags.orEmpty()
     checkNotNull(resolver.openOutputStream(target, "wt")).bufferedWriter(Charsets.UTF_8).use { writer ->

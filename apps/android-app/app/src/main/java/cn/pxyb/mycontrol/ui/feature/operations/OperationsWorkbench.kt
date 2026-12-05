@@ -6,15 +6,21 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForwardIos
+import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -30,11 +36,17 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import cn.pxyb.mycontrol.data.OverviewData
 import cn.pxyb.mycontrol.data.ServiceInfo
+import cn.pxyb.mycontrol.ui.components.button.AppDialogPrimaryButton
+import cn.pxyb.mycontrol.ui.components.button.AppDialogSecondaryButton
 import cn.pxyb.mycontrol.ui.components.button.AppSecondaryButton
+import cn.pxyb.mycontrol.ui.components.dialog.AppDialog
+import cn.pxyb.mycontrol.ui.components.display.AppDetailRow
+import cn.pxyb.mycontrol.ui.components.display.AppDivider
 import cn.pxyb.mycontrol.ui.components.display.AppIconTile
 import cn.pxyb.mycontrol.ui.components.display.AppStatusBadge
 import cn.pxyb.mycontrol.ui.components.display.AppStatusSemantic
 import cn.pxyb.mycontrol.ui.components.display.statusStyle
+import cn.pxyb.mycontrol.ui.components.layout.AppInsetPanel
 import cn.pxyb.mycontrol.ui.components.layout.AppPanel
 import cn.pxyb.mycontrol.ui.theme.AccentColors
 import cn.pxyb.mycontrol.ui.theme.ColorTokens
@@ -155,22 +167,26 @@ internal fun OperationsMetricCard(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun OperationsCardPair(
     columns: Int,
     first: @Composable (Modifier) -> Unit,
     second: @Composable (Modifier) -> Unit,
 ) {
-    FlowRow(
-        modifier = Modifier.fillMaxWidth(),
-        maxItemsInEachRow = columns,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        val card = Modifier.weight(1f).fillMaxRowHeight()
-        first(card)
-        second(card)
+    if (columns == 1) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            first(Modifier)
+            second(Modifier)
+        }
+    } else {
+        Row(
+            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            val card = Modifier.weight(1f).fillMaxHeight()
+            first(card)
+            second(card)
+        }
     }
 }
 
@@ -227,6 +243,93 @@ internal fun OperationsServiceTile(service: ServiceInfo, onClick: () -> Unit) {
                 modifier = Modifier.size(12.dp),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+    }
+}
+
+@Composable
+internal fun OperationsServiceDialog(
+    service: ServiceInfo,
+    openEnabled: Boolean,
+    onDismiss: () -> Unit,
+    onOpenService: () -> Unit,
+) {
+    val hasManagementLink = !service.adminUrl.isNullOrBlank()
+    AppDialog(
+        title = service.name,
+        subtitle = service.category.takeIf(String::isNotBlank),
+        onDismissRequest = onDismiss,
+        centerOnPhone = true,
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
+        footer = {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                AppDialogSecondaryButton("关闭", onDismiss, modifier = Modifier.weight(1f))
+                if (hasManagementLink) {
+                    AppDialogPrimaryButton("打开服务", onOpenService, modifier = Modifier.weight(1f), enabled = openEnabled)
+                }
+            }
+        },
+    ) {
+        AppInsetPanel {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()).padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "运行状态",
+                        modifier = Modifier.weight(1f),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    AppStatusBadge(service.state, label = operationsServiceStatus(service.state))
+                }
+                AppDivider(paddingStart = 0.dp, paddingEnd = 0.dp)
+                AppDetailRow("响应耗时", service.latencyMs?.let { "$it ms" } ?: "暂无数据")
+                AppDetailRow("HTTP 状态", service.httpStatus?.toString() ?: "暂无数据")
+            }
+        }
+    }
+}
+
+@Composable
+internal fun OperationsDevicesDialog(
+    onlineDevices: Int?,
+    totalDevices: Int,
+    onDismiss: () -> Unit,
+) {
+    AppDialog(
+        title = "设备状态",
+        icon = Icons.Outlined.Hub,
+        onDismissRequest = onDismiss,
+        centerOnPhone = true,
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
+        footer = { AppDialogSecondaryButton("关闭", onDismiss, modifier = Modifier.fillMaxWidth()) },
+    ) {
+        AppInsetPanel {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(12.dp)) {
+                if (onlineDevices == null || totalDevices == 0) {
+                    Text(
+                        if (onlineDevices == null) "等待设备数据" else "暂无接入设备",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                } else {
+                    val offlineDevices = totalDevices - onlineDevices
+                    AppDetailRow("在线设备", "$onlineDevices 台", valueColor = ColorTokens.Green.foreground)
+                    AppDetailRow(
+                        "离线设备",
+                        "$offlineDevices 台",
+                        valueColor = if (offlineDevices > 0) ColorTokens.Amber.foreground else MaterialTheme.colorScheme.onSurface,
+                    )
+                    AppDivider(paddingStart = 0.dp, paddingEnd = 0.dp)
+                    AppDetailRow("设备总数", "$totalDevices 台")
+                }
+            }
         }
     }
 }

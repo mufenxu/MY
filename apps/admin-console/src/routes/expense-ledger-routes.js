@@ -6,6 +6,10 @@ import contract from '../../../../packages/api-contract/index.cjs';
 export const EXPENSE_LEDGER_PATH = '/api/platform/v1/expense-ledgers/me';
 export const EXPENSE_ACCOUNTS_LEDGER_PATH = '/api/platform/v2/expense-ledgers/me';
 export const EXPENSE_TRACKING_LEDGER_PATH = '/api/platform/v3/expense-ledgers/me';
+export const EXPENSE_CATEGORY_LEDGER_PATH = '/api/platform/v4/expense-ledgers/me';
+export const EXPENSE_LEDGER_PATHS = [
+  EXPENSE_LEDGER_PATH, EXPENSE_ACCOUNTS_LEDGER_PATH, EXPENSE_TRACKING_LEDGER_PATH, EXPENSE_CATEGORY_LEDGER_PATH,
+];
 export const EXPENSE_LEDGER_BYTES = 16 * 1024 * 1024;
 const gzipLedger = promisify(gzip);
 const gunzipLedger = promisify(gunzip);
@@ -35,16 +39,25 @@ function date(value) {
 
 function ledgerSettings(settings, version) {
   const hasAccounts = version >= 3;
+  const hasSubcategories = version >= 5;
   const settingsFields = ['categories', 'templates', 'recurring', 'budgets', 'skippedBills', 'budgetWarnings'];
+  const categoryFields = ['id', 'name', 'archived'];
+  if (hasSubcategories) categoryFields.push('parentId');
   if (hasAccounts) settingsFields.push('accounts');
   if (version >= 4) settingsFields.push('tracking');
   if (!fields(settings, settingsFields)
-    || !list(settings.categories, (row) => fields(row, ['id', 'name', 'archived'])
+    || !list(settings.categories, (row) => fields(row, categoryFields)
       && (defaultCategories.includes(row.id) || matches(row.id, stableId))
       && text(row.name, 30) && row.name.trim() && typeof row.archived === 'boolean'
       && (row.id !== 'Other' || !row.archived))
     || !unique(settings.categories, (row) => row.id)) return false;
 
+  if (hasSubcategories) {
+    const roots = new Set([...defaultCategories, ...settings.categories.filter((row) => row.parentId === null)
+      .map((row) => row.id)]);
+    if (!settings.categories.every((row) => row.parentId === null
+      || (!defaultCategories.includes(row.id) && roots.has(row.parentId)))) return false;
+  }
   const categories = new Set([...defaultCategories, ...settings.categories.map(({ id }) => id)]);
   const rows = hasAccounts ? settings.accounts : [];
   if (!list(rows, (row) => fields(row, ['id', 'name', 'type', 'openingDate', 'openingBalanceCents', 'archived'])
@@ -156,7 +169,8 @@ function validLedger(ledger, maximumVersion) {
       || row.category !== original.category || row.payment !== original.payment) return false;
     returned.set(row.parent, total);
   }
-  return ledger.version < 4 || validTracking(ledger.settings.tracking,
+  return ledger.version < 4 || (ledger.version >= 5 && ledger.settings.tracking === null)
+    || validTracking(ledger.settings.tracking,
     new Map(ledger.expenses.map((row) => [row.id, row])), accounts);
 }
 
@@ -170,9 +184,8 @@ function fail(req, res, code, field) {
 
 export function registerExpenseLedgerRoutes(app, { mongoClient, requireConsoleRequest }) {
   const collection = mongoClient?.db(process.env.PLATFORM_MONGODB_DATABASE || 'platform_app').collection('expense_ledgers');
-  const paths = [EXPENSE_LEDGER_PATH, EXPENSE_ACCOUNTS_LEDGER_PATH, EXPENSE_TRACKING_LEDGER_PATH];
   const maximumVersion = (req) => Number(req.path.split('/')[3].slice(1)) + 1;
-  app.get(paths, async (req, res) => {
+  app.get(EXPENSE_LEDGER_PATHS, async (req, res) => {
     if (!collection) return fail(req, res, 'SERVICE_UNAVAILABLE');
     const current = await collection.findOne({ _id: req.consoleUser.username }, { promoteBuffers: true });
     if (current?.formatVersion > maximumVersion(req)) return fail(req, res, 'EXPENSE_LEDGER_UPGRADE_REQUIRED');
@@ -182,7 +195,7 @@ export function registerExpenseLedgerRoutes(app, { mongoClient, requireConsoleRe
     return res.json({ ok: true, data: { revision: current?.revision ?? 0, ledger, migrations: current?.migrations ?? [] } });
   });
 
-  app.put(paths, requireConsoleRequest, async (req, res) => {
+  app.put(EXPENSE_LEDGER_PATHS, requireConsoleRequest, async (req, res) => {
     if (!collection) return fail(req, res, 'SERVICE_UNAVAILABLE');
     if (Object.keys(req.query).length) return fail(req, res, 'VALIDATION_FAILED', 'query');
     const input = req.body;

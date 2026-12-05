@@ -49,9 +49,7 @@ import cn.pxyb.mycontrol.data.ResourceExpiry
 import cn.pxyb.mycontrol.data.ServiceInfo
 import cn.pxyb.mycontrol.ui.components.button.AppButton
 import cn.pxyb.mycontrol.ui.components.button.AppNotificationButton
-import cn.pxyb.mycontrol.ui.components.button.AppSecondaryButton
 import cn.pxyb.mycontrol.ui.components.dialog.AppConfirmDialog
-import cn.pxyb.mycontrol.ui.components.dialog.AppDialog
 import cn.pxyb.mycontrol.ui.components.dialog.AppDialogForm
 import cn.pxyb.mycontrol.ui.components.display.AppActionRow
 import cn.pxyb.mycontrol.ui.components.display.AppDivider
@@ -188,42 +186,23 @@ fun OperationsScreen(
             selectedServiceId = null
             if (focusedId != null) onFocusConsumed()
         }
-        AppDialog(
-            title = service.name,
-            subtitle = service.category,
-            onDismissRequest = dismiss,
-            footer = { AppSecondaryButton(text = "关闭", onClick = dismiss) },
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                AppStatusBadge(service.state, label = operationsServiceStatus(service.state))
-                Text("响应耗时：${service.latencyMs?.let { "$it ms" } ?: "暂无数据"}", style = MaterialTheme.typography.bodyMedium)
-                Text("HTTP 状态：${service.httpStatus ?: "暂无数据"}", style = MaterialTheme.typography.bodyMedium)
-                if (!service.adminUrl.isNullOrBlank()) {
-                    AppButton(
-                        text = "打开服务",
-                        enabled = openingServiceId == null,
-                        onClick = { dismiss(); openService(service) },
-                    )
-                }
-            }
-        }
+        OperationsServiceDialog(
+            service = service,
+            openEnabled = openingServiceId == null,
+            onDismiss = dismiss,
+            onOpenService = {
+                dismiss()
+                openService(service)
+            },
+        )
     }
 
     if (showDevices) {
-        AppDialog(
-            title = "在线设备",
-            onDismissRequest = { showDevices = false },
-            footer = { AppSecondaryButton(text = "关闭", onClick = { showDevices = false }) },
-        ) {
-            if (state.iot == null) {
-                Text("等待设备数据", style = MaterialTheme.typography.bodyMedium)
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("在线 $onlineDevices 台", style = MaterialTheme.typography.bodyMedium)
-                    Text("离线 ${totalDevices - onlineDevices} 台", style = MaterialTheme.typography.bodyMedium)
-                }
-            }
-        }
+        OperationsDevicesDialog(
+            onlineDevices = onlineDevices.takeIf { state.iot != null },
+            totalDevices = totalDevices,
+            onDismiss = { showDevices = false },
+        )
     }
 
     AppSubPage(
@@ -340,7 +319,13 @@ fun OperationsScreen(
                         }
                     }
                 } else {
-                    appGridItems(services, columns, itemKey = { it.id }, contentType = "workbench-service") { service ->
+                    appGridItems(
+                        values = services,
+                        columns = columns,
+                        itemKey = { it.id },
+                        contentType = "workbench-service",
+                        expandLastRow = true,
+                    ) { service ->
                         OperationsServiceTile(service, onClick = { selectedServiceId = service.id })
                     }
                 }

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChevronLeft
@@ -43,11 +44,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import cn.pxyb.mycontrol.data.ExpenseCategory
+import cn.pxyb.mycontrol.data.ExpenseCategoryTotal
 import cn.pxyb.mycontrol.data.ExpenseEntry
 import cn.pxyb.mycontrol.data.ExpenseBudgetUsage
 import cn.pxyb.mycontrol.data.ExpenseLedgerSummary
 import cn.pxyb.mycontrol.data.expenseCategoryLabel
 import cn.pxyb.mycontrol.data.formatExpenseAmount
+import cn.pxyb.mycontrol.data.groupedCategoryTotals
 import cn.pxyb.mycontrol.ui.components.button.AppDialogPrimaryButton
 import cn.pxyb.mycontrol.ui.components.button.AppDialogSecondaryButton
 import cn.pxyb.mycontrol.ui.components.dialog.AppDialog
@@ -208,8 +211,8 @@ private fun ExpenseHomeCategoryRing(
   val percentFormat = remember {
     NumberFormat.getPercentInstance(Locale.SIMPLIFIED_CHINESE).apply { maximumFractionDigits = 1 }
   }
-  val ranked = remember(summary.categoryTotals) {
-    summary.categoryTotals.entries.filter { it.value.netCents > 0 }.sortedByDescending { it.value.netCents }
+  val ranked = remember(summary.categoryTotals, categories) {
+    summary.groupedCategoryTotals(categories).entries.filter { it.value.netCents > 0 }.sortedByDescending { it.value.netCents }
   }
   // 自定义分类没有固定语义色，按排名轮流取备选色，保证相邻切片可区分。
   val fallbackColors = listOf(colors.primary, ColorTokens.Amber.foreground, ColorTokens.Indigo.foreground, ColorTokens.Cyan.foreground)
@@ -331,34 +334,44 @@ internal fun ExpenseMonthSummary(
   }
 }
 
-@Composable
-internal fun ExpenseCategorySummary(
+internal fun LazyListScope.expenseCategorySummary(
   summary: ExpenseLedgerSummary,
   categories: List<ExpenseCategory>,
+  expandedId: String?,
+  onExpand: (String?) -> Unit,
   onSelect: (String) -> Unit,
 ) {
-  val formatter = remember {
-    NumberFormat.getPercentInstance(Locale.SIMPLIFIED_CHINESE).apply { maximumFractionDigits = 1 }
-  }
-  val totals = remember(summary.categoryTotals) { summary.categoryTotals.entries.sortedByDescending { it.value.netCents } }
+  val totals = summary.groupedCategoryTotals(categories).entries.sortedByDescending { it.value.netCents }
+  val groups = categories.groupBy(ExpenseCategory::parentId)
   val gross = summary.monthGrossCents
-  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    totals.forEach { (category, total) ->
+  totals.forEach { (id, total) ->
+    val children = groups[id].orEmpty().mapNotNull { child ->
+      summary.categoryTotals[child.id]?.let { child to it }
+    }.sortedByDescending { it.second.netCents }
+    val expanded = id == expandedId
+    item(key = "category-total-$id") {
+      val formatter = remember {
+        NumberFormat.getPercentInstance(Locale.SIMPLIFIED_CHINESE).apply { maximumFractionDigits = 1 }
+      }
       val ratio = if (gross == 0L) 0.0 else total.spentCents.toDouble() / gross
-      val detail = buildList {
-        if (gross > 0) add("原支出占比 ${formatter.format(ratio)}")
-        if (total.returnedCents > 0) add("抵扣 ¥${formatExpenseAmount(total.returnedCents)}")
-      }.joinToString(" · ")
-      val label = categories.expenseCategoryLabel(category)
+      val label = categories.expenseCategoryLabel(id)
       AppPanel {
         Column {
           AppActionRow(
             title = label,
-            subtitle = detail,
-            onClick = { onSelect(category) },
-            leadingContent = { ExpenseCategoryIcon(category, label) },
+            subtitle = listOfNotNull(
+              "原支出占比 ${formatter.format(ratio)}".takeIf { gross > 0 },
+              expenseCategoryReturnedLabel(total),
+            ).joinToString(" · "),
+            onClick = { onSelect(id) },
+            leadingContent = { ExpenseCategoryIcon(id, label) },
             trailingContent = {
-              Text("¥${formatExpenseAmount(total.netCents)}", style = MaterialTheme.typography.titleSmall)
+              Column(horizontalAlignment = Alignment.End) {
+                ExpenseMoney(total.netCents)
+                if (children.isNotEmpty()) {
+                  ExpenseCategoryExpandButton(label, expanded) { onExpand(id.takeUnless { expanded }) }
+                }
+              }
             },
           )
           if (gross > 0) {
@@ -371,6 +384,41 @@ internal fun ExpenseCategorySummary(
         }
       }
     }
+    if (expanded && children.isNotEmpty()) {
+      summary.categoryTotals[id]?.let { direct ->
+        item(key = "category-direct-$id") {
+          ExpenseCategorySubtotal("未细分", direct)
+        }
+      }
+      children.forEach { (child, total) ->
+        item(key = "category-subtotal-${child.id}") {
+          ExpenseCategorySubtotal(child.label, total, child, onSelect = { onSelect(child.id) })
+        }
+      }
+    }
+  }
+}
+
+private fun expenseCategoryReturnedLabel(total: ExpenseCategoryTotal): String? =
+  "抵扣 ¥${formatExpenseAmount(total.returnedCents)}".takeIf { total.returnedCents > 0 }
+
+@Composable
+private fun ExpenseCategorySubtotal(
+  label: String,
+  total: ExpenseCategoryTotal,
+  category: ExpenseCategory? = null,
+  onSelect: (() -> Unit)? = null,
+) {
+  AppPanel(modifier = Modifier.padding(start = 16.dp)) {
+    AppActionRow(
+      title = label,
+      subtitle = expenseCategoryReturnedLabel(total),
+      onClick = onSelect,
+      leadingContent = if (category == null) null else {
+        { ExpenseCategoryIcon(category.id, category.label, category.parentId) }
+      },
+      trailingContent = { ExpenseMoney(total.netCents) },
+    )
   }
 }
 

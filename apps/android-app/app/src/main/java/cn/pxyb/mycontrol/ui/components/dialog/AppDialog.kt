@@ -72,7 +72,7 @@ enum class AppDialogSize(val maxWidth: Dp) {
     Workspace(1040.dp),
 }
 
-/** 统一弹窗：手机底部弹层、大屏居中；主题实色表面与共享进出场动效。 */
+/** 统一弹窗：手机默认底置，可显式居中；大屏居中。 */
 @Composable
 fun AppDialog(
     onDismissRequest: () -> Unit,
@@ -84,6 +84,7 @@ fun AppDialog(
     subtitle: String? = null,
     contentPadding: PaddingValues = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
     size: AppDialogSize = AppDialogSize.Compact,
+    centerOnPhone: Boolean = false,
     footer: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
@@ -123,13 +124,12 @@ fun AppDialog(
             }
         }
 
-        val adaptive = LocalAdaptiveWindow.current
-        val isTablet = adaptive.isTabletOrExpanded
+        val centered = centerOnPhone || LocalAdaptiveWindow.current.isTabletOrExpanded
 
         val sheetColor = MaterialTheme.colorScheme.surface
         val sheetBorder = MaterialTheme.colorScheme.outlineVariant
 
-        val sheetShape = if (isTablet) {
+        val sheetShape = if (centered) {
             RoundedCornerShape(24.dp)
         } else {
             RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp, bottomStart = 0.dp, bottomEnd = 0.dp)
@@ -143,11 +143,11 @@ fun AppDialog(
                     indication = null,
                     onClick = requestDismiss,
                 ),
-            contentAlignment = if (isTablet) Alignment.Center else Alignment.BottomCenter,
+            contentAlignment = if (centered) Alignment.Center else Alignment.BottomCenter,
         ) {
             AnimatedVisibility(
                 visibleState = visibility,
-                enter = if (isTablet) {
+                enter = if (centered) {
                     fadeIn(animationSpec = tween(MotionTokens.DurationShort, easing = MotionTokens.FastEasing)) +
                         scaleIn(initialScale = 0.96f, animationSpec = MotionTokens.softSpring())
                 } else {
@@ -156,7 +156,7 @@ fun AppDialog(
                         animationSpec = MotionTokens.sheetSpring(),
                     ) + fadeIn(animationSpec = tween(MotionTokens.DurationShort, easing = MotionTokens.FastEasing))
                 },
-                exit = if (isTablet) {
+                exit = if (centered) {
                     fadeOut(animationSpec = tween(MotionTokens.DurationShort, easing = MotionTokens.FastEasing)) +
                         scaleOut(targetScale = 0.96f, animationSpec = tween(MotionTokens.DurationShort, easing = MotionTokens.FastEasing))
                 } else {
@@ -165,7 +165,7 @@ fun AppDialog(
                         animationSpec = tween(durationMillis = MotionTokens.DurationShort, easing = FastOutSlowInEasing),
                     ) + fadeOut(animationSpec = tween(MotionTokens.DurationShort, easing = MotionTokens.FastEasing))
                 },
-                modifier = if (isTablet) {
+                modifier = if (centered) {
                     Modifier
                         .windowInsetsPadding(WindowInsets.safeDrawing)
                         .padding(horizontal = 24.dp, vertical = 20.dp)
@@ -188,7 +188,7 @@ fun AppDialog(
                 Box(
                     modifier = modifier
                         .then(
-                            if (isTablet) Modifier.widthIn(max = size.maxWidth).fillMaxWidth()
+                            if (centered) Modifier.widthIn(max = size.maxWidth).fillMaxWidth()
                             else Modifier.fillMaxWidth()
                         )
                         .clip(sheetShape)
@@ -198,10 +198,10 @@ fun AppDialog(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(bottom = if (!isTablet) 8.dp else 0.dp),
+                            .padding(bottom = if (!centered) 8.dp else 0.dp),
                     ) {
                         // 顶部小手柄（仅手机底置模式展示）
-                        if (!isTablet) {
+                        if (!centered) {
                             Box(
                                 modifier = Modifier
                                     .padding(top = 10.dp, bottom = 4.dp)
@@ -223,7 +223,7 @@ fun AppDialog(
                                     .padding(
                                         start = 20.dp,
                                         end = 16.dp,
-                                        top = if (isTablet) 20.dp else 12.dp,
+                                        top = if (centered) 20.dp else 12.dp,
                                         bottom = 12.dp,
                                     ),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),

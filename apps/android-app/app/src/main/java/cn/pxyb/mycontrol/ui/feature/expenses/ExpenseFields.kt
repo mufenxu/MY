@@ -1,10 +1,18 @@
 package cn.pxyb.mycontrol.ui.feature.expenses
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CreditCard
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Payments
 import androidx.compose.material.icons.outlined.RemoveCircleOutline
 import androidx.compose.material3.Icon
@@ -14,16 +22,26 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import cn.pxyb.mycontrol.R
 import cn.pxyb.mycontrol.data.ExpenseAccount
 import cn.pxyb.mycontrol.data.ExpenseAccountType
 import cn.pxyb.mycontrol.data.ExpenseCategory
+import cn.pxyb.mycontrol.data.expenseCategoryLabel
+import cn.pxyb.mycontrol.data.selectableExpenseCategories
+import cn.pxyb.mycontrol.ui.components.dialog.AppDialog
+import cn.pxyb.mycontrol.ui.components.display.AppActionRow
+import cn.pxyb.mycontrol.ui.components.input.AppPickerField
 import cn.pxyb.mycontrol.ui.components.input.AppSelectField
 import cn.pxyb.mycontrol.ui.components.input.AppSelectOption
+import cn.pxyb.mycontrol.ui.components.layout.AppHeaderIconButton
+import cn.pxyb.mycontrol.ui.components.layout.AppPanel
 
 @Composable
 internal fun <T> ExpenseChoice(
@@ -53,15 +71,96 @@ internal fun ExpenseCategoryChoice(
   categories: List<ExpenseCategory>,
   value: String?,
   enabled: Boolean,
-  modifier: Modifier = Modifier,
-  externalLabel: Boolean = false,
   label: String = "分类",
+  allLabel: String? = null,
+  showArchived: Boolean = false,
   onSelect: (String) -> Unit,
 ) {
-  val options = categories.filter { !it.archived || it.id == value }
-  ExpenseChoice(
-    label, value, options.map { it.id to it.label }, enabled, modifier, externalLabel,
-    optionLeadingContent = { ExpenseCategoryIcon(it.value, it.label) }, onSelect = onSelect,
+  var picking by rememberSaveable { mutableStateOf(false) }
+  val options = remember(categories, value, showArchived) {
+    if (showArchived) categories else categories.selectableExpenseCategories(value)
+  }
+  val selected = options.firstOrNull { it.id == value }
+  AppPickerField(
+    label = label,
+    value = selected?.let { categories.expenseCategoryLabel(it.id) } ?: allLabel.orEmpty(),
+    placeholder = if (label == "全部分类") "查看全部分类" else "请选择分类",
+    enabled = enabled && (options.isNotEmpty() || allLabel != null),
+    expanded = picking,
+    onClick = { picking = true },
+  )
+  if (picking) {
+    val groups = remember(options) { options.groupBy(ExpenseCategory::parentId) }
+    var expandedId by rememberSaveable {
+      mutableStateOf(selected?.let { it.parentId ?: it.id })
+    }
+    val pick: (String) -> Unit = {
+      picking = false
+      onSelect(it)
+    }
+    AppDialog(title = label, onDismissRequest = { picking = false }) {
+      LazyColumn(Modifier.heightIn(max = 480.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (allLabel != null) {
+          item(key = "all") {
+            AppPanel(selected = value == null, enabled = enabled, onClick = { pick("") }) {
+              AppActionRow(allLabel, modifier = Modifier.semantics { this.selected = value == null },
+                trailingContent = null)
+            }
+          }
+        }
+        groups[null].orEmpty().forEach { root ->
+          val children = groups[root.id].orEmpty()
+          val expanded = expandedId == root.id
+          item(key = root.id) {
+            AppPanel(selected = root.id == value) {
+              AppActionRow(
+                title = root.label,
+                modifier = Modifier.semantics { this.selected = root.id == value },
+                subtitle = "已停用".takeIf { root.archived },
+                enabled = enabled && (showArchived || !root.archived || root.id == value),
+                onClick = { pick(root.id) },
+                leadingContent = { ExpenseCategoryIcon(root.id, root.label) },
+                trailingContent = {
+                  if (children.isNotEmpty()) {
+                    ExpenseCategoryExpandButton(root.label, expanded, enabled) {
+                      expandedId = root.id.takeUnless { expanded }
+                    }
+                  } else if (root.id == value) {
+                    Icon(Icons.Outlined.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                  }
+                },
+              )
+            }
+          }
+          if (expanded) items(children, key = ExpenseCategory::id) { child ->
+            AppPanel(modifier = Modifier.padding(start = 16.dp), selected = child.id == value) {
+              AppActionRow(
+                child.label,
+                modifier = Modifier.semantics { this.selected = child.id == value },
+                subtitle = "已停用".takeIf { child.archived || root.archived },
+                enabled = enabled,
+                onClick = { pick(child.id) },
+                leadingContent = { ExpenseCategoryIcon(child.id, child.label, root.id) },
+                trailingContent = {
+                  if (child.id == value) {
+                    Icon(Icons.Outlined.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                  }
+                },
+              )
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+internal fun ExpenseCategoryExpandButton(label: String, expanded: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
+  AppHeaderIconButton(
+    if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+    if (expanded) "收起${label}子分类" else "展开${label}子分类",
+    onClick = onClick, enabled = enabled, useTopBarIcon = false,
   )
 }
 

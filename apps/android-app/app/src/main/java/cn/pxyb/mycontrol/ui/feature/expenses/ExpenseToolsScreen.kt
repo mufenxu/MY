@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import cn.pxyb.mycontrol.data.ExpenseCategory
 import cn.pxyb.mycontrol.data.ExpenseDueBill
 import cn.pxyb.mycontrol.data.dueExpenseBills
 import cn.pxyb.mycontrol.data.expenseCategoryLabel
@@ -36,6 +37,8 @@ internal fun ExpenseToolsScreen(
 ) {
   var tool by rememberSaveable(state.tool) { mutableStateOf(state.tool) }
   var confirming by remember { mutableStateOf<ExpenseDueBill?>(null) }
+  var categoryDraft by remember { mutableStateOf<ExpenseCategory?>(null) }
+  var expandedCategory by rememberSaveable { mutableStateOf<String?>(null) }
   var duplicatesOnly by rememberSaveable(state.importPreview != null) { mutableStateOf(false) }
   val list = rememberLazyListState()
   val categories = remember(state.settings.categories) { state.settings.allCategories() }
@@ -85,9 +88,8 @@ internal fun ExpenseToolsScreen(
       ExpenseTool.Budgets -> item(key = "budgets") {
         ExpenseBudgetManager(state, categories, ledger::updateSettings)
       }
-      ExpenseTool.Categories -> item(key = "category-settings") {
-        ExpenseCategoryManager(categories, state.busy, ledger::updateSettings)
-      }
+      ExpenseTool.Categories -> expenseCategoryManager(categories, state.busy, expandedCategory,
+        onExpand = { expandedCategory = it }, onEdit = { ledger.clearFeedback(); categoryDraft = it })
       ExpenseTool.Recurring -> {
         confirming?.let { bill ->
           item(key = "confirm-${bill.key}") {
@@ -126,6 +128,12 @@ internal fun ExpenseToolsScreen(
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/octet-stream"),
         )
       }
+    }
+  }
+  if (tool == ExpenseTool.Categories) categoryDraft?.let {
+    ExpenseCategoryEditor(it, categories, state.busy, state.error, ledger::updateSettings) {
+      categoryDraft = null
+      ledger.clearFeedback()
     }
   }
 }

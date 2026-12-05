@@ -31,6 +31,7 @@ import cn.pxyb.mycontrol.data.saveAccount
 import cn.pxyb.mycontrol.data.saveBalanceCheck
 import cn.pxyb.mycontrol.data.saveCreditBill
 import cn.pxyb.mycontrol.data.saveExpense
+import cn.pxyb.mycontrol.data.withExpenseCategoryDefinitions
 import cn.pxyb.mycontrol.data.saveReceivable
 import java.time.LocalDate
 import java.time.YearMonth
@@ -181,7 +182,7 @@ internal class ExpenseLedgerStateHolder(
       isBusy = { busy || !loaded },
       start = { copy(busy = true, error = null) },
       action = {
-        val next = compute(transform)
+        val next = compute { transform().withExpenseCategoryDefinitions() }
         next to persist(accountId, next)
       },
       success = { (next, savedRevision) -> copy(snapshot = next, revision = savedRevision, busy = false) },
@@ -263,6 +264,7 @@ internal class ExpenseLedgerStateHolder(
             )
           }
           val next = expenses.snapshot.copy(entries = (imported + expenses.snapshot.entries).sortedByDescending(ExpenseEntry::date))
+            .withExpenseCategoryDefinitions()
           expenses.copy(snapshot = next) to imported.size
         }
         val savedRevision = persist(accountId, result.first.snapshot)

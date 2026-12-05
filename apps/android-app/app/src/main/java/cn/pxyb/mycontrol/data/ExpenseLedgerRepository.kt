@@ -44,7 +44,13 @@ internal class ExpenseLedgerRepository(
   }
 
   private suspend fun fetch(): CloudExpenseLedger {
-    val data = api.http.execute(PATH).json.getJSONObject("data")
+    val response = try {
+      api.http.execute(CATEGORY_PATH)
+    } catch (error: ApiException) {
+      if (error.status != 404) throw error
+      api.http.execute(PATH)
+    }
+    val data = response.json.getJSONObject("data")
     val snapshot = data.optJSONObject("ledger")?.let(::parseExpenseBackupDocument) ?: ExpenseLedgerSnapshot()
     val migrationIds = data.getJSONArray("migrations")
     return CloudExpenseLedger(
@@ -68,11 +74,20 @@ internal class ExpenseLedgerRepository(
     snapshot: ExpenseLedgerSnapshot,
     migrationId: String? = null,
   ): JSONObject {
+    val document = expenseBackupDocument(snapshot)
+    val path = if (document.getInt("version") >= CATEGORY_BACKUP_VERSION) CATEGORY_PATH else PATH
     val body = JSONObject()
       .put("revision", revision)
-      .put("ledger", expenseBackupDocument(snapshot))
+      .put("ledger", document)
       .apply { if (migrationId != null) put("migrationId", migrationId) }
-    return api.http.execute(PATH, "PUT", body).json.getJSONObject("data")
+    return try {
+      api.http.execute(path, "PUT", body).json.getJSONObject("data")
+    } catch (error: ApiException) {
+      if (path == CATEGORY_PATH && error.status == 404) {
+        throw ExpenseLedgerException("请先升级服务端，再保存二级分类。")
+      }
+      throw error
+    }
   }
 
   private suspend fun <T> withAccount(account: String, action: suspend () -> T): T =
@@ -85,5 +100,6 @@ internal class ExpenseLedgerRepository(
 
   private companion object {
     const val PATH = "/api/platform/v3/expense-ledgers/me"
+    const val CATEGORY_PATH = "/api/platform/v4/expense-ledgers/me"
   }
 }

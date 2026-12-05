@@ -7,6 +7,19 @@ import java.time.YearMonth
 import java.util.UUID
 
 internal const val OTHER_EXPENSE_CATEGORY = "Other"
+internal const val HOUSING_EXPENSE_CATEGORY = "14abf46628de40adafa2b703fc9f0fa2"
+internal const val HEALTH_EXPENSE_CATEGORY = "e0a7cde305fb4269b55285ecaef17693"
+internal const val EDUCATION_EXPENSE_CATEGORY = "980b93dc20774fd896ef34d943cd1a2e"
+internal const val GIFTS_EXPENSE_CATEGORY = "e088d23602fa4c2d91d49e565ad11638"
+internal const val MEALS_EXPENSE_CATEGORY = "c20885db03ad4d5abaa6b6e8114631bc"
+internal const val DRINKS_EXPENSE_CATEGORY = "b90fa878f6d84f80ba6a6edaa2b6cb05"
+internal const val SNACKS_EXPENSE_CATEGORY = "e172f422d5e24b4abe0f9372228210ac"
+internal const val TRANSIT_EXPENSE_CATEGORY = "c4ee0fc49efb451b955c1ca21496e60f"
+internal const val TAXI_EXPENSE_CATEGORY = "d6820016ed504ef7806b3e0211c9d209"
+internal const val LONG_DISTANCE_EXPENSE_CATEGORY = "42747e4df7c1417c88a1f646bf1ff7b1"
+internal const val RENT_EXPENSE_CATEGORY = "acd74248374541cc8cd185c1e641b8ae"
+internal const val UTILITIES_EXPENSE_CATEGORY = "f4e8f86cbbc84942b1bd2f0a826ae0de"
+internal const val INTERNET_EXPENSE_CATEGORY = "b624cab443404d88bc5409bed4852606"
 internal const val EXPENSE_PAYMENT_MAX_LENGTH = 60
 internal const val EXPENSE_NAME_MAX_LENGTH = 30
 internal val defaultExpenseCategories = listOf(
@@ -14,8 +27,28 @@ internal val defaultExpenseCategories = listOf(
   ExpenseCategory("Shopping", "购物"), ExpenseCategory("Daily", "日用"),
   ExpenseCategory("Entertainment", "娱乐"), ExpenseCategory(OTHER_EXPENSE_CATEGORY, "其他"),
 )
+internal val additionalDefaultExpenseCategories = listOf(
+  ExpenseCategory(HOUSING_EXPENSE_CATEGORY, "居住缴费"),
+  ExpenseCategory(HEALTH_EXPENSE_CATEGORY, "医疗健康"),
+  ExpenseCategory(EDUCATION_EXPENSE_CATEGORY, "学习教育"),
+  ExpenseCategory(GIFTS_EXPENSE_CATEGORY, "人情往来"),
+)
 
-internal data class ExpenseCategory(val id: String, val label: String, val archived: Boolean = false)
+private val defaultExpenseSubcategories = listOf(
+  ExpenseCategory(MEALS_EXPENSE_CATEGORY, "正餐", parentId = "Food"),
+  ExpenseCategory(DRINKS_EXPENSE_CATEGORY, "饮品咖啡", parentId = "Food"),
+  ExpenseCategory(SNACKS_EXPENSE_CATEGORY, "零食", parentId = "Food"),
+  ExpenseCategory(TRANSIT_EXPENSE_CATEGORY, "公交地铁", parentId = "Transport"),
+  ExpenseCategory(TAXI_EXPENSE_CATEGORY, "打车", parentId = "Transport"),
+  ExpenseCategory(LONG_DISTANCE_EXPENSE_CATEGORY, "长途交通", parentId = "Transport"),
+  ExpenseCategory(RENT_EXPENSE_CATEGORY, "房租物业", parentId = HOUSING_EXPENSE_CATEGORY),
+  ExpenseCategory(UTILITIES_EXPENSE_CATEGORY, "水电燃气", parentId = HOUSING_EXPENSE_CATEGORY),
+  ExpenseCategory(INTERNET_EXPENSE_CATEGORY, "宽带话费", parentId = HOUSING_EXPENSE_CATEGORY),
+)
+
+internal data class ExpenseCategory(
+  val id: String, val label: String, val archived: Boolean = false, val parentId: String? = null,
+)
 
 internal enum class ExpenseKind(val label: String) {
   Spending("支出"), Refund("退款"), Reimbursement("报销"), Income("收入"),
@@ -98,8 +131,24 @@ internal data class ExpenseLedgerSettings(
   val accounts: List<ExpenseAccount> = emptyList(),
   val tracking: ExpenseTracking? = null,
 ) {
-  fun allCategories(): List<ExpenseCategory> =
-    (defaultExpenseCategories + categories).associateBy(ExpenseCategory::id).values.toList()
+  fun allCategories(): List<ExpenseCategory> {
+    val roots = (defaultExpenseCategories + additionalDefaultExpenseCategories.filter { proposed ->
+      categories.none {
+        it.parentId == null && it.id != proposed.id && it.label.equals(proposed.label, ignoreCase = true)
+      }
+    } + categories.filter { it.parentId == null }).associateBy(ExpenseCategory::id)
+    val housing = roots[HOUSING_EXPENSE_CATEGORY] ?: roots.values.firstOrNull {
+      it.label == additionalDefaultExpenseCategories.first().label
+    }
+    val subcategories = categories.filter { it.parentId != null }
+    val defaults = defaultExpenseSubcategories.mapNotNull { child ->
+      val parent = if (child.parentId == HOUSING_EXPENSE_CATEGORY) housing?.id else child.parentId
+      if (parent == null || subcategories.any {
+          it.id != child.id && it.parentId == parent && it.label.equals(child.label, ignoreCase = true)
+        }) null else child.copy(parentId = parent)
+    }
+    return (roots.values + defaults + categories).associateBy(ExpenseCategory::id).values.toList()
+  }
 }
 
 internal data class ExpenseLedgerSnapshot(
@@ -217,7 +266,33 @@ internal fun parseExpenseDate(value: String): LocalDate? =
   runCatching { LocalDate.parse(value.trim()) }.getOrNull()?.takeIf { it.year in 1..9999 }
 
 internal fun List<ExpenseCategory>.expenseCategoryLabel(id: String): String =
-  firstOrNull { it.id == id }?.label ?: "其他"
+  firstOrNull { it.id == id }?.let { category ->
+    val parent = category.parentId?.let { parentId -> firstOrNull { it.id == parentId } }
+    if (parent == null) category.label else "${parent.label} / ${category.label}"
+  } ?: "其他"
+
+internal fun List<ExpenseCategory>.selectableExpenseCategories(selectedId: String? = null): List<ExpenseCategory> {
+  val selectedParent = firstOrNull { it.id == selectedId }?.parentId
+  val archived = filter(ExpenseCategory::archived).mapTo(HashSet(), ExpenseCategory::id)
+  return filter { it.id == selectedId || it.id == selectedParent || (it.id !in archived && it.parentId !in archived) }
+}
+
+internal fun validExpenseCategoryParents(categories: List<ExpenseCategory>): Boolean {
+  val builtinRoots = defaultExpenseCategories.mapTo(HashSet(), ExpenseCategory::id)
+  val roots = categories.filter { it.parentId == null }.mapTo(builtinRoots.toMutableSet(), ExpenseCategory::id)
+  return categories.all { it.parentId == null || (it.id !in builtinRoots && it.parentId in roots) }
+}
+
+internal fun ExpenseLedgerSummary.groupedCategoryTotals(categories: List<ExpenseCategory>): Map<String, ExpenseCategoryTotal> {
+  val parents = categories.associate { it.id to it.parentId }
+  return buildMap {
+    categoryTotals.forEach { (id, total) ->
+      val groupId = parents[id] ?: id
+      val previous = get(groupId) ?: ExpenseCategoryTotal()
+      put(groupId, ExpenseCategoryTotal(previous.spentCents + total.spentCents, previous.returnedCents + total.returnedCents))
+    }
+  }
+}
 
 internal fun expenseLedgerSummary(
   entries: List<ExpenseEntry>,
@@ -275,10 +350,15 @@ internal fun expenseBudgetUsage(
   settings: ExpenseLedgerSettings,
   summary: ExpenseLedgerSummary,
   month: YearMonth,
-): List<ExpenseBudgetUsage> = settings.budgets.filter { it.month == month }.map { budget ->
-  val net = if (budget.categoryId == null) summary.monthCents
-    else summary.categoryTotals[budget.categoryId]?.netCents ?: 0
-  ExpenseBudgetUsage(budget, net.coerceAtLeast(0))
+): List<ExpenseBudgetUsage> {
+  val monthBudgets = settings.budgets.filter { it.month == month }
+  if (monthBudgets.isEmpty()) return emptyList()
+  val grouped = summary.groupedCategoryTotals(settings.allCategories())
+  return monthBudgets.map { budget ->
+    val net = if (budget.categoryId == null) summary.monthCents
+      else (grouped[budget.categoryId] ?: summary.categoryTotals[budget.categoryId])?.netCents ?: 0
+    ExpenseBudgetUsage(budget, net.coerceAtLeast(0))
+  }
 }
 
 internal fun dueExpenseBills(
@@ -434,6 +514,9 @@ internal fun ExpenseLedgerSnapshot.mergeBackup(backup: ExpenseLedgerSnapshot): E
     budgetWarnings = if (settings == ExpenseLedgerSettings()) backup.settings.budgetWarnings else settings.budgetWarnings,
     accounts = (settings.accounts + backup.settings.accounts).distinctBy(ExpenseAccount::id),
   )
+  if (!validExpenseCategoryParents(mergedSettings.categories)) {
+    throw ExpenseLedgerException("备份与当前账本的分类层级冲突，无法合并。")
+  }
   val accounts = mergedSettings.accounts.associateBy(ExpenseAccount::id)
   val byId = entries.associateBy(ExpenseEntry::backupId)
   val bySource = entries.filter { it.sourceKey != null }.associateBy(ExpenseEntry::sourceKey)
