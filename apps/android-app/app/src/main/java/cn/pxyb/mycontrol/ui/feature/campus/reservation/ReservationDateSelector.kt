@@ -27,8 +27,9 @@ internal fun ReservationQuickDateSelector(
         onSelect = { date -> date?.let(onSelect) },
         label = { date ->
             val name = ReservationQuickDateLabels.getOrNull(dates.indexOf(date)).orEmpty()
-            if (date == null) name else "$name\n${weekdayName(date)}"
+            if (date == null) name else "$name(${weekdayName(date)})"
         },
         modifier = modifier,
+        singleLineLabels = true,
     )
 }

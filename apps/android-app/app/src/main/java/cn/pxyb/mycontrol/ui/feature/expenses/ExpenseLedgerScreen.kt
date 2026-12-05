@@ -56,7 +56,6 @@ import cn.pxyb.mycontrol.data.expenseCategoryLabel
 import cn.pxyb.mycontrol.data.expenseLedgerSummary
 import cn.pxyb.mycontrol.data.expenseMonthTrend
 import cn.pxyb.mycontrol.data.formatExpenseAmount
-import cn.pxyb.mycontrol.data.parseExpenseCents
 import cn.pxyb.mycontrol.data.parseExpenseDate
 import cn.pxyb.mycontrol.data.parseSignedExpenseCents
 import cn.pxyb.mycontrol.data.parseExpenseTags
@@ -599,10 +598,9 @@ private fun ExpenseEditor(
 ) {
   var pickingDate by remember { mutableStateOf(false) }
   var submitted by remember { mutableStateOf(false) }
-  var resultJustCalculated by remember { mutableStateOf(false) }
+  var replaceAmountOnDigit by remember { mutableStateOf(draft.amount.isNotBlank()) }
   var showCalculationError by remember { mutableStateOf(false) }
-  val quickRecord = draft.original == null && !draft.kind.isReturn
-  val showTemplates = quickRecord && draft.kind == ExpenseKind.Spending && templates.isNotEmpty()
+  val showTemplates = draft.kind == ExpenseKind.Spending && templates.isNotEmpty()
   val transfers = draft.kind == ExpenseKind.Transfer
   val requiresAccount = draft.kind == ExpenseKind.Income || draft.kind.accountOnly
   val startingAccount = accounts.firstOrNull { it.id == draft.accountId }
@@ -611,21 +609,18 @@ private fun ExpenseEditor(
   val availableCategories = remember(categories, draft.categoryId) {
     categories.filter { !it.archived || it.id == draft.categoryId }
   }
-  val recordKinds = buildList {
+  val recordKinds = if (draft.kind.isReturn) {
+    listOf(ExpenseKind.Refund, ExpenseKind.Reimbursement)
+  } else buildList {
     add(ExpenseKind.Spending)
-    if (activeAccounts.isNotEmpty()) add(ExpenseKind.Income)
-    if (activeAccounts.size >= 2) add(ExpenseKind.Transfer)
+    if (activeAccounts.isNotEmpty() || draft.kind == ExpenseKind.Income) add(ExpenseKind.Income)
+    if (activeAccounts.size >= 2 || transfers) add(ExpenseKind.Transfer)
   }
-  val calculation = remember(draft.amount, quickRecord) {
-    if (quickRecord) calculateExpenseAmount(draft.amount) else null
-  }
+  val calculation = remember(draft.amount) { calculateExpenseAmount(draft.amount) }
   val calculationError = (calculation as? ExpenseAmountCalculation.Error)?.message
-  val amountCents = remember(draft.amount, calculation, quickRecord) {
-    if (quickRecord) (calculation as? ExpenseAmountCalculation.Value)?.cents?.takeIf { it > 0 }
-    else parseExpenseCents(draft.amount)
-  }
-  fun updateAmount(amount: String, calculated: Boolean = false) {
-    resultJustCalculated = calculated
+  val amountCents = (calculation as? ExpenseAmountCalculation.Value)?.cents?.takeIf { it > 0 }
+  fun updateAmount(amount: String, replaceOnDigit: Boolean = false) {
+    replaceAmountOnDigit = replaceOnDigit
     showCalculationError = false
     onChange(draft.copy(amount = amount))
   }
@@ -668,7 +663,7 @@ private fun ExpenseEditor(
           onClick = {
             submitted = true
             if (calculation is ExpenseAmountCalculation.Value) {
-              updateAmount(formatExpenseAmount(calculation.cents), calculated = true)
+              updateAmount(formatExpenseAmount(calculation.cents), replaceOnDigit = true)
             }
             if (validationError == null && amountCents != null && date != null && categoryId != null) {
               onSave(
@@ -700,10 +695,10 @@ private fun ExpenseEditor(
       Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-      if (draft.original == null && !draft.kind.isReturn && recordKinds.size > 1) {
+      if (draft.kind in recordKinds && recordKinds.size > 1) {
         AppSegmentedControl(recordKinds, draft.kind, { kind ->
           onChange(draft.copy(kind = kind, targetAccountId = null))
-        }, ExpenseKind::label, enabled = enabled)
+        }, ExpenseKind::label, enabled = enabled && draft.original == null)
       }
       if (draft.kind.isReturn && linkedPurchase != null) {
         Text("原支出 ${linkedPurchase.date} · ¥${formatExpenseAmount(linkedPurchase.amountCents)}",
@@ -721,41 +716,30 @@ private fun ExpenseEditor(
           else -> "金额（元）"
         },
         placeholder = "0.00",
-        clearable = !quickRecord,
+        clearable = false,
         errorMessage = calculationError.takeIf { showCalculationError },
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, showKeyboardOnFocus = !quickRecord),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, showKeyboardOnFocus = false),
         enabled = enabled,
-        textStyle = if (quickRecord) MaterialTheme.typography.displaySmall.copy(textAlign = TextAlign.Center)
-        else MaterialTheme.typography.bodyLarge,
+        textStyle = MaterialTheme.typography.displaySmall.copy(textAlign = TextAlign.Center),
       )
       if (draft.kind == ExpenseKind.Spending) {
-        if (quickRecord) {
-          ExpenseQuickCategories(availableCategories, draft.categoryId, enabled) { onChange(draft.copy(categoryId = it)) }
-        } else {
-          ExpenseCategoryChoice(categories, draft.categoryId, enabled) { onChange(draft.copy(categoryId = it)) }
-        }
-      } else if (draft.original == null && draft.kind.isReturn) {
-        val returnKinds = listOf(ExpenseKind.Refund, ExpenseKind.Reimbursement)
-        AppSegmentedControl(returnKinds, draft.kind, { onChange(draft.copy(kind = it)) }, ExpenseKind::label,
-          enabled = enabled)
+        ExpenseQuickCategories(availableCategories, draft.categoryId, enabled) { onChange(draft.copy(categoryId = it)) }
       }
-      if (quickRecord) {
-        ExpenseAmountKeypad(draft.amount, enabled) { key ->
-          if (key == "=") {
-            if (calculation is ExpenseAmountCalculation.Value) {
-              updateAmount(formatExpenseAmount(calculation.cents), calculated = true)
-            } else {
-              showCalculationError = true
-            }
+      ExpenseAmountKeypad(draft.amount, enabled) { key ->
+        if (key == "=") {
+          if (calculation is ExpenseAmountCalculation.Value) {
+            updateAmount(formatExpenseAmount(calculation.cents), replaceOnDigit = true)
           } else {
-            val startingFresh = resultJustCalculated && (key == "." || key.singleOrNull()?.isDigit() == true)
-            val next = expenseAmountAfterKey(if (startingFresh) "" else draft.amount, key)
-            if (next != draft.amount) updateAmount(next)
+            showCalculationError = true
           }
+        } else {
+          val startingFresh = replaceAmountOnDigit && (key == "." || key.singleOrNull()?.isDigit() == true)
+          val next = expenseAmountAfterKey(if (startingFresh) "" else draft.amount, key)
+          if (next != draft.amount) updateAmount(next)
         }
-        if (draft.kind == ExpenseKind.Spending && availableCategories.size > 8) {
-          ExpenseCategoryChoice(categories, draft.categoryId, enabled) { onChange(draft.copy(categoryId = it)) }
-        }
+      }
+      if (draft.kind == ExpenseKind.Spending && availableCategories.size > 8) {
+        ExpenseCategoryChoice(categories, draft.categoryId, enabled) { onChange(draft.copy(categoryId = it)) }
       }
       if (showTemplates || accounts.isNotEmpty()) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -764,11 +748,12 @@ private fun ExpenseEditor(
               "常用模板", null, templates.map { it.id to it.name }, enabled = enabled, modifier = Modifier.weight(1f),
             ) { id ->
               templates.firstOrNull { it.id == id }?.let { preset ->
-                resultJustCalculated = false
+                replaceAmountOnDigit = true
                 showCalculationError = false
                 onChange(draft.copy(
                   amount = formatExpenseAmount(preset.amountCents), categoryId = preset.categoryId,
-                  note = preset.note, legacyPaymentMethod = preset.paymentMethod,
+                  note = preset.note,
+                  legacyPaymentMethod = if (draft.original == null) preset.paymentMethod else draft.legacyPaymentMethod,
                   accountId = preset.accountId?.takeIf { accountId -> activeAccounts.any { it.id == accountId } }
                     ?: draft.accountId,
                 ))
@@ -788,19 +773,19 @@ private fun ExpenseEditor(
             ) {
               onChange(draft.copy(accountId = it))
             }
+            if (transfers) {
+              ExpenseAccountChoice(
+                "转入账户", accounts, draft.targetAccountId, enabled, optional = false,
+                excludeId = draft.accountId, modifier = Modifier.weight(1f),
+              ) {
+                onChange(draft.copy(targetAccountId = it))
+              }
+            }
           }
         }
       }
-      if (accounts.isNotEmpty()) {
-        if (transfers) {
-          ExpenseAccountChoice("转入账户", accounts, draft.targetAccountId, enabled,
-            optional = false, excludeId = draft.accountId) {
-            onChange(draft.copy(targetAccountId = it))
-          }
-        }
-        if (beforeOpening && !draft.kind.accountOnly) {
-          Text("这笔早于期初日期，只计入历史流水。", style = MaterialTheme.typography.bodySmall)
-        }
+      if (beforeOpening && !draft.kind.accountOnly) {
+        Text("这笔早于期初日期，只计入历史流水。", style = MaterialTheme.typography.bodySmall)
       }
       AppTextField(
         value = draft.date,

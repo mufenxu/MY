@@ -1,10 +1,10 @@
 package cn.pxyb.mycontrol.ui.components.picker
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import cn.pxyb.mycontrol.ui.theme.isAppInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -50,8 +51,9 @@ import kotlin.math.abs
  * 规范与特性：
  * - 集成物理吸附（SnapFlingBehavior）与居中判定；
  * - 居中项变动时触发轻量触觉微反馈（AppHaptics.tick）；
- * - 上下两端采用自然透明度渐变与选中横向高亮指示区；
- * - 纯泛型解耦，适用于年份、日期、小时、分钟及任意自定义选项列表。
+ * - 上下两端采用自然透明度渐变与居中的实色高亮指示区；
+ * - 纯泛型解耦，适用于年份、日期、小时、分钟及任意自定义选项列表；
+ * - `itemContent` 可替换默认的纯文字行（第二个参数是距居中项的距离，0 即当前选中项）。
  */
 @Composable
 fun <T> AppWheelPicker(
@@ -63,6 +65,7 @@ fun <T> AppWheelPicker(
     itemHeight: Dp = 44.dp,
     unitText: String? = null,
     formatItem: (T) -> String = { it.toString() },
+    itemContent: (@Composable (T, Int) -> Unit)? = null,
 ) {
     if (items.isEmpty()) return
 
@@ -72,7 +75,6 @@ fun <T> AppWheelPicker(
     val flingBehavior = rememberSnapFlingBehavior(lazyListState = listState)
     val coroutineScope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
-    val dark = isAppInDarkTheme()
     val currentSelectedIndex by rememberUpdatedState(selectedIndex.coerceIn(items.indices))
     val currentOnSelectedIndexChanged by rememberUpdatedState(onSelectedIndexChanged)
 
@@ -117,16 +119,13 @@ fun <T> AppWheelPicker(
         modifier = modifier.height(itemHeight * visibleItemCount),
         contentAlignment = Alignment.Center,
     ) {
-        // 中间高亮选中指示背景
-        Box(
-            modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .height(itemHeight)
-                .background(
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = if (dark) 0.12f else 0.08f),
-                    shape = RoundedCornerShape(10.dp),
-                ),
-        )
+        // 中间高亮选中指示背景：主题实色表面加发丝描边
+        Surface(
+            modifier = Modifier.fillMaxWidth().height(itemHeight),
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
+        ) {}
 
         LazyColumn(
             state = listState,
@@ -162,38 +161,42 @@ fun <T> AppWheelPicker(
                         },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
-                    ) {
-                        Text(
-                            text = formatItem(item),
-                            style = if (isSelected) {
-                                MaterialTheme.typography.headlineSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                )
-                            } else {
-                                MaterialTheme.typography.bodyLarge.copy(
-                                    fontWeight = FontWeight.Normal,
-                                )
-                            },
-                            color = if (isSelected) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha)
-                            },
-                            textAlign = TextAlign.Center,
-                        )
-                        if (isSelected && !unitText.isNullOrBlank()) {
-                            Spacer(Modifier.width(2.dp))
+                    if (itemContent != null) {
+                        itemContent(item, distance)
+                    } else {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
                             Text(
-                                text = unitText,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                ),
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(bottom = 6.dp),
+                                text = formatItem(item),
+                                style = if (isSelected) {
+                                    MaterialTheme.typography.headlineSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                } else {
+                                    MaterialTheme.typography.bodyLarge.copy(
+                                        fontWeight = FontWeight.Normal,
+                                    )
+                                },
+                                color = if (isSelected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha)
+                                },
+                                textAlign = TextAlign.Center,
                             )
+                            if (isSelected && !unitText.isNullOrBlank()) {
+                                Spacer(Modifier.width(2.dp))
+                                Text(
+                                    text = unitText,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                    ),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(bottom = 6.dp),
+                                )
+                            }
                         }
                     }
                 }

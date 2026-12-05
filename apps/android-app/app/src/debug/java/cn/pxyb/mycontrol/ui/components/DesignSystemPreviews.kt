@@ -36,6 +36,8 @@ import cn.pxyb.mycontrol.ui.components.feedback.AppFeedbackBanner
 import cn.pxyb.mycontrol.ui.components.feedback.AppFeedbackType
 import cn.pxyb.mycontrol.ui.components.filter.AppFilterChip
 import cn.pxyb.mycontrol.ui.components.input.AppPickerField
+import cn.pxyb.mycontrol.ui.components.input.AppSelectField
+import cn.pxyb.mycontrol.ui.components.input.AppSelectOption
 import cn.pxyb.mycontrol.ui.components.input.AppSearchBar
 import cn.pxyb.mycontrol.ui.components.input.AppTextField
 import cn.pxyb.mycontrol.ui.components.layout.AppInsetPanel
@@ -86,6 +88,11 @@ private fun ComponentsPreview(dark: Boolean) {
                 AppTextField("api.mycontrol.top", {}, label = "服务器地址", enabled = false)
                 AppSearchBar(input, { input = it })
                 AppPickerField("预约日期", "2026-10-03", {}, icon = Icons.Outlined.CalendarMonth)
+                AppPickerField("预约日期", "2026-10-03", {}, icon = Icons.Outlined.CalendarMonth, expanded = true)
+                AppSelectField(
+                    "付款账户", "wx", listOf(AppSelectOption("wx", "微信支付", "默认付款方式")),
+                    onValueChange = {}, expanded = false, onExpandedChange = {},
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     AppButton("确认", {}, modifier = Modifier.weight(1f))
                     AppSecondaryButton("取消", {}, modifier = Modifier.weight(1f))
