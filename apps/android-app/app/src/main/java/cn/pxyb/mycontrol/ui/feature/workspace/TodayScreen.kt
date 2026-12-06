@@ -27,8 +27,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -269,9 +267,7 @@ fun TodayScreen(
             AppSectionHeader(
                 title = "${activeTodos.size} 项未完成",
                 trailing = {
-                    IconButton(onClick = { addingTodo = true }) {
-                        Icon(Icons.Outlined.Add, contentDescription = "添加待办")
-                    }
+                    AppHeaderIconButton(icon = Icons.Outlined.Add, contentDescription = "添加待办", onClick = { addingTodo = true })
                 },
             )
         }

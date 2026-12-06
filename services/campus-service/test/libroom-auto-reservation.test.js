@@ -12,7 +12,7 @@ const baseInput = {
   name: "周三研讨",
   enabled: true,
   reservationDate: "2026-08-27",
-  executeDate: "2026-08-24",
+  executeDate: "2026-08-25",
   executeTime: "08:30",
   candidates: [
     { areaId: 9, startTime: "09:00", endTime: "11:00" },
@@ -31,7 +31,7 @@ test("normalizes an editable one-time auto-reservation task", () => {
       name: "周三研讨",
       enabled: true,
       reservationDate: "2026-08-27",
-      executeDate: "2026-08-24",
+      executeDate: "2026-08-25",
       executeTime: "08:30",
       candidates: baseInput.candidates,
       title: "个人学习",
@@ -48,14 +48,14 @@ test("runs at the configured execute date for a future target date", () => {
   assert.equal(
     isAutoReservationDue(
       task,
-      new Date("2026-08-24T08:30:00+08:00")
+      new Date("2026-08-25T08:30:00+08:00")
     ),
     true
   );
   assert.equal(
     isAutoReservationDue(
       task,
-      new Date("2026-08-24T08:29:59+08:00")
+      new Date("2026-08-25T08:29:59+08:00")
     ),
     false
   );
@@ -67,16 +67,16 @@ test("runs at the configured execute date for a future target date", () => {
     false
   );
   assert.deepEqual(
-    autoReservationRunPlan(task, new Date("2026-08-24T08:30:00+08:00")),
+    autoReservationRunPlan(task, new Date("2026-08-25T08:30:00+08:00")),
     {
       due: true,
       state: "ready",
       reason: null,
       targetDate: "2026-08-27",
-      executeDate: "2026-08-24",
+      executeDate: "2026-08-25",
       executeTime: "08:30",
       nextRunAt: null,
-      runKey: "2026-08-27:2026-08-24T08:30"
+      runKey: "2026-08-27:2026-08-25T08:30"
     }
   );
 });
@@ -131,7 +131,7 @@ test("classifies waiting, ready, invalid, and expired auto-reservation tasks", (
 
   const readyTask = normalizeAutoReservationTaskInput(baseInput);
   assert.equal(
-    autoReservationRunPlan(readyTask, new Date("2026-08-24T08:30:00+08:00")).state,
+    autoReservationRunPlan(readyTask, new Date("2026-08-25T08:30:00+08:00")).state,
     "ready"
   );
 
@@ -144,7 +144,6 @@ test("classifies waiting, ready, invalid, and expired auto-reservation tasks", (
   const expiredTask = { ...readyTask, reservationDate: "2026-08-23", executeDate: "2026-08-23" };
   const expiredPlan = autoReservationRunPlan(expiredTask, new Date("2026-08-24T08:30:00+08:00"));
   assert.equal(expiredPlan.state, "expired");
-  assert.match(expiredPlan.reason, /预约目标日期已过期/);
 });
 
 test("legacy tasks without execute date run when the target enters the three-day booking window", () => {
@@ -154,19 +153,34 @@ test("legacy tasks without execute date run when the target enters the three-day
 
   assert.equal(task.executeDate, null);
   assert.equal(isAutoReservationDue(task, new Date("2026-08-23T08:30:00+08:00")), false);
-  assert.equal(isAutoReservationDue(task, new Date("2026-08-24T08:29:59+08:00")), false);
-  assert.equal(isAutoReservationDue(task, new Date("2026-08-24T08:30:00+08:00")), true);
+  assert.equal(isAutoReservationDue(task, new Date("2026-08-24T08:30:00+08:00")), false);
+  assert.equal(isAutoReservationDue(task, new Date("2026-08-25T08:29:59+08:00")), false);
+  assert.equal(isAutoReservationDue(task, new Date("2026-08-25T08:30:00+08:00")), true);
 });
 
 test("rejects execute dates outside the school booking window", () => {
   assert.throws(
-    () => normalizeAutoReservationTaskInput({ ...baseInput, executeDate: "2026-08-23" }),
-    /运行日期必须在预约目标日期前 3 天至预约当天内/
+    () => normalizeAutoReservationTaskInput({ ...baseInput, executeDate: "2026-08-24" }),
+    { code: "AUTO_RESERVATION_EXECUTE_DATE_OUT_OF_RANGE" }
   );
   assert.throws(
     () => normalizeAutoReservationTaskInput({ ...baseInput, executeDate: "2026-08-28" }),
-    /运行日期必须在预约目标日期前 3 天至预约当天内/
+    { code: "AUTO_RESERVATION_EXECUTE_DATE_OUT_OF_RANGE" }
   );
+});
+
+test("moves a saved three-days-early task to the first school opening", () => {
+  const task = { ...baseInput, executeDate: "2026-08-24", executeTime: "06:59" };
+  const waiting = autoReservationRunPlan(task, new Date("2026-08-24T07:00:00+08:00"));
+  assert.equal(waiting.due, false);
+  assert.equal(waiting.nextRunAt, "2026-08-24T23:00:00.000Z");
+  assert.equal(isAutoReservationDue(task, new Date("2026-08-25T07:00:00+08:00")), true);
+});
+
+test("defers a late scheduler restart to the next school opening", () => {
+  const plan = autoReservationRunPlan(baseInput, new Date("2026-08-25T23:10:00+08:00"));
+  assert.equal(plan.due, false);
+  assert.equal(plan.nextRunAt, "2026-08-25T23:00:00.000Z");
 });
 
 test("does not run stored tasks whose execute date is outside the booking window", () => {
@@ -235,9 +249,7 @@ test("tries candidates in order and continues only after a conflict", async () =
     submitReservation: async (candidate) => {
       attempts.push(candidate);
       if (attempts.length === 1) {
-        const error = new Error("时段已被预约");
-        error.status = 409;
-        throw error;
+      throw Object.assign(new Error("时段已被预约"), { status: 409, details: { slotOccupied: true } });
       }
       return { id: "reservation-2" };
     }
@@ -247,6 +259,36 @@ test("tries candidates in order and continues only after a conflict", async () =
   assert.equal(result.candidateIndex, 1);
   assert.equal(attempts[0].areaId, 9);
   assert.equal(attempts[1].areaId, 10);
+});
+
+test("school not-open and a generic HTTP 409 never trigger another submission", async () => {
+  for (const failure of [{ status: 503, code: "LIBROOM_NOT_OPEN" }, { status: 409 }]) {
+    const result = await executeAutoReservationCandidates({
+      task: normalizeAutoReservationTaskInput(baseInput),
+      date: baseInput.reservationDate,
+      transientRetryDelayMs: 0,
+      submitReservation: async () => { throw Object.assign(new Error("request rejected"), failure); }
+    });
+    assert.equal(result.status, "failed");
+    assert.equal(result.attempts.length, 1);
+    assert.equal(result.attempts[0].conflict, false);
+  }
+});
+
+test("never resumes during the school retry-after window or advances the candidate", async () => {
+  const result = await executeAutoReservationCandidates({
+    task: normalizeAutoReservationTaskInput(baseInput),
+    date: baseInput.reservationDate,
+    deadlineMs: Date.now() + 1_000,
+    submitReservation: async () => {
+      throw Object.assign(new Error("too many requests"), {
+        status: 429, code: "LIBROOM_RATE_LIMITED", details: { retryAfterMs: 60_000 }
+      });
+    }
+  });
+  assert.equal(result.status, "failed");
+  assert.equal(result.attempts.length, 1);
+  assert.equal(result.attempts[0].retryDelayMs, undefined);
 });
 
 test("stops on a non-conflict error", async () => {

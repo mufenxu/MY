@@ -461,6 +461,7 @@ function upstreamMessage(payload, fallback) {
 // 学校系统把各种失败都包成「操作失败」，直接透给用户没有信息量。
 // 这类泛化文案换成能指导下一步动作的提示。
 const GENERIC_UPSTREAM_MESSAGE = /^(操作失败|请求失败|系统繁忙|系统异常|失败|error|failed|error occurred)$/i;
+const OCCUPIED_SLOT_MESSAGE = /(?:空间|研讨间|时段)(?:已(?:经)?被(?:预约|占用)|已占用|冲突)|已被他人(?:预约|占用)/;
 
 function exchangeFailureMessage(payload, fallback) {
   const message = upstreamMessage(payload, "").trim();
@@ -699,8 +700,11 @@ export function createLibroomClient({
       return request(pathname, data, { retry: false, onDispatch, timeoutMs: requestTimeoutMs });
     }
     if (!responseOk) {
-      const error = new HttpError(statusCode || 502, upstreamMessage(payload, `空间预约系统返回 HTTP ${statusCode || 502}。`),
-        { retryAfterMs: Number(rawResult?.retryAfterMs) || 0 }, "LIBROOM_UPSTREAM_HTTP");
+      const message = upstreamMessage(payload, `空间预约系统返回 HTTP ${statusCode || 502}。`);
+      const error = new HttpError(statusCode || 502, message, {
+        retryAfterMs: Number(rawResult?.retryAfterMs) || 0,
+        ...(statusCode === 409 && OCCUPIED_SLOT_MESSAGE.test(message) ? { slotOccupied: true } : {})
+      }, "LIBROOM_UPSTREAM_HTTP");
       if (submitting && statusCode >= 500) error.libroomSubmissionUnknown = true;
       throw error;
     }
@@ -709,9 +713,10 @@ export function createLibroomClient({
       const message = upstreamMessage(payload, "空间预约系统拒绝了请求。");
       if (/尚未开放|未开放|未到.*(?:预约|开放)|还未.*(?:预约|开放)/.test(message)) fail(503, message, "LIBROOM_NOT_OPEN", { retryAfterMs: Number(rawResult?.retryAfterMs) || 0 });
       if (/频繁|限流|太快/.test(message)) fail(429, message, "LIBROOM_RATE_LIMITED", { retryAfterMs: Number(rawResult?.retryAfterMs) || 1000 });
-      if (/繁忙|稍后.*(?:再试|重试)|拥挤|(?:提交)?预约人数(?:过多|太多)/.test(message)) fail(503, message, "LIBROOM_BUSY", { retryAfterMs: Number(rawResult?.retryAfterMs) || 0 });
+      if (/繁忙|稍后.*(?:再试|重试)|拥挤|(?:提交)?预约(?:请求)?人数(?:过多|太多)/.test(message)) fail(503, message, "LIBROOM_BUSY", { retryAfterMs: Number(rawResult?.retryAfterMs) || 0 });
       const status = code === 20001 || /已被|占用|已.*预约|时段.*冲突|无可用/.test(message) ? 409 : 502;
-      fail(status, message, "LIBROOM_UPSTREAM_REJECTED");
+      fail(status, message, "LIBROOM_UPSTREAM_REJECTED",
+        OCCUPIED_SLOT_MESSAGE.test(message) ? { slotOccupied: true } : null);
     }
     if (submitting && payload?.code === undefined) {
       const error = new HttpError(502, "学校未返回明确的预约结果，请核对我的预约。", null, "LIBROOM_SUBMISSION_UNKNOWN");

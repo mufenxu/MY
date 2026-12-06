@@ -4,6 +4,7 @@ import cn.pxyb.mycontrol.data.CampusAutoReservationTask
 import cn.pxyb.mycontrol.data.CampusReservationTimeWindow
 import cn.pxyb.mycontrol.util.DateTimeUtils.parseTimeMinutes
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
@@ -12,12 +13,16 @@ internal fun weekdayName(date: LocalDate): String {
     return date.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.SIMPLIFIED_CHINESE)
 }
 
+internal const val CAMPUS_LIBROOM_AUTO_ADVANCE_DAYS = 2L
+internal val campusLibroomAutoOpenTime: LocalTime = LocalTime.of(7, 0)
+internal val campusLibroomAutoCloseTime: LocalTime = LocalTime.of(23, 0)
+
 internal fun defaultAutoReservationExecuteDate(reservationDate: String, today: LocalDate): String {
     val target = runCatching {
         LocalDate.parse(reservationDate.trim(), DateTimeFormatter.ISO_LOCAL_DATE)
     }.getOrNull() ?: today
     // 学校的三天预约窗口包含运行当天，例如周日可预约周二。
-    val earliest = target.minusDays(2)
+    val earliest = target.minusDays(CAMPUS_LIBROOM_AUTO_ADVANCE_DAYS)
     return (if (earliest.isAfter(today)) earliest else today).format(DateTimeFormatter.ISO_LOCAL_DATE)
 }
 
@@ -40,6 +45,8 @@ internal fun CampusAutoReservationTask.copyForNextRun(today: LocalDate): CampusA
         lastRunAt = null,
         lastAttempts = emptyList(),
         lastReservation = null,
+        lastFirstRequestAt = null,
+        lastFirstRequestDelayMs = null,
     )
 }
 

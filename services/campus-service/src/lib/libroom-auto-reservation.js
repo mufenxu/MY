@@ -7,6 +7,9 @@ const BOOKABLE_START_MINUTE = 8 * 60;
 const BOOKABLE_END_MINUTE = 21 * 60 + 45;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000;
+const ADVANCE_DAYS = 2;
+const OPEN_TIME = "07:00";
+export const LIBROOM_AUTO_RESERVATION_CLOSE_TIME = "23:00";
 
 function fail(message, code = "INVALID_AUTO_RESERVATION_TASK") {
   const error = new Error(message);
@@ -80,6 +83,9 @@ export function normalizeAutoReservationTaskInput(input = {}) {
   const reservationDate = parseDate(input.reservationDate ?? input.reservation_date ?? input.startDate ?? input.start_date, "预约日期");
   const executeDate = parseOptionalDate(input.executeDate ?? input.execute_date ?? input.runDate ?? input.run_date, "运行日期");
   const executeTime = parseTime(input.executeTime ?? input.execute_time, "开始预约时间");
+  if (executeTime < OPEN_TIME || executeTime >= LIBROOM_AUTO_RESERVATION_CLOSE_TIME) {
+    fail("任务运行时间需在北京时间 07:00 至 23:00 开放期间。");
+  }
   const candidates = Array.isArray(input.candidates) ? input.candidates.map(cloneCandidate) : [];
   const title = String(input.title || "").trim();
   const content = String(input.content || "").trim();
@@ -87,8 +93,8 @@ export function normalizeAutoReservationTaskInput(input = {}) {
 
   if (executeDate) {
     const executeDelta = dateDelta(reservationDate, executeDate);
-    if (!Number.isInteger(executeDelta) || executeDelta < 0 || executeDelta > 3) {
-      fail("运行日期必须在预约目标日期前 3 天至预约当天内。", "AUTO_RESERVATION_EXECUTE_DATE_OUT_OF_RANGE");
+    if (!Number.isInteger(executeDelta) || executeDelta < 0 || executeDelta > ADVANCE_DAYS) {
+      fail("运行日期必须在预约目标日期前 2 天至预约当天内。", "AUTO_RESERVATION_EXECUTE_DATE_OUT_OF_RANGE");
     }
   }
   if (!name || name.length > 80) fail("任务名称不能为空且不能超过 80 个字符。", "INVALID_AUTO_RESERVATION_NAME");
@@ -151,18 +157,6 @@ function taskTargetDate(task) {
   return String(task?.reservationDate || task?.startDate || "").trim();
 }
 
-function taskExecuteDate(task, currentDate, targetDate) {
-  const configured = String(task?.executeDate ?? task?.execute_date ?? task?.runDate ?? task?.run_date ?? "").trim();
-  if (configured) return configured;
-  const targetDelta = dateDelta(targetDate, currentDate);
-  if (Number.isInteger(targetDelta) && targetDelta >= 0 && targetDelta <= 3) return currentDate;
-  return addDays(targetDate, -3) || "";
-}
-
-function taskExecuteTime(task) {
-  return String(task?.executeTime ?? task?.execute_time ?? "").trim();
-}
-
 function beijingDateTimeMs(date, time) {
   if (!utcDay(date) || !TIME_PATTERN.test(time)) return null;
   const [year, month, day] = date.split("-").map(Number);
@@ -173,46 +167,44 @@ function beijingDateTimeMs(date, time) {
 export function autoReservationRunPlan(task, now = new Date()) {
   const current = localParts(now);
   const targetDate = taskTargetDate(task);
-  const executeTime = taskExecuteTime(task);
-  const executeDate = taskExecuteDate(task, current.date, targetDate);
-  const targetDelta = dateDelta(targetDate, current.date);
+  const earliestDate = addDays(targetDate, -ADVANCE_DAYS);
+  const configuredDate = String(task?.executeDate ?? task?.execute_date ?? task?.runDate ?? task?.run_date ?? "").trim();
+  const configuredTime = String(task?.executeTime ?? task?.execute_time ?? "").trim();
+  // 旧版允许提前三天。已保存的任务从实际开放日开始，继续使用用户设置的时间。
+  const executeDate = !configuredDate || dateDelta(targetDate, configuredDate) === ADVANCE_DAYS + 1
+    ? earliestDate : configuredDate;
+  const executeTime = TIME_PATTERN.test(configuredTime) && configuredTime < OPEN_TIME ? OPEN_TIME : configuredTime;
   const executeDelta = dateDelta(targetDate, executeDate);
-  const validTarget = Boolean(utcDay(targetDate));
-  const validExecuteDate = Boolean(utcDay(executeDate));
-  const validExecuteTime = TIME_PATTERN.test(executeTime);
+  const afterClose = current.time >= LIBROOM_AUTO_RESERVATION_CLOSE_TIME;
+  const recovering = task?.run_status === "running";
   let state = "invalid";
   let reason = "任务配置不正确，无法自动预约。";
+  let nextRunAt = null;
 
-  if (!validTarget) {
+  if (!earliestDate) {
     reason = "预约目标日期格式不正确。";
-  } else if (!validExecuteDate) {
+  } else if (!utcDay(executeDate)) {
     reason = "任务运行日期格式不正确。";
-  } else if (!validExecuteTime) {
-    reason = "任务运行时间格式不正确。";
-  } else if (!Number.isInteger(executeDelta) || executeDelta < 0 || executeDelta > 3) {
-    reason = "任务运行日期不在预约目标日期前 3 天至预约当天内。";
-  } else if (Number.isInteger(targetDelta) && targetDelta < 0) {
+  } else if (!TIME_PATTERN.test(executeTime) || executeTime >= LIBROOM_AUTO_RESERVATION_CLOSE_TIME) {
+    reason = "任务运行时间不在北京时间 07:00 至 23:00 开放期间。";
+  } else if (!Number.isInteger(executeDelta) || executeDelta < 0 || executeDelta > ADVANCE_DAYS) {
+    reason = "任务运行日期不在预约目标日期前 2 天至预约当天内。";
+  } else if (current.date > targetDate || (current.date === targetDate && afterClose && !recovering)) {
     state = "expired";
-    reason = "预约目标日期已过期。";
-  } else if (
-    Number.isInteger(targetDelta)
-    && targetDelta >= 0
-    && targetDelta <= 3
-    && `${current.date}T${current.time}` >= `${executeDate}T${executeTime}`
-  ) {
-    state = "ready";
-    reason = null;
-  } else if (Number.isInteger(targetDelta) && targetDelta > 3) {
-    state = "waiting";
-    reason = null;
+    reason = "预约目标日期的开放时间已结束。";
   } else if (`${current.date}T${current.time}` < `${executeDate}T${executeTime}`) {
     state = "waiting";
     reason = null;
+    nextRunAt = beijingDateTimeMs(executeDate, executeTime);
+  } else if (!recovering && (current.time < OPEN_TIME || afterClose)) {
+    state = "waiting";
+    reason = null;
+    nextRunAt = beijingDateTimeMs(afterClose ? addDays(current.date, 1) : current.date, OPEN_TIME);
+  } else {
+    state = "ready";
+    reason = null;
   }
 
-  const runAtMs = validExecuteDate && validExecuteTime
-    ? beijingDateTimeMs(executeDate, executeTime)
-    : null;
   return {
     due: Boolean(task?.enabled) && state === "ready",
     state,
@@ -220,7 +212,7 @@ export function autoReservationRunPlan(task, now = new Date()) {
     targetDate: targetDate || null,
     executeDate: executeDate || null,
     executeTime: executeTime || null,
-    nextRunAt: state === "waiting" && Number.isFinite(runAtMs) ? new Date(runAtMs).toISOString() : null,
+    nextRunAt: nextRunAt === null ? null : new Date(nextRunAt).toISOString(),
     runKey: targetDate && executeDate && executeTime ? `${targetDate}:${executeDate}T${executeTime}` : null
   };
 }
@@ -234,10 +226,8 @@ export function autoReservationNextScanDelay(tasks = [], now = new Date(), { fal
   for (const task of list) {
     const plan = autoReservationRunPlan(task, now);
     if (plan.due) return 0;
-    if (!task?.enabled || !plan.targetDate || !plan.executeDate || !TIME_PATTERN.test(plan.executeTime || "")) continue;
-    const executeDelta = dateDelta(plan.targetDate, plan.executeDate);
-    if (!Number.isInteger(executeDelta) || executeDelta < 0 || executeDelta > 3) continue;
-    const runAtMs = beijingDateTimeMs(plan.executeDate, plan.executeTime);
+    if (!task?.enabled || !plan.nextRunAt) continue;
+    const runAtMs = Date.parse(plan.nextRunAt);
     if (!Number.isFinite(runAtMs) || runAtMs <= nowMs) continue;
     delay = Math.min(delay, runAtMs - nowMs);
   }
@@ -250,13 +240,12 @@ export const LIBROOM_AUTO_RESERVATION_RETRY_WINDOW_MS = 30_000;
 
 export function autoReservationRunAtMs(task, now = new Date()) {
   const plan = autoReservationRunPlan(task, now);
-  return ["waiting", "ready"].includes(plan.state)
-    ? beijingDateTimeMs(plan.executeDate, plan.executeTime) : null;
+  if (plan.nextRunAt) return Date.parse(plan.nextRunAt);
+  return plan.due ? beijingDateTimeMs(plan.executeDate, plan.executeTime) : null;
 }
 
 function isConflictError(error) {
-  return Number(error?.status) === 409
-    || (error?.code === "LIBROOM_UPSTREAM_REJECTED" && Number(error?.status) === 409);
+  return Number(error?.status) === 409 && error?.details?.slotOccupied === true;
 }
 
 function isAuthReservationError(error) {
@@ -264,9 +253,9 @@ function isAuthReservationError(error) {
 }
 
 function isTransientReservationError(error) {
-  if (error?.code === "LIBROOM_UPSTREAM_REJECTED") return false;
+  if (["LIBROOM_UPSTREAM_REJECTED", "LIBROOM_NOT_OPEN"].includes(error?.code)) return false;
   const status = Number(error?.status);
-  return ["LIBROOM_NOT_OPEN", "LIBROOM_BUSY", "LIBROOM_RATE_LIMITED", "UPSTREAM_CAPACITY_EXCEEDED"].includes(error?.code)
+  return ["LIBROOM_BUSY", "LIBROOM_RATE_LIMITED", "UPSTREAM_CAPACITY_EXCEEDED"].includes(error?.code)
     || status === 429 || !Number.isFinite(status) || status >= 500;
 }
 
@@ -286,10 +275,11 @@ export async function executeAutoReservationCandidates({
   verifyReservation
 }) {
   const attempts = [];
+  const transientLimit = Math.max(1, Math.trunc(Number(maxTransientAttempts) || 2));
+  let transientFailures = 0;
   for (let index = 0; index < task.candidates.length; index += 1) {
     const candidate = task.candidates[index];
-    const transientLimit = Math.max(1, Math.trunc(Number(maxTransientAttempts) || 2));
-    for (let attempt = 1; attempt <= transientLimit; attempt += 1) {
+    for (let attempt = 1; ; attempt += 1) {
       if (!await shouldContinue()) return { status: "stopped", candidateIndex: index, message: "任务已停用或修改，已停止后续提交。", attempts };
       if (Date.now() >= deadlineMs || attempts.length >= maxAttempts) {
         return { status: "failed", candidateIndex: index, message: "快速尝试窗口内未能预约成功。", attempts };
@@ -313,14 +303,15 @@ export async function executeAutoReservationCandidates({
       try {
         const result = await submitReservation(input, {
           onDispatch: () => { requestedAt ||= new Date().toISOString(); },
-          onResponse: () => { responseAt ||= new Date().toISOString(); }
+          onResponse: () => { responseAt ||= new Date().toISOString(); },
+          candidateIndex: index
         });
         attempts.push({ candidateIndex: index, status: "succeeded", attempt, transient: false, message: null, ...attemptTimings() });
         return { status: "succeeded", candidateIndex: index, result, attempts };
       } catch (error) {
         const unknown = Boolean(error.libroomSubmissionUnknown);
         const conflict = !unknown && isConflictError(error);
-        const transient = !conflict && isTransientReservationError(error);
+        const transient = !unknown && !conflict && isTransientReservationError(error);
         attempts.push({
           candidateIndex: index,
           status: "failed",
@@ -354,17 +345,18 @@ export async function executeAutoReservationCandidates({
           return { status: "failed", candidateIndex: index, message: error.message || "预约失败。", attempts };
         }
         if (conflict) break;
-        if (transient && attempt < transientLimit) {
-          const baseDelay = Math.max(0, Number(transientRetryDelayMs) || 0);
-          const quickDelay = attempt <= 3 ? Math.min(baseDelay, 200) : baseDelay;
-          const jitter = baseDelay > 0 ? Math.floor(Math.random() * 51) : 0;
-          const delay = Math.max(quickDelay + jitter, Number(error?.details?.retryAfterMs) || 0, error.status === 429 ? 1000 : 0);
-          attempts.at(-1).retryDelayMs = delay;
-          if (Date.now() + delay >= deadlineMs) return { status: "failed", candidateIndex: index,
-            message: "学校要求的重试等待已超过快速尝试窗口。", attempts };
-          await wait(delay);
+        transientFailures += 1;
+        if (transientFailures >= transientLimit) {
+          return { status: "failed", candidateIndex: index, message: error.message || "预约失败。", attempts };
         }
-        if (attempt === transientLimit) return { status: "failed", candidateIndex: index, message: error.message || "预约失败。", attempts };
+        const baseDelay = Math.max(0, Number(transientRetryDelayMs) || 0);
+        const backoff = Math.min(4_000, baseDelay * 2 ** (transientFailures - 1));
+        const jitter = baseDelay > 0 ? Math.floor(Math.random() * 101) : 0;
+        const delay = Math.max(backoff + jitter, Number(error?.details?.retryAfterMs) || 0, Number(error.status) === 429 ? 1_000 : 0);
+        if (Date.now() + delay >= deadlineMs) return { status: "failed", candidateIndex: index,
+          message: error.message || "本轮可重试时间已用完。", attempts };
+        attempts.at(-1).retryDelayMs = delay;
+        await wait(delay);
       }
     }
   }

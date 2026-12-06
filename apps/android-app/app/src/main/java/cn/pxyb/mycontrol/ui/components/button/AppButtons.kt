@@ -1,9 +1,11 @@
 package cn.pxyb.mycontrol.ui.components.button
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
@@ -22,15 +24,23 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -44,15 +54,156 @@ import androidx.compose.ui.unit.dp
 import cn.pxyb.mycontrol.ui.components.interaction.pressFeedback
 import cn.pxyb.mycontrol.ui.theme.AppHaptics
 import cn.pxyb.mycontrol.ui.theme.BrandBlue
-import cn.pxyb.mycontrol.ui.theme.BrandCyan
+import cn.pxyb.mycontrol.ui.theme.Coral
 import cn.pxyb.mycontrol.ui.theme.ColorTokens
+import cn.pxyb.mycontrol.ui.theme.MotionTokens
 import cn.pxyb.mycontrol.ui.theme.isAppInDarkTheme
 import cn.pxyb.mycontrol.ui.components.feedback.AppCircularProgressIndicator
 
 /** 弹窗主操作按钮：对齐 BrandBlue 官方科技蓝与 48dp 最小高度。 */
 // 主操作、次要操作与危险操作共享触控尺寸和胶囊形状。
 
-/** 主操作使用主题强调色；浅色蓝底白字，深色浅蓝底深字，使用实色与轻量按压反馈。 */
+/**
+ * 柔光立体表面配方：纵向微渐变 + 顶部受光细线 + 底部暗边 + 同色柔影。
+ * 由 [appButtonFinish] 统一绘制，三级按钮只换配色；按压时阴影、受光与暗边同步收拢。
+ */
+private class ButtonFinish(
+    val stops: List<Color>,
+    val topLight: Color,
+    val bottomRim: Color?,
+    val ring: Color?,
+    val shadowColor: Color,
+    val elevation: Dp,
+)
+
+/** 主按钮与危险按钮的受压缩放：比共享默认值略强，配合阴影收拢形成“按下去”的手感。 */
+private const val AppButtonPressedScale = 0.985f
+
+@Composable
+private fun primaryFinish(base: Color): ButtonFinish = if (isAppInDarkTheme()) {
+    ButtonFinish(
+        stops = listOf(lerp(base, Color.White, 0.32f), base, lerp(base, BrandBlue, 0.30f)),
+        topLight = Color.White.copy(alpha = 0.55f),
+        bottomRim = Color.Black.copy(alpha = 0.08f),
+        ring = null,
+        shadowColor = base,
+        elevation = 6.dp,
+    )
+} else {
+    ButtonFinish(
+        stops = listOf(lerp(base, Color.White, 0.09f), base, lerp(base, Color.Black, 0.12f)),
+        topLight = Color.White.copy(alpha = 0.34f),
+        bottomRim = Color.Black.copy(alpha = 0.14f),
+        ring = null,
+        shadowColor = base,
+        elevation = 6.dp,
+    )
+}
+
+@Composable
+private fun secondaryFinish(base: Color): ButtonFinish {
+    val dark = isAppInDarkTheme()
+    return ButtonFinish(
+        stops = listOf(lerp(base, Color.White, if (dark) 0.07f else 0.75f), base),
+        topLight = Color.White.copy(alpha = if (dark) 0.09f else 0.95f),
+        bottomRim = null,
+        ring = if (dark) Color.White.copy(alpha = 0.06f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+        shadowColor = if (dark) Color.Black else MaterialTheme.colorScheme.onSurface,
+        elevation = 3.dp,
+    )
+}
+
+@Composable
+private fun dangerFinish(base: Color): ButtonFinish = if (isAppInDarkTheme()) {
+    ButtonFinish(
+        stops = listOf(lerp(base, Color.White, 0.20f), base, lerp(base, Color.Black, 0.10f)),
+        topLight = Color.White.copy(alpha = 0.50f),
+        bottomRim = Color.Black.copy(alpha = 0.10f),
+        ring = null,
+        shadowColor = base,
+        elevation = 6.dp,
+    )
+} else {
+    // 顶部向珊瑚红提亮而不是加白，保持警示红的饱和度。
+    ButtonFinish(
+        stops = listOf(lerp(base, Coral, 0.35f), base, lerp(base, Color.Black, 0.13f)),
+        topLight = Color.White.copy(alpha = 0.30f),
+        bottomRim = Color.Black.copy(alpha = 0.16f),
+        ring = null,
+        shadowColor = base,
+        elevation = 6.dp,
+    )
+}
+
+@Composable
+private fun Modifier.appButtonFinish(
+    buttonShape: Shape,
+    interactionSource: MutableInteractionSource,
+    finish: ButtonFinish,
+): Modifier {
+    val pressed by interactionSource.collectIsPressedAsState()
+    val progress by animateFloatAsState(
+        targetValue = if (pressed) 1f else 0f,
+        animationSpec = if (pressed) MotionTokens.pressTween() else MotionTokens.releaseTween(),
+        label = "button-finish",
+    )
+    return this
+        .graphicsLayer {
+            shape = buttonShape
+            clip = true
+            val resting = finish.elevation.toPx()
+            shadowElevation = resting + (1.dp.toPx() - resting) * progress
+            ambientShadowColor = finish.shadowColor
+            spotShadowColor = finish.shadowColor
+        }
+        .background(Brush.verticalGradient(finish.stops))
+        .drawWithContent {
+            drawContent()
+            val outline = (buttonShape.createOutline(size, layoutDirection, this) as? Outline.Rounded)?.roundRect
+            val radius = outline?.let { maxOf(it.topLeftCornerRadius.x, it.bottomRightCornerRadius.x) }
+                ?: (size.minDimension / 2f)
+            drawTopLight(finish.topLight.copy(alpha = finish.topLight.alpha * (1f - 0.6f * progress)), radius)
+            finish.bottomRim?.let {
+                drawBottomRim(it.copy(alpha = it.alpha * (1f - progress)), radius)
+            }
+            finish.ring?.let { drawInnerRing(it, radius) }
+        }
+}
+
+private fun DrawScope.drawTopLight(color: Color, radius: Float) {
+    val stroke = 1.dp.toPx()
+    drawRoundRect(
+        brush = Brush.verticalGradient(listOf(color, Color.Transparent), startY = 0f, endY = size.height * 0.5f),
+        topLeft = Offset(stroke / 2f, stroke / 2f),
+        size = Size(size.width - stroke, size.height - stroke),
+        cornerRadius = CornerRadius((radius - stroke / 2f).coerceAtLeast(0f), (radius - stroke / 2f).coerceAtLeast(0f)),
+        style = Stroke(stroke),
+    )
+}
+
+private fun DrawScope.drawBottomRim(color: Color, radius: Float) {
+    val stroke = 1.5.dp.toPx()
+    drawRoundRect(
+        brush = Brush.verticalGradient(listOf(Color.Transparent, color), startY = size.height * 0.5f, endY = size.height),
+        topLeft = Offset(stroke / 2f, stroke / 2f),
+        size = Size(size.width - stroke, size.height - stroke),
+        cornerRadius = CornerRadius((radius - stroke / 2f).coerceAtLeast(0f), (radius - stroke / 2f).coerceAtLeast(0f)),
+        style = Stroke(stroke),
+    )
+}
+
+private fun DrawScope.drawInnerRing(color: Color, radius: Float) {
+    val stroke = 1.dp.toPx()
+    drawRoundRect(
+        color = color,
+        topLeft = Offset(stroke / 2f, stroke / 2f),
+        size = Size(size.width - stroke, size.height - stroke),
+        cornerRadius = CornerRadius((radius - stroke / 2f).coerceAtLeast(0f), (radius - stroke / 2f).coerceAtLeast(0f)),
+        style = Stroke(stroke),
+    )
+}
+
+/** 主操作使用主题强调色：浅色蓝底白字，深色浅蓝底深字，表面为柔光立体配方。 */
 @Composable
 fun AppButton(
     text: String,
@@ -63,12 +214,14 @@ fun AppButton(
     loading: Boolean = false,
     height: Dp = 48.dp,
     shape: RoundedCornerShape = RoundedCornerShape(50),
+    compact: Boolean = false,
 ) {
     val haptics = LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
 
     val primary = MaterialTheme.colorScheme.primary
     val contentColor = MaterialTheme.colorScheme.onPrimary
+    val lit = enabled || loading
     Button(
         onClick = {
             AppHaptics.tick(haptics)
@@ -77,8 +230,10 @@ fun AppButton(
         modifier = modifier
             .minimumInteractiveComponentSize()
             .heightIn(min = height)
-            .clip(shape)
-            .pressFeedback(interactionSource)
+            .pressFeedback(interactionSource, pressedScale = AppButtonPressedScale)
+            .then(
+                if (lit) Modifier.appButtonFinish(shape, interactionSource, primaryFinish(primary)) else Modifier,
+            )
             .semantics { if (loading) stateDescription = "处理中" },
         interactionSource = interactionSource,
         enabled = enabled && !loading,
@@ -91,18 +246,22 @@ fun AppButton(
             disabledElevation = 0.dp,
         ),
         colors = ButtonDefaults.buttonColors(
-            containerColor = primary,
+            // 表面由 appButtonFinish 绘制，按钮自身只在不可用时铺禁用底色。
+            containerColor = if (lit) Color.Transparent else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
             contentColor = contentColor,
-            disabledContainerColor = if (loading) primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
-            disabledContentColor = if (loading) contentColor else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+            disabledContainerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
+            disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
         ),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp),
+        contentPadding = PaddingValues(horizontal = if (compact) 12.dp else 20.dp, vertical = 4.dp),
     ) {
-        AppButtonContent(text, icon, loading, MaterialTheme.typography.labelLarge)
+        AppButtonContent(
+            text, icon, loading,
+            if (compact) MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold) else MaterialTheme.typography.labelLarge,
+        )
     }
 }
 
-/** 中性磨砂次要操作，与主按钮形成明确权重。 */
+/** 中性柔光次要操作：微渐变灰底 + 发丝描边 + 轻柔影，与主按钮形成明确权重。 */
 @Composable
 fun AppSecondaryButton(
     text: String,
@@ -118,6 +277,7 @@ fun AppSecondaryButton(
     val haptics = LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
 
+    val lit = enabled || loading
     Button(
         onClick = {
             AppHaptics.tick(haptics)
@@ -126,18 +286,24 @@ fun AppSecondaryButton(
         modifier = modifier
             .minimumInteractiveComponentSize()
             .heightIn(min = height)
-            .clip(shape)
-            .pressFeedback(interactionSource)
+            .pressFeedback(interactionSource, pressedScale = AppButtonPressedScale)
+            .then(
+                if (lit) {
+                    Modifier.appButtonFinish(shape, interactionSource, secondaryFinish(MaterialTheme.colorScheme.surfaceContainerHigh))
+                } else {
+                    Modifier
+                },
+            )
             .semantics { if (loading) stateDescription = "处理中" },
         interactionSource = interactionSource,
         enabled = enabled && !loading,
         shape = shape,
         elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            containerColor = if (lit) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerLow,
             contentColor = MaterialTheme.colorScheme.onSurface,
-            disabledContainerColor = if (loading) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerLow,
-            disabledContentColor = if (loading) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
+            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
         ),
         contentPadding = PaddingValues(horizontal = if (compact) 12.dp else 20.dp, vertical = 4.dp),
     ) {
@@ -149,9 +315,9 @@ fun AppSecondaryButton(
 }
 
 /**
- * 全 App 现代危险警示按钮 (Pure Rose Convex Pill)
+ * 危险警示按钮 (Rose Soft Raised Pill)
  *
- * 使用主题 error / onError 实色，深浅色与禁用状态统一处理。
+ * 表面处理与主按钮一致（红色微渐变 + 受光 + 暗边 + 红色柔影），取主题 error / onError，深浅色统一处理。
  */
 @Composable
 fun AppDangerButton(
@@ -168,6 +334,8 @@ fun AppDangerButton(
     val haptics = LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
 
+    val error = MaterialTheme.colorScheme.error
+    val lit = enabled || loading
     Button(
         onClick = {
             AppHaptics.heavy(haptics)
@@ -176,18 +344,20 @@ fun AppDangerButton(
         modifier = modifier
             .minimumInteractiveComponentSize()
             .heightIn(min = height)
-            .clip(shape)
-            .pressFeedback(interactionSource)
+            .pressFeedback(interactionSource, pressedScale = AppButtonPressedScale)
+            .then(
+                if (lit) Modifier.appButtonFinish(shape, interactionSource, dangerFinish(error)) else Modifier,
+            )
             .semantics { if (loading) stateDescription = "处理中" },
         interactionSource = interactionSource,
         enabled = enabled && !loading,
         shape = shape,
         elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.error,
+            containerColor = if (lit) Color.Transparent else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
             contentColor = MaterialTheme.colorScheme.onError,
-            disabledContainerColor = if (loading) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
-            disabledContentColor = if (loading) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+            disabledContainerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
+            disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
         ),
         contentPadding = PaddingValues(horizontal = if (compact) 12.dp else 20.dp, vertical = 4.dp),
     ) {
@@ -219,6 +389,8 @@ fun AppInlineDangerButton(
     val bgColor = if (enabled || loading) ColorTokens.Red.container else MaterialTheme.colorScheme.surfaceContainerHigh
     val contentColor = if (enabled || loading) ColorTokens.Red.foreground else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
     val borderColor = if (enabled || loading) ColorTokens.Red.border else MaterialTheme.colorScheme.outlineVariant
+    // 与三级胶囊同源的顶部受光，只留一条细线，保持微胶囊的克制体量。
+    val topLight = Color.White.copy(alpha = if (isAppInDarkTheme()) 0.08f else 0.70f)
 
     Surface(
         onClick = {
@@ -226,6 +398,10 @@ fun AppInlineDangerButton(
             onClick()
         },
         modifier = modifier.pressFeedback(interactionSource)
+            .drawWithContent {
+                drawContent()
+                drawTopLight(topLight, size.minDimension / 2f)
+            }
             .semantics { if (loading) stateDescription = "处理中" },
         interactionSource = interactionSource,
         enabled = enabled && !loading,

@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.LocalShipping
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.runtime.Composable
@@ -42,6 +43,7 @@ import cn.pxyb.mycontrol.data.ApiException
 import cn.pxyb.mycontrol.data.ExternalApplicationLaunch
 import cn.pxyb.mycontrol.data.HomeQuickAction
 import cn.pxyb.mycontrol.data.TodoTask
+import cn.pxyb.mycontrol.ui.PlatformWebActivity
 import cn.pxyb.mycontrol.ui.components.dialog.AppConfirmDialog
 import cn.pxyb.mycontrol.ui.components.display.AppActionRow
 import cn.pxyb.mycontrol.ui.components.feedback.AppFeedbackBanner
@@ -255,6 +257,15 @@ fun OverviewScreen(
                         title = "校园服务",
                         icon = Icons.Outlined.School,
                         onClick = { onOpenWorkspace(WorkspaceDestination.Campus) },
+                    )
+                }
+            }
+            item(key = "pickup-identity-code") {
+                AppPanel {
+                    AppActionRow(
+                        title = "取件身份码",
+                        icon = Icons.Outlined.LocalShipping,
+                        onClick = { context.startActivity(PlatformWebActivity.createPickupCodeIntent(context)) },
                     )
                 }
             }

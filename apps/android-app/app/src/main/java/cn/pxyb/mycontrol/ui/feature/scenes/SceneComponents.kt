@@ -16,8 +16,6 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Nfc
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -37,6 +35,7 @@ import cn.pxyb.mycontrol.data.IotScene
 import cn.pxyb.mycontrol.data.IotSceneAction
 import cn.pxyb.mycontrol.ui.components.button.AppButton
 import cn.pxyb.mycontrol.ui.components.button.AppSecondaryButton
+import cn.pxyb.mycontrol.ui.components.layout.AppHeaderIconButton
 import cn.pxyb.mycontrol.ui.components.dialog.AppDialogForm
 import cn.pxyb.mycontrol.ui.components.dialog.AppConfirmDialog
 import cn.pxyb.mycontrol.ui.components.dialog.DialogInfoText
@@ -68,8 +67,19 @@ internal fun SceneCard(
                     Text(scene.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     Text("${scene.actionCount} 个设备动作", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                IconButton(onClick = onEdit, enabled = enabled && !busy) { Icon(Icons.Outlined.Edit, "编辑") }
-                IconButton(onClick = { pendingAction = "delete" }, enabled = enabled && !busy) { Icon(Icons.Outlined.DeleteOutline, "删除") }
+                AppHeaderIconButton(
+                    icon = Icons.Outlined.Edit,
+                    contentDescription = "编辑",
+                    onClick = onEdit,
+                    enabled = enabled && !busy,
+                )
+                AppHeaderIconButton(
+                    icon = Icons.Outlined.DeleteOutline,
+                    contentDescription = "删除",
+                    onClick = { pendingAction = "delete" },
+                    enabled = enabled && !busy,
+                    iconTint = MaterialTheme.colorScheme.error,
+                )
             }
             AppButton(
                 text = "执行场景",

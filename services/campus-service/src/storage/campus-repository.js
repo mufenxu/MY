@@ -574,6 +574,14 @@ export class CampusRepository {
     return result && Object.hasOwn(result, "value") ? result.value : result || null;
   }
 
+  async recordAutoReservationCandidate(userId, id, candidateIndex, owner, expectedUpdatedAt) {
+    const saved = await this.db.collection("auto_reservation_tasks").updateOne(
+      { id, user_id: userId, enabled: true, run_owner: owner, updated_at: expectedUpdatedAt },
+      { $set: { run_candidate_index: candidateIndex } }
+    );
+    return Boolean(saved?.matchedCount);
+  }
+
   async finishAutoReservationTask(userId, id, result, timestamp, owner = null, expectedUpdatedAt = null) {
     const saved = await this.db.collection("auto_reservation_tasks").updateOne(
       { id, user_id: userId, ...(owner ? { run_owner: owner, enabled: true } : {}),
@@ -583,6 +591,7 @@ export class CampusRepository {
           run_lock_until: null,
           run_owner: null,
           run_status: "finished",
+          run_candidate_index: null,
           last_run_at: timestamp,
           enabled: false,
           last_status: result.status,
@@ -591,6 +600,7 @@ export class CampusRepository {
           last_attempts: clone(result.attempts || []),
           last_reservation: clone(result.result || null),
           last_timings: clone(result.timings || null),
+          ...result.schedule,
           updated_at: timestamp
         }
       }
@@ -997,6 +1007,13 @@ export class MemoryCampusRepository {
     return clone(row);
   }
 
+  async recordAutoReservationCandidate(userId, id, candidateIndex, owner, expectedUpdatedAt) {
+    const row = this.autoReservationTasks.get(id);
+    if (!row?.enabled || row.user_id !== userId || row.run_owner !== owner || row.updated_at !== expectedUpdatedAt) return false;
+    row.run_candidate_index = candidateIndex;
+    return true;
+  }
+
   async finishAutoReservationTask(userId, id, result, timestamp, owner = null, expectedUpdatedAt = null) {
     const row = this.autoReservationTasks.get(id);
     if (!row || row.user_id !== userId || (owner && (row.run_owner !== owner || !row.enabled))
@@ -1005,6 +1022,7 @@ export class MemoryCampusRepository {
       run_lock_until: null,
       run_owner: null,
       run_status: "finished",
+      run_candidate_index: null,
       last_run_at: timestamp,
       enabled: false,
       last_status: result.status,
@@ -1013,6 +1031,7 @@ export class MemoryCampusRepository {
       last_attempts: clone(result.attempts || []),
       last_reservation: clone(result.result || null),
       last_timings: clone(result.timings || null),
+      ...result.schedule,
       updated_at: timestamp
     });
     return true;

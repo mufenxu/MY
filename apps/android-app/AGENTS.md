@@ -76,20 +76,20 @@
   - 页头操作：`AppSecondaryHeader` / `AppHeaderIconButton`
 ## 6. 统一按钮体系与操作规范 (Button System Specification)
 
-全 App 所有页面的按钮必须统一使用封装好的主题实色胶囊按钮族（位于 `ui/components/button/AppButtons.kt`），**严禁在任何业务界面裸写 Material 3 原生 `Button`、`FilledTonalButton`、`OutlinedButton`**。
+全 App 所有页面的按钮必须统一使用封装好的主题色柔光立体胶囊按钮族（位于 `ui/components/button/AppButtons.kt`），**严禁在任何业务界面裸写 Material 3 原生 `Button`、`FilledTonalButton`、`OutlinedButton`**。
 
 - **三级按钮体系选型准则**：
   1. **主行动按钮 (`AppButton`)**：
      - **视觉形态**：全圆角胶囊 `RoundedCornerShape(50)`，最小高度 `48.dp`；
-     - **实色表面**：使用 `colorScheme.primary` 实色；浅色为蓝底白字，深色为浅蓝底深字，文字取 `onPrimary`；
-     - **层次**：不添加阴影、高光或渐变描边；
-     - **纯净原则（坚决不泛白）**：**绝对禁止在按钮表面叠加半透明白色高光雾蒙层**，蓝白文字对比必须锋利纯正；
+     - **实色表面**：以 `colorScheme.primary` 为基色；浅色为蓝底白字，深色为浅蓝底深字，文字取 `onPrimary`；
+     - **层次（2026-12-06 定稿「柔光立体」）**：纵向微渐变（顶部略亮、底部略暗）+ 1dp 顶部受光细线 + 1.5dp 底部暗边 + 6dp 同色柔影。按下时柔影收拢至 1dp、受光与暗边同步减弱，并下沉 1dp、缩至 0.985。全部由 `AppButtons.kt` 私有的 `appButtonFinish` 统一绘制，业务页面不要另写一套；
+     - **纯净原则（坚决不泛白）**：仍然**禁止**在按钮表面叠加覆盖大面积的半透明白色高光雾层；受光只允许是 `appButtonFinish` 画的那条 1dp 顶部细线，蓝白文字对比必须锋利纯正；
      - **交互触觉**：内置 `pressFeedback` 轻微下压（最多 0.995 缩放 + 1dp 下移），松开平滑恢复，保留 `AppHaptics.tick` 微震动；
      - **状态集成**：直接支持 `loading = true` 与 `icon`；加载时保留操作文字、显示小进度图标并禁用重复提交，预留图标宽度保持尺寸一致，同时提供“处理中”的读屏状态。无需外层手写 `CircularProgressIndicator` 样板代码。
   2. **次要行动按钮 (`AppSecondaryButton`)**：
-     - 采用全圆角胶囊、中性 `surfaceContainerHigh` 实色底色，不加阴影或彩色渐变边框，用于“取消”、“查看说明”、“返回查询”、“写入 NFC”等次要操作，清爽通透，绝不发灰泛白。
+     - 采用全圆角胶囊、中性 `surfaceContainerHigh` 微渐变底色（顶部略亮），配 1dp 顶部受光、0.5dp 内侧发丝描边和 3dp 中性柔影，不加彩色渐变边框，用于“取消”、“查看说明”、“返回查询”、“写入 NFC”等次要操作，清爽通透，绝不发灰泛白。
   3. **危险/破坏性按钮 (`AppDangerButton`)**：
-     - 采用主题 `error` / `onError` 实色配对，用于“删除”、“撤销”、“清空”、“重置”等不可逆高危操作，警示明确、质感高级。
+     - 采用主题 `error` / `onError` 配对，表面处理与主按钮一致（红色微渐变 + 受光 + 暗边 + 红色柔影），用于“删除”、“撤销”、“清空”、“重置”等不可逆高危操作，警示明确、质感高级。
   4. **弹窗按钮配套**：
      - 弹窗内的操作按钮统一使用 `AppDialogPrimaryButton`、`AppDialogSecondaryButton`、`AppDialogDangerButton`，底层已全量委托映射至上述三级胶囊按钮。
      - 注意这三个符号位于同包的 **`ui/components/button/AppDialogButtons.kt`**（不是 `AppButtons.kt`）；`AppButtons.kt` 只放三级胶囊主体与行内危险微胶囊。
@@ -99,7 +99,7 @@
 
 - **按钮设计红线**：
   - **严禁**使用直角、小圆角（如 8dp/10dp/12dp）或方形按钮，必须保持 `RoundedCornerShape(50)` 胶囊圆角；
-  - **严禁**在按钮表面覆盖白色渐变雾层导致表面泛白起雾；
+  - **严禁**在按钮表面覆盖白色渐变雾层导致表面泛白起雾（`appButtonFinish` 绘制的 1dp 顶部受光细线不在此列）；
   - **严禁**在业务页面私自使用原生 `Button(...)`、`OutlinedButton(...)` 拼凑粗糙按钮。
 
 - **表单与选择**：输入框统一使用 `AppTextField`，采用外置标签与图标、主题实色表面和轻阴影；单行使用全圆角胶囊，多行使用 24dp 圆角，默认无描边，聚焦与错误时显示对应描边。日期、时间等弹出选择器的入口使用 `AppPickerField`，采用 16dp 圆角、主题字段底色（`surfaceContainerLow`）且无描边，右侧箭头装在圆形底衬里，传入 `expanded = true` 时箭头旋转 180° 并切到主色浅底，不要用禁用输入框包裹点击事件；`AppSelectField` 展开后是共享底部滚轮弹层（复用 `AppWheelPicker`），居中项主色加粗、其 `detail` 显示在滚轮下方，点「完成」才写入选中值，点空白处或返回键关闭即放弃；选项行保留单选语义。弹窗不叠加白色高光，按钮区间距为 12dp。
@@ -136,7 +136,8 @@
 - **严禁直角与彩色边框**：不新增直角面板、彩色粗边框或高饱和度投影。
 - **严禁私造与裸写按钮**：严禁在任何业务页面直接使用 Material 3 原生 `Button`、`FilledTonalButton`、`OutlinedButton`；严禁使用直角或方形按键，所有按钮必须统一引用 `AppButton`、`AppSecondaryButton` 或 `AppDangerButton`。
 - **严禁按钮表面泛白**：严禁在按钮上方覆盖半透明白色反光雾层，确保科技蓝纯净通透。
-- **纯文字操作的现状说明**：内部 `TextButton` 仍用于少量行内文字操作，当前**尚未**封装对应的胶囊化纯文字组件。这属于已知技术债：新增纯文字操作请优先复用 `AppSecondaryButton` 或 `AppInlineDangerButton`；确需行内纯文字入口时，暂沿用现有 `TextButton` 写法，**不要**自行新造第四套按钮样式，也不要直接补丁式扩展 `AppButtons.kt`。
+- **行内文字与图标操作的口径**（2026-12-06 收口）：业务页面**不再使用** Material 3 原生 `TextButton` / `IconButton`。行内文字操作用 `AppSecondaryButton(compact = true, height = 36.dp)`（需要主次时主操作用 `AppButton` 同参数，破坏性操作用 `AppDangerButton` 同参数或 `AppInlineDangerButton`）；行内图标操作（编辑、删除、添加等）用 `AppHeaderIconButton`，删除类传 `iconTint = MaterialTheme.colorScheme.error`。仅两处例外保留原生 `IconButton`：输入框内部的清除/可见图标（应封装在 `AppTextField` 内），以及压在深色取景背景上的扫码登录返回键。
+- **筛选标签**：统一用 `ui/components/filter/AppFilterChip`，不要在页面里裸写 Material 3 原生 `FilterChip`。
 - **严禁页面内部重复调用 `statusBarsPadding()`**。
 - **严禁混用状态跳转与路由栈**：二级路由必须登记在 `parentTabForSubScreen`。
 - **领域状态必须自带 StateHolder**：`AppUiState` 只保留跨界面共享的会话与导航字段；单一业务域的数据、加载标记与忙碌标记放进 `ui/feature/<域>/` 下继承 `FeatureStateHolder` 的状态类，界面订阅该域的 `xxxState`，不要从大状态里读平铺字段。新增或迁移领域时照 `GitHubProjectsStateHolder` 的写法：私有 `mutableState`、`loadXxx()` 带 `canRequest` 守卫、失败经 `handleRequestFailure` 触发会话失效、`clearPendingState` 复位忙碌标记。领域状态搬出 `AppUiState` 后，界面投影改为显式接收该域状态（`toXxxUiState(domain: XxxUiState)`），并在 `AppViewModel` 用带 `source` 参数的 `deriveState` 组合派生；不要再把领域字段拷回大状态做中转。

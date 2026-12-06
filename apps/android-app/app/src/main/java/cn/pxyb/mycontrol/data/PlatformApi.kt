@@ -1301,7 +1301,14 @@ internal fun JSONObject.toCampusAutoReservationTask(): CampusAutoReservationTask
                     conflict = obj.optBoolean("conflict", false),
                     transient = obj.optBoolean("transient", false),
                     attempt = obj.optInt("attempt", 1),
-                    message = obj.optString("message").ifBlank { null },
+                    message = obj.nullableString("message"),
+                    code = obj.nullableString("code"),
+                    errorStatus = obj.optionalInt("errorStatus"),
+                    uncertain = obj.optBoolean("uncertain"),
+                    startedAt = obj.nullableString("startedAt"),
+                    requestedAt = obj.nullableString("requestedAt"),
+                    requestDurationMs = obj.nullableString("requestDurationMs")?.toLongOrNull(),
+                    retryDelayMs = obj.nullableString("retryDelayMs")?.toLongOrNull(),
                 )
             )
         }
@@ -1317,6 +1324,7 @@ internal fun JSONObject.toCampusAutoReservationTask(): CampusAutoReservationTask
     }
     val statusText = optString("statusText").ifBlank { campusAutoReservationStatusText(status) }
     val reservationObject = optJSONObject("lastReservation")
+    val timings = optJSONObject("lastTimings")
     return CampusAutoReservationTask(
         id = optString("id"),
         name = optString("name"),
@@ -1337,6 +1345,8 @@ internal fun JSONObject.toCampusAutoReservationTask(): CampusAutoReservationTask
         lastCandidateIndex = optIntOrNull("lastCandidateIndex"),
         lastRunAt = nullableString("lastRunAt"),
         lastAttempts = attempts,
+        lastFirstRequestAt = timings?.nullableString("firstRequestAt"),
+        lastFirstRequestDelayMs = timings?.nullableString("firstRequestDelayMs")?.toLongOrNull(),
         lastReservation = reservationObject?.let {
             CampusAutoReservationRecord(
                 id = it.optString("id", it.optString("order_id", it.optString("orderId", ""))),

@@ -26,7 +26,6 @@ import androidx.compose.material.icons.outlined.EventAvailable
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -65,6 +64,7 @@ import cn.pxyb.mycontrol.ui.components.input.AppSelectOption
 import cn.pxyb.mycontrol.ui.components.layout.AppHeaderIconButton
 import cn.pxyb.mycontrol.ui.components.layout.AppPageHorizontalPadding
 import cn.pxyb.mycontrol.ui.components.layout.AppPanel
+import cn.pxyb.mycontrol.ui.components.filter.AppFilterChip
 import cn.pxyb.mycontrol.ui.components.filter.AppSegmentedControl
 import cn.pxyb.mycontrol.ui.components.layout.AppSubPage
 import cn.pxyb.mycontrol.ui.components.layout.adaptiveGridColumnCount
@@ -720,7 +720,7 @@ internal fun LibrarySeatReservationScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         state.dates.forEach { date ->
-                            FilterChip(
+                            AppFilterChip(
                                 selected = selectedDate == date,
                                 onClick = {
                                     clearQuerySelection()
@@ -728,7 +728,7 @@ internal fun LibrarySeatReservationScreen(
                                     selectedAreaId = ""
                                     selectedSeatId = ""
                                 },
-                                label = { Text(formatSeatDateLabel(date), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                label = formatSeatDateLabel(date),
                             )
                         }
                     }
@@ -758,15 +758,15 @@ internal fun LibrarySeatReservationScreen(
                         quickDurationOptions = emptyList(),
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
+                        AppFilterChip(
                             selected = wantWindow,
                             onClick = { clearQuerySelection(); wantWindow = !wantWindow },
-                            label = { Text("靠窗") },
+                            label = "靠窗",
                         )
-                        FilterChip(
+                        AppFilterChip(
                             selected = wantPower,
                             onClick = { clearQuerySelection(); wantPower = !wantPower },
-                            label = { Text("电源") },
+                            label = "电源",
                         )
                     }
                     Row(

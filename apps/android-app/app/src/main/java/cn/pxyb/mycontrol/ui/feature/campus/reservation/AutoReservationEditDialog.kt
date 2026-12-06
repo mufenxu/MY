@@ -50,7 +50,9 @@ import cn.pxyb.mycontrol.ui.components.feedback.AppFeedbackType
 import cn.pxyb.mycontrol.ui.components.picker.AppDatePickerModal
 import cn.pxyb.mycontrol.ui.components.picker.AppTimePickerModal
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import cn.pxyb.mycontrol.ui.components.layout.AppInsetPanel
 import cn.pxyb.mycontrol.ui.components.display.AppSwitchRow
@@ -68,14 +70,21 @@ internal fun AutoReservationEditDialog(
     onDismiss: () -> Unit,
     onSave: (CampusAutoReservationTask) -> Unit,
 ) {
-    val today = remember { LocalDate.now(ZoneId.of("Asia/Shanghai")) }
+    val now = remember { ZonedDateTime.now(ZoneId.of("Asia/Shanghai")) }
+    val today = now.toLocalDate()
+    val nextOpeningDate = if (now.toLocalTime() < campusLibroomAutoOpenTime) today else today.plusDays(1)
     var name by rememberSaveable { mutableStateOf(task?.name ?: "研讨间自动预约任务") }
     var enabled by rememberSaveable { mutableStateOf(task?.enabled ?: true) }
     var reservationDate by rememberSaveable {
-        mutableStateOf(task?.reservationDate?.ifBlank { null } ?: today.plusDays(3).format(DateTimeFormatter.ISO_LOCAL_DATE))
+        mutableStateOf(task?.reservationDate?.ifBlank { null }
+            ?: nextOpeningDate.plusDays(CAMPUS_LIBROOM_AUTO_ADVANCE_DAYS).toString())
     }
     var executeDate by rememberSaveable {
-        mutableStateOf(task?.executeDate?.ifBlank { null } ?: defaultAutoReservationExecuteDate(reservationDate, today))
+        val savedDate = task?.executeDate?.ifBlank { null }
+        val earliest = runCatching { LocalDate.parse(reservationDate).minusDays(CAMPUS_LIBROOM_AUTO_ADVANCE_DAYS) }.getOrNull()
+        mutableStateOf(if (savedDate == null || (earliest != null && savedDate < earliest.toString())) {
+            defaultAutoReservationExecuteDate(reservationDate, today)
+        } else savedDate)
     }
     var executeTime by rememberSaveable { mutableStateOf(task?.executeTime?.ifBlank { null } ?: "07:00") }
     var title by rememberSaveable { mutableStateOf(task?.title?.ifBlank { null } ?: "个人课程研读与学习") }
@@ -210,8 +219,13 @@ internal fun AutoReservationEditDialog(
                             validationError = "请选择有效的预约目标日期和任务运行日期"
                             return@AppDialogPrimaryButton
                         }
-                        if (runDate.isBefore(targetDate.minusDays(3)) || runDate.isAfter(targetDate)) {
-                            validationError = "运行日期必须在预约目标日期前 3 天至预约当天内"
+                        if (runDate.isBefore(targetDate.minusDays(CAMPUS_LIBROOM_AUTO_ADVANCE_DAYS)) || runDate.isAfter(targetDate)) {
+                            validationError = "运行日期必须在预约目标日期前 2 天至预约当天内"
+                            return@AppDialogPrimaryButton
+                        }
+                        val runTime = runCatching { LocalTime.parse(executeTime.trim()) }.getOrNull()
+                        if (runTime == null || runTime < campusLibroomAutoOpenTime || runTime >= campusLibroomAutoCloseTime) {
+                            validationError = "运行时间需在北京时间 07:00 至 23:00 开放期间"
                             return@AppDialogPrimaryButton
                         }
                         if (!saveAsDraft && enabled && runDate.isBefore(LocalDate.now(ZoneId.of("Asia/Shanghai")))) {

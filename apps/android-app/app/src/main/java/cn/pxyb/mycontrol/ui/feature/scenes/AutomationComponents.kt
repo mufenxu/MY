@@ -18,8 +18,6 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -48,6 +46,7 @@ import cn.pxyb.mycontrol.ui.components.filter.AppChoiceRow
 import cn.pxyb.mycontrol.ui.components.filter.AppFilterChip
 import cn.pxyb.mycontrol.ui.components.input.AppSwitch
 import cn.pxyb.mycontrol.ui.components.input.AppTextField
+import cn.pxyb.mycontrol.ui.components.layout.AppHeaderIconButton
 import cn.pxyb.mycontrol.ui.components.layout.AppPanel
 import cn.pxyb.mycontrol.ui.theme.ColorTokens
 import cn.pxyb.mycontrol.util.DateTimeUtils.formatLocalDateTime
@@ -93,8 +92,19 @@ internal fun AutomationRuleCard(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                IconButton(onClick = onEdit, enabled = !busy) { Icon(Icons.Outlined.Edit, contentDescription = "编辑规则") }
-                IconButton(onClick = { confirmDelete = true }, enabled = !busy) { Icon(Icons.Outlined.DeleteOutline, contentDescription = "删除规则") }
+                AppHeaderIconButton(
+                    icon = Icons.Outlined.Edit,
+                    contentDescription = "编辑规则",
+                    onClick = onEdit,
+                    enabled = !busy,
+                )
+                AppHeaderIconButton(
+                    icon = Icons.Outlined.DeleteOutline,
+                    contentDescription = "删除规则",
+                    onClick = { confirmDelete = true },
+                    enabled = !busy,
+                    iconTint = MaterialTheme.colorScheme.error,
+                )
             }
         }
     }

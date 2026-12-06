@@ -17,7 +17,6 @@ import androidx.compose.material.icons.outlined.Apartment
 import androidx.compose.material.icons.outlined.Chair
 import androidx.compose.material.icons.outlined.MeetingRoom
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -40,6 +39,7 @@ import cn.pxyb.mycontrol.data.CampusFreeClassroomOption
 import cn.pxyb.mycontrol.data.CampusFreeClassroomRoom
 import cn.pxyb.mycontrol.data.CampusSectionTime
 import cn.pxyb.mycontrol.ui.components.button.AppButton
+import cn.pxyb.mycontrol.ui.components.filter.AppFilterChip
 import cn.pxyb.mycontrol.ui.components.display.AppIconTile
 import cn.pxyb.mycontrol.ui.components.display.AppSectionHeader
 import cn.pxyb.mycontrol.ui.components.feedback.AppEmptyState
@@ -247,10 +247,10 @@ private fun FreeClassroomFilters(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 listOf("今天", "明天", "后天").forEachIndexed { index, label ->
-                    FilterChip(
+                    AppFilterChip(
                         selected = dayplus == index,
                         onClick = { onDayChange(index) },
-                        label = { Text(label) },
+                        label = label,
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -279,10 +279,10 @@ private fun FreeClassroomFilters(
                         "下午" to (6..10).toList(),
                         "晚上" to listOf(11, 12),
                     ).forEach { (label, sections) ->
-                        FilterChip(
+                        AppFilterChip(
                             selected = sectionsFromMask(sectionMask) == sections,
                             onClick = { onPreset(sections) },
-                            label = { Text(label) },
+                            label = label,
                             modifier = Modifier.weight(1f),
                         )
                     }

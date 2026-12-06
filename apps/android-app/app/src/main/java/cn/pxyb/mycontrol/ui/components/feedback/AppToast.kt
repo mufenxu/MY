@@ -16,7 +16,6 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -26,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import cn.pxyb.mycontrol.ui.components.button.AppSecondaryButton
 import cn.pxyb.mycontrol.ui.theme.Forest
 import cn.pxyb.mycontrol.ui.theme.isAppInDarkTheme
 
@@ -88,7 +88,7 @@ fun AppToast(
                 modifier = Modifier.weight(1f, fill = false),
             )
             if (onRetry != null) {
-                TextButton(onClick = onRetry) { Text("重试") }
+                AppSecondaryButton(text = "重试", onClick = onRetry, compact = true, height = 36.dp)
             }
             if (onDismiss != null) {
                 IconButton(onClick = onDismiss) {

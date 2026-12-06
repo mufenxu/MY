@@ -680,7 +680,8 @@ test("maps upstream failures without exposing credentials", async () => {
       areaId: 9, date: "2026-08-26", startTime: "09:00", endTime: "11:00",
       title: "个人学习", content: "阅读", mobile: "13800138000"
     }, { now: new Date("2026-08-23T08:00:00+08:00") }),
-    (error) => error.status === 409 && error.code === "LIBROOM_UPSTREAM_REJECTED" && !String(error.message).includes("member-token")
+    (error) => error.status === 409 && error.code === "LIBROOM_UPSTREAM_REJECTED"
+      && error.details?.slotOccupied === true && !String(error.message).includes("member-token")
   );
 });
 

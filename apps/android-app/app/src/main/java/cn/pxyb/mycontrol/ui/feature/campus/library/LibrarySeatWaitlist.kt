@@ -20,7 +20,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.NotificationsActive
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -46,6 +45,7 @@ import cn.pxyb.mycontrol.ui.components.button.AppDangerButton
 import cn.pxyb.mycontrol.ui.components.button.AppDialogPrimaryButton
 import cn.pxyb.mycontrol.ui.components.button.AppDialogSecondaryButton
 import cn.pxyb.mycontrol.ui.components.button.AppSecondaryButton
+import cn.pxyb.mycontrol.ui.components.filter.AppFilterChip
 import cn.pxyb.mycontrol.ui.components.dialog.AppConfirmDialog
 import cn.pxyb.mycontrol.ui.components.dialog.AppDialog
 import cn.pxyb.mycontrol.ui.components.display.AppSectionHeader
@@ -181,18 +181,18 @@ internal fun LibrarySeatWaitlistPanel(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                FilterChip(
+                AppFilterChip(
                     selected = selectionMode == "range",
                     onClick = { selectionMode = "range" },
-                    label = { Text("座位范围") },
+                    label = "座位范围",
                 )
-                FilterChip(
+                AppFilterChip(
                     selected = selectionMode == "specified",
                     onClick = {
                         selectionMode = "specified"
                         openSeatDialog()
                     },
-                    label = { Text("指定 1-45 号座位") },
+                    label = "指定 1-45 号座位",
                 )
             }
             AppTimeRangePicker(
@@ -216,10 +216,10 @@ internal fun LibrarySeatWaitlistPanel(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 state.dates.forEach { date ->
-                    FilterChip(
+                    AppFilterChip(
                         selected = selectedDate == date,
                         onClick = { onDateSelected(date) },
-                        label = { Text(formatSeatDateLabel(date), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        label = formatSeatDateLabel(date),
                     )
                 }
             }

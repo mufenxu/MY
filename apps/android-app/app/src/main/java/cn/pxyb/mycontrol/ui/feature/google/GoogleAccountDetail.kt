@@ -22,10 +22,8 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Unarchive
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,6 +37,7 @@ import cn.pxyb.mycontrol.ui.components.dialog.AppDialog
 import cn.pxyb.mycontrol.ui.components.dialog.AppDialogSize
 import cn.pxyb.mycontrol.ui.components.display.AppStatusBadge
 import cn.pxyb.mycontrol.ui.components.feedback.AppEmptyState
+import cn.pxyb.mycontrol.ui.components.button.AppSecondaryButton
 import cn.pxyb.mycontrol.ui.components.layout.AppHeaderIconButton
 
 @Composable
@@ -175,10 +174,14 @@ internal fun GoogleAccountDetail(
                     Text("邮箱别名", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     Text("候选地址需要手动确认，不能保证第三方服务接受。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                TextButton(onClick = onAddAlias, enabled = !busy) {
-                    Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Text("添加")
-                }
+                AppSecondaryButton(
+                    text = "添加",
+                    onClick = onAddAlias,
+                    icon = Icons.Outlined.Add,
+                    enabled = !busy,
+                    compact = true,
+                    height = 36.dp,
+                )
             }
             if (account.aliases.isEmpty()) {
                 AppEmptyState("暂无别名", detail = "可以添加一个 Gmail +tag 候选地址。")

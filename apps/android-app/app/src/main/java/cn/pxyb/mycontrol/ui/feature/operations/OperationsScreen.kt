@@ -27,7 +27,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,6 +48,7 @@ import cn.pxyb.mycontrol.data.ResourceExpiry
 import cn.pxyb.mycontrol.data.ServiceInfo
 import cn.pxyb.mycontrol.ui.components.button.AppButton
 import cn.pxyb.mycontrol.ui.components.button.AppNotificationButton
+import cn.pxyb.mycontrol.ui.components.button.AppSecondaryButton
 import cn.pxyb.mycontrol.ui.components.dialog.AppConfirmDialog
 import cn.pxyb.mycontrol.ui.components.dialog.AppDialogForm
 import cn.pxyb.mycontrol.ui.components.display.AppActionRow
@@ -698,19 +698,31 @@ private fun OperationsIncidentCard(
                 }
                 AppStatusBadge(incident.status)
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = onNote, enabled = canOperate) {
-                    Icon(Icons.Outlined.EditNote, null, modifier = Modifier.size(17.dp))
-                    Text("记录")
-                }
-                TextButton(onClick = onMute, enabled = canOperate) {
-                    Icon(Icons.AutoMirrored.Outlined.VolumeOff, null, modifier = Modifier.size(17.dp))
-                    Text("静音 1 小时")
-                }
-                TextButton(onClick = onResolve, enabled = canOperate) {
-                    Icon(Icons.Outlined.CheckCircle, null, modifier = Modifier.size(17.dp))
-                    Text("解决")
-                }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AppSecondaryButton(
+                    text = "记录",
+                    onClick = onNote,
+                    icon = Icons.Outlined.EditNote,
+                    enabled = canOperate,
+                    compact = true,
+                    height = 36.dp,
+                )
+                AppSecondaryButton(
+                    text = "静音 1 小时",
+                    onClick = onMute,
+                    icon = Icons.AutoMirrored.Outlined.VolumeOff,
+                    enabled = canOperate,
+                    compact = true,
+                    height = 36.dp,
+                )
+                AppButton(
+                    text = "解决",
+                    onClick = onResolve,
+                    icon = Icons.Outlined.CheckCircle,
+                    enabled = canOperate,
+                    compact = true,
+                    height = 36.dp,
+                )
             }
         }
     }

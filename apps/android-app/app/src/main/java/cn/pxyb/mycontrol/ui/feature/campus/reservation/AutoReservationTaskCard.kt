@@ -29,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,12 +49,20 @@ import cn.pxyb.mycontrol.ui.components.display.AppStatusSemantic
 import cn.pxyb.mycontrol.ui.components.input.AppSwitch
 import cn.pxyb.mycontrol.ui.theme.ColorTokens
 import cn.pxyb.mycontrol.util.DateTimeUtils.formatPlatformTime
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import cn.pxyb.mycontrol.ui.components.layout.AppPanel
 import cn.pxyb.mycontrol.ui.components.layout.AppInsetPanel
 import cn.pxyb.mycontrol.ui.components.display.AppIconTile
 import cn.pxyb.mycontrol.ui.components.display.AppDivider
+
+private val reservationAttemptTime = DateTimeFormatter.ofPattern("HH:mm:ss.SSS")
+    .withZone(ZoneId.of("Asia/Shanghai"))
+
+private fun String.toReservationAttemptTime(): String? =
+    runCatching { reservationAttemptTime.format(Instant.parse(this)) }.getOrNull()
 
 @Composable
 internal fun AutoTaskCard(
@@ -90,6 +99,7 @@ internal fun AutoTaskCard(
     }
     val terminalStatus = task.status in setOf("succeeded", "failed", "auth_required", "expired", "invalid", "disabled", "unconfirmed", "stopped")
     var confirmEnable by remember { mutableStateOf(false) }
+    var attemptsExpanded by rememberSaveable(task.id, task.lastRunAt) { mutableStateOf(false) }
 
     AppPanel {
         Column(
@@ -264,7 +274,17 @@ internal fun AutoTaskCard(
                 task.lastStatus == "expired" -> "任务已过期：${task.lastMessage ?: "预约目标日期已结束"}"
                 task.lastStatus == "invalid" -> "任务配置无效：${task.lastMessage ?: "请重新编辑任务"}"
                 task.lastStatus == "auth_required" -> "需重新登录学校账号：${task.lastMessage ?: "请重新登录后再试"}"
+                task.lastStatus == "unconfirmed" -> "结果待确认：${task.lastMessage ?: "请查看学校预约记录"}"
+                task.lastStatus == "stopped" -> task.lastMessage ?: "任务已停止"
                 else -> "最近执行未成功：${task.lastMessage ?: "未返回原因"}"
+            }
+            val firstRequest = task.lastFirstRequestAt?.toReservationAttemptTime()
+            val firstRequestText = when {
+                firstRequest != null -> "首次提交（北京时间）$firstRequest" +
+                    (task.lastFirstRequestDelayMs?.let { " · 较计划延迟 ${it} 毫秒" } ?: "")
+                task.lastAttempts.any { it.startedAt != null } && task.lastAttempts.none { it.requestedAt != null } ->
+                    "首次提交未发出"
+                else -> null
             }
             val resultAccent = when {
                 task.lastStatus == "succeeded" -> ColorTokens.Green
@@ -301,43 +321,58 @@ internal fun AutoTaskCard(
                             text = resultText,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis,
                         )
+                        firstRequestText?.let {
+                            Text(
+                                text = it,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }
 
-            // 最近尝试明细
             if (task.lastAttempts.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "最近尝试",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontWeight = FontWeight.SemiBold,
-                    )
+                AppSecondaryButton(
+                    text = if (attemptsExpanded) "收起执行明细" else "查看执行明细（${task.lastAttempts.size} 次）",
+                    onClick = { attemptsExpanded = !attemptsExpanded },
+                )
+                if (attemptsExpanded) {
                     AppInsetPanel {
                         Column(
                             modifier = Modifier.padding(12.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            task.lastAttempts.take(4).forEach { attempt ->
+                            task.lastAttempts.forEach { attempt ->
                                 val attemptResult = when {
                                     attempt.status == "succeeded" -> "成功"
+                                    attempt.uncertain -> "结果待确认"
                                     attempt.conflict -> "已占用"
-                                    attempt.transient -> "系统繁忙，已重试"
+                                    attempt.code == "LIBROOM_NOT_OPEN" -> "学校尚未开放"
+                                    attempt.code == "LIBROOM_BUSY" -> "学校繁忙"
+                                    attempt.code == "LIBROOM_RATE_LIMITED" || attempt.errorStatus == 429 -> "请求受限"
+                                    attempt.code == "UPSTREAM_CAPACITY_EXCEEDED" -> "平台请求额度已满"
+                                    attempt.code == "LIBROOM_TASK_STOPPED" -> "任务已停止"
+                                    attempt.errorStatus == 401 || attempt.errorStatus == 403 -> "学校会话失效"
+                                    attempt.transient -> "暂时无法受理"
                                     else -> "失败"
                                 }
+                                val requestInfo = buildList {
+                                    attempt.requestedAt?.toReservationAttemptTime()?.let { add("提交 $it") }
+                                    if (attempt.requestedAt == null && attempt.startedAt != null) add("本次未发出预约提交")
+                                    attempt.requestDurationMs?.let { add("响应耗时 ${it} 毫秒") }
+                                    attempt.retryDelayMs?.let { add("安排等待 ${it} 毫秒") }
+                                }.joinToString(" · ")
                                 val attemptDot = when {
                                     attempt.status == "succeeded" -> ColorTokens.Green.foreground
-                                    attempt.conflict -> ColorTokens.Amber.foreground
+                                    attempt.conflict || attempt.uncertain -> ColorTokens.Amber.foreground
                                     attempt.transient -> ColorTokens.Blue.foreground
                                     else -> ColorTokens.Red.foreground
                                 }
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
+                                    verticalAlignment = Alignment.Top,
                                     horizontalArrangement = Arrangement.spacedBy(7.dp),
                                 ) {
                                     Box(
@@ -346,22 +381,20 @@ internal fun AutoTaskCard(
                                             .clip(CircleShape)
                                             .background(attemptDot),
                                     )
-                                    Text(
-                                        text = "候选 ${attempt.candidateIndex + 1} · 第 ${attempt.attempt} 次 · $attemptResult${attempt.message?.let { "：$it" } ?: ""}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f),
-                                    )
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            text = "候选 ${attempt.candidateIndex + 1} · 第 ${attempt.attempt} 次 · $attemptResult",
+                                            style = MaterialTheme.typography.labelSmall,
+                                        )
+                                        listOfNotNull(attempt.message, requestInfo.ifBlank { null }).forEach { detail ->
+                                            Text(
+                                                text = detail,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
                                 }
-                            }
-                            if (task.lastAttempts.size > 4) {
-                                Text(
-                                    text = "其余 ${task.lastAttempts.size - 4} 次尝试已省略",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
                             }
                         }
                     }

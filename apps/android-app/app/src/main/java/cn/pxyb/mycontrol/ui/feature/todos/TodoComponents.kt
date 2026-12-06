@@ -16,8 +16,6 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,6 +37,7 @@ import cn.pxyb.mycontrol.ui.components.input.AppPickerField
 import cn.pxyb.mycontrol.ui.components.input.AppTextField
 import cn.pxyb.mycontrol.ui.components.interaction.AppSwipeAction
 import cn.pxyb.mycontrol.ui.components.interaction.AppSwipeActions
+import cn.pxyb.mycontrol.ui.components.layout.AppHeaderIconButton
 import cn.pxyb.mycontrol.ui.components.picker.AppDatePickerModal
 import cn.pxyb.mycontrol.ui.components.picker.AppTimePickerModal
 import cn.pxyb.mycontrol.ui.theme.ColorTokens
@@ -66,18 +65,22 @@ internal fun TodoCard(task: TodoTask, onToggle: (String) -> Unit, onEdit: () -> 
         title = task.title,
         subtitle = todoMeta(task),
         leading = {
-            IconButton(onClick = { onToggle(task.id) }) {
-                Icon(
-                    if (task.completed) Icons.Outlined.CheckCircle else Icons.Outlined.Schedule,
-                    if (task.completed) "标记未完成" else "标记完成",
-                    tint = if (task.completed) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary,
-                )
-            }
+            AppHeaderIconButton(
+                icon = if (task.completed) Icons.Outlined.CheckCircle else Icons.Outlined.Schedule,
+                contentDescription = if (task.completed) "标记未完成" else "标记完成",
+                onClick = { onToggle(task.id) },
+                iconTint = if (task.completed) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary,
+            )
         },
         trailing = {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            IconButton(onClick = onEdit) { Icon(Icons.Outlined.Edit, "编辑") }
-            IconButton(onClick = { onDelete(task.id) }) { Icon(Icons.Outlined.DeleteOutline, "删除") }
+                AppHeaderIconButton(icon = Icons.Outlined.Edit, contentDescription = "编辑", onClick = onEdit)
+                AppHeaderIconButton(
+                    icon = Icons.Outlined.DeleteOutline,
+                    contentDescription = "删除",
+                    onClick = { onDelete(task.id) },
+                    iconTint = MaterialTheme.colorScheme.error,
+                )
             }
         }
     ) }

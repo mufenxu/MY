@@ -16,8 +16,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -189,12 +187,12 @@ fun ScenesScreen(
                 title = "条件自动化",
                 subtitle = "${rules.size} 条真实规则，由 IoT 服务执行并审计",
                 trailing = {
-                    IconButton(
+                    AppHeaderIconButton(
+                        icon = Icons.Outlined.Add,
+                        contentDescription = "新建自动化规则",
                         onClick = { addingRule = true },
                         enabled = !state.offlineMode && state.iot?.devices.orEmpty().isNotEmpty() && scenes.isNotEmpty(),
-                    ) {
-                        Icon(Icons.Outlined.Add, contentDescription = "新建自动化规则")
-                    }
+                    )
                 },
             )
         }

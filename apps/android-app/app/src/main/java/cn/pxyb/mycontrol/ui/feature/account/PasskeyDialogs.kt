@@ -10,8 +10,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import cn.pxyb.mycontrol.data.PlatformPasskey
 import cn.pxyb.mycontrol.ui.components.button.AppDialogPrimaryButton
 import cn.pxyb.mycontrol.ui.components.button.AppDialogSecondaryButton
+import cn.pxyb.mycontrol.ui.components.layout.AppHeaderIconButton
 import cn.pxyb.mycontrol.ui.components.dialog.AppDialog
 import cn.pxyb.mycontrol.ui.components.dialog.AppDialogForm
 import cn.pxyb.mycontrol.ui.components.dialog.DialogInfoText
@@ -92,16 +91,13 @@ internal fun PasskeyListDialog(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
-                                IconButton(
+                                AppHeaderIconButton(
+                                    icon = Icons.Outlined.DeleteOutline,
+                                    contentDescription = "删除 ${passkey.name}",
                                     onClick = { onDelete(passkey) },
                                     enabled = state.busyAction == null,
-                                ) {
-                                    Icon(
-                                        Icons.Outlined.DeleteOutline,
-                                        contentDescription = "删除 ${passkey.name}",
-                                        tint = MaterialTheme.colorScheme.error,
-                                    )
-                                }
+                                    iconTint = MaterialTheme.colorScheme.error,
+                                )
                             }
                         }
                     }

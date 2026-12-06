@@ -1,8 +1,10 @@
 import {
   autoReservationRunPlan,
   autoReservationRunAtMs,
+  LIBROOM_AUTO_RESERVATION_CLOSE_TIME,
   LIBROOM_AUTO_RESERVATION_RETRY_WINDOW_MS,
   executeAutoReservationCandidates,
+  localDateForTimeZone,
   normalizeAutoReservationTaskInput
 } from "../lib/libroom-auto-reservation.js";
 import {
@@ -637,8 +639,9 @@ export function createReservationService({
       statusText: autoReservationStatusText(status),
       nextRunAt: status === "waiting" ? plan.nextRunAt : null,
       reservationDate: row.reservationDate || row.startDate || null,
-      executeDate: row.executeDate || row.execute_date || row.runDate || row.run_date || null,
-      executeTime: row.executeTime,
+      executeDate: row.enabled && plan.state !== "invalid" ? plan.executeDate
+        : row.executeDate || row.execute_date || row.runDate || row.run_date || null,
+      executeTime: row.enabled && plan.state !== "invalid" ? plan.executeTime : row.executeTime,
       candidates: Array.isArray(row.candidates) ? row.candidates : [],
       title: row.title,
       content: row.content,
@@ -666,6 +669,7 @@ export function createReservationService({
       last_run_key: null,
       run_lock_until: null,
       run_status: null,
+      run_candidate_index: null,
       last_run_at: null,
       last_status: null,
       last_message: null,
@@ -711,6 +715,7 @@ export function createReservationService({
         run_lock_until: null,
         run_owner: null,
         run_status: null,
+        run_candidate_index: null,
         last_run_started_at: null
       } : normalized,
       timestamp
@@ -735,7 +740,7 @@ export function createReservationService({
     const items = [
       { key: "任务", value: String(task?.name || "") },
       { key: "目标日期", value: targetDate },
-      { key: "运行时间", value: `${task?.executeDate || ""} ${task?.executeTime || ""}`.trim() }
+      { key: "运行时间", value: `${result?.schedule?.executeDate || task?.executeDate || ""} ${result?.schedule?.executeTime || task?.executeTime || ""}`.trim() }
     ];
     if (Number.isInteger(result?.candidateIndex) && result.candidateIndex >= 0) {
       items.push({ key: "命中候选", value: `第 ${result.candidateIndex + 1} 个` });
@@ -880,42 +885,48 @@ export function createReservationService({
     let result;
     let prepared;
     const scheduledAtMs = autoReservationRunAtMs(task, now);
-    const deadlineMs = Date.now() + LIBROOM_AUTO_RESERVATION_RETRY_WINDOW_MS;
+    const closeAtMs = Date.parse(`${localDateForTimeZone(now)}T${LIBROOM_AUTO_RESERVATION_CLOSE_TIME}:00+08:00`);
+    const deadlineMs = Math.min(Date.now() + LIBROOM_AUTO_RESERVATION_RETRY_WINDOW_MS, closeAtMs);
     const timings = { scheduledAt: new Date(scheduledAtMs).toISOString(), triggeredAt: triggeredAt.toISOString(), startedAt: nowValue,
       queueDelayMs: Math.max(0, now.getTime() - triggeredAt.getTime()), claimDurationMs: Date.now() - claimStartedAtMs, preparedAt: null,
       firstRequestAt: null, firstResponseAt: null, firstRequestDelayMs: null, totalDurationMs: null };
-    const shouldContinue = async () => {
-      if (shouldStop()) return false;
-      const latest = await repository.getAutoReservationTask(user.id, task.id);
-      return latest?.enabled && latest.run_owner === owner && latest.updated_at === task.updated_at;
-    };
     try {
       prepared = await prepareAutoReservationTask(claimed, user, { allCandidates: false });
       if (!prepared) return null;
       timings.preparedAt = prepared.preparedAt;
-      const recovered = task.last_run_key === plan.runKey && task.run_status === "running";
-      const verifyReservation = async (input) => {
+      const verifyCandidates = async (entries) => {
         const records = await prepared.client.getMyReservations({ limit: 100 });
-        const matches = (row) => row?.spaceId === input.areaId && row.date === input.date
-          && row.startTime === input.startTime && row.endTime === input.endTime;
-        const direct = records.map((row) => normalizeLibroomMyReservationRecord(row)).find(matches);
-        if (direct) return direct;
-        const spaces = await prepared.client.listSpaces();
-        return records.map((row) => normalizeLibroomMyReservationRecord(row, { spaces }))
-          .find(matches) || null;
-      };
-      result = await executeAutoReservationCandidates({
-        task: claimed, date, shouldContinue: () => !shouldStop(), verifyReservation,
-        maxTransientAttempts: 40, transientRetryDelayMs: 300,
-        deadlineMs,
-        submitReservation: async (candidate, { onDispatch, onResponse }) => {
-          if (recovered) {
-            const confirmed = await verifyReservation(candidate);
-            if (confirmed) return confirmed;
-            const error = new HttpError(502, "上次执行中断，需核对学校预约记录。", null, "LIBROOM_SUBMISSION_UNKNOWN");
-            error.libroomSubmissionUnknown = true;
-            throw error;
+        const matchesTime = (row, candidate) => row?.date === date
+          && row.startTime === candidate.startTime && row.endTime === candidate.endTime;
+        const findMatch = (normalized) => {
+          for (const { candidate, candidateIndex } of entries) {
+            const record = normalized.find((row) => row?.spaceId === candidate.areaId && matchesTime(row, candidate));
+            if (record) return { record, candidateIndex };
           }
+          return null;
+        };
+        const normalized = records.map((row) => normalizeLibroomMyReservationRecord(row));
+        const direct = findMatch(normalized);
+        if (direct || !normalized.some((row) => row && !row.spaceId
+          && entries.some(({ candidate }) => matchesTime(row, candidate)))) return direct;
+        const spaces = await prepared.client.listSpaces();
+        return findMatch(records.map((row) => normalizeLibroomMyReservationRecord(row, { spaces })));
+      };
+      if (task.run_status === "running") {
+        const entries = claimed.candidates.map((candidate, candidateIndex) => ({ candidate, candidateIndex }));
+        const recorded = Number.isInteger(task.run_candidate_index) ? entries[task.run_candidate_index] : null;
+        const confirmed = await verifyCandidates(recorded ? [recorded] : entries).catch(() => null);
+        result = confirmed
+          ? { status: "succeeded", candidateIndex: confirmed.candidateIndex, result: confirmed.record,
+            message: "已从学校预约记录确认成功。", attempts: [] }
+          : { status: "unconfirmed", candidateIndex: recorded?.candidateIndex ?? -1,
+            message: "上次执行中断，暂未查到可确认的预约记录。请查看我的预约。", attempts: [] };
+      } else result = await executeAutoReservationCandidates({
+        task: claimed, date, shouldContinue: () => !shouldStop(),
+        verifyReservation: async (candidate) => (await verifyCandidates([{ candidate }]))?.record,
+        maxTransientAttempts: 5, transientRetryDelayMs: 500,
+        deadlineMs,
+        submitReservation: async (candidate, { candidateIndex, onDispatch, onResponse }) => {
           if (Date.now() >= deadlineMs) throw new HttpError(408, "快速尝试窗口已结束。", null, "LIBROOM_WINDOW_ENDED");
           const endpoint = await prepareLibroomTaskEndpoint(prepared, candidate.areaId, { timeoutMs: Math.max(1, deadlineMs - Date.now()) });
           timings.preparedAt ||= prepared.preparedAt;
@@ -923,7 +934,9 @@ export function createReservationService({
           const submission = await prepared.client.prepareSubmission(candidate, {
             now: new Date(), prepared: endpoint, timeoutMs: Math.max(1, deadlineMs - Date.now())
           });
-          if (!await shouldContinue()) throw new HttpError(409, "任务已停用或修改，已停止后续提交。", null, "LIBROOM_TASK_STOPPED");
+          // 在发送前记录候选，未知结果在恢复时仅核对，避免重复预约。
+          if (shouldStop() || !await repository.recordAutoReservationCandidate(user.id, task.id, candidateIndex, owner, task.updated_at)
+            || shouldStop()) throw new HttpError(409, "任务已停用或修改，已停止后续提交。", null, "LIBROOM_TASK_STOPPED");
           if (Date.now() >= deadlineMs) throw new HttpError(408, "快速尝试窗口已结束。", null, "LIBROOM_WINDOW_ENDED");
           prepared.onSubmitResponse = () => { timings.firstResponseAt ||= nowIso(); onResponse(); };
           const reservation = await prepared.client.submitReservation(candidate, {
@@ -950,6 +963,7 @@ export function createReservationService({
       preparedLibroomTasks.delete(task.id);
     }
     result.timings = timings;
+    result.schedule = { executeDate: plan.executeDate, executeTime: plan.executeTime };
     const saved = await repository.finishAutoReservationTask(user.id, task.id, result, nowIso(), owner, task.updated_at);
     if (!saved) return result;
     result.runAt = nowValue;

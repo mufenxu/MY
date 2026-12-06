@@ -35,7 +35,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,8 +51,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import cn.pxyb.mycontrol.data.GoogleAccountRecord
 import cn.pxyb.mycontrol.data.GoogleAliasRecord
+import cn.pxyb.mycontrol.ui.components.button.AppDangerButton
 import cn.pxyb.mycontrol.ui.components.button.AppDialogPrimaryButton
 import cn.pxyb.mycontrol.ui.components.button.AppDialogSecondaryButton
+import cn.pxyb.mycontrol.ui.components.button.AppSecondaryButton
 import cn.pxyb.mycontrol.ui.components.dialog.AppConfirmDialog
 import cn.pxyb.mycontrol.ui.components.dialog.AppDialog
 import cn.pxyb.mycontrol.ui.components.feedback.AppEmptyState
@@ -296,6 +297,7 @@ fun GoogleAccountDeskScreen(
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
                                     Text(
                                         "已选择 ${selectedAccountIds.size} 个邮箱",
@@ -303,31 +305,38 @@ fun GoogleAccountDeskScreen(
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.SemiBold,
                                     )
-                                    TextButton(onClick = {
-                                        val allVisibleIds = sortedAccounts.map { it.id }.toSet()
-                                        selectedAccountIds = if (selectedAccountIds.containsAll(allVisibleIds)) emptySet() else allVisibleIds
-                                    }) {
-                                        Text(if (sortedAccounts.isNotEmpty() && selectedAccountIds.containsAll(sortedAccounts.map { it.id })) "取消全选" else "全选")
-                                    }
-                                    TextButton(onClick = {
-                                        selectionMode = false
-                                        selectedAccountIds = emptySet()
-                                    }) {
-                                        Text("完成")
-                                    }
+                                    AppSecondaryButton(
+                                        text = if (sortedAccounts.isNotEmpty() && selectedAccountIds.containsAll(sortedAccounts.map { it.id })) "取消全选" else "全选",
+                                        onClick = {
+                                            val allVisibleIds = sortedAccounts.map { it.id }.toSet()
+                                            selectedAccountIds = if (selectedAccountIds.containsAll(allVisibleIds)) emptySet() else allVisibleIds
+                                        },
+                                        compact = true,
+                                        height = 36.dp,
+                                    )
+                                    AppSecondaryButton(
+                                        text = "完成",
+                                        onClick = {
+                                            selectionMode = false
+                                            selectedAccountIds = emptySet()
+                                        },
+                                        compact = true,
+                                        height = 36.dp,
+                                    )
                                 }
                                 FlowRow(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
                                     Box {
-                                        TextButton(
+                                        AppSecondaryButton(
+                                            text = "标记状态",
                                             onClick = { bulkStatusMenuExpanded = true },
                                             enabled = selectedAccountIds.isNotEmpty() && !busy,
-                                        ) {
-                                            Text("标记状态")
-                                        }
+                                            compact = true,
+                                            height = 36.dp,
+                                        )
                                         DropdownMenu(
                                             expanded = bulkStatusMenuExpanded,
                                             onDismissRequest = { bulkStatusMenuExpanded = false },
@@ -343,26 +352,24 @@ fun GoogleAccountDeskScreen(
                                             }
                                         }
                                     }
-                                    TextButton(
+                                    AppSecondaryButton(
+                                        text = if (selectedAccounts.any { !it.archived }) "归档" else "恢复",
                                         onClick = {
                                             pendingArchive = selectedAccountIds.toSet() to selectedAccounts.any { !it.archived }
                                         },
+                                        icon = if (selectedAccounts.any { !it.archived }) Icons.Outlined.Archive else Icons.Outlined.Unarchive,
                                         enabled = selectedAccountIds.isNotEmpty() && !busy,
-                                    ) {
-                                        Icon(
-                                            if (selectedAccounts.any { !it.archived }) Icons.Outlined.Archive else Icons.Outlined.Unarchive,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                        Text(if (selectedAccounts.any { !it.archived }) "归档" else "恢复")
-                                    }
-                                    TextButton(
+                                        compact = true,
+                                        height = 36.dp,
+                                    )
+                                    AppDangerButton(
+                                        text = "删除",
                                         onClick = { confirmBulkDelete = true },
+                                        icon = Icons.Outlined.DeleteSweep,
                                         enabled = selectedAccountIds.isNotEmpty() && !busy,
-                                    ) {
-                                        Icon(Icons.Outlined.DeleteSweep, contentDescription = null, modifier = Modifier.size(18.dp))
-                                        Text("删除")
-                                    }
+                                        compact = true,
+                                        height = 36.dp,
+                                    )
                                 }
                             }
                         }

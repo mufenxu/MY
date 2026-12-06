@@ -26,7 +26,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -46,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import cn.pxyb.mycontrol.data.AppThemePreference
 import cn.pxyb.mycontrol.ui.SectionLoadState
 import cn.pxyb.mycontrol.ui.components.button.AppDialogPrimaryButton
+import cn.pxyb.mycontrol.ui.components.button.AppSecondaryButton
 import cn.pxyb.mycontrol.ui.components.dialog.AppDialog
 import cn.pxyb.mycontrol.ui.components.dialog.AppDialogSize
 import cn.pxyb.mycontrol.ui.components.display.AppActionRow
@@ -227,7 +227,7 @@ private fun SettingsStatusRow(
                 Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             actionLabel?.let { label ->
-                TextButton(onClick = onAction) { Text(label) }
+                AppSecondaryButton(text = label, onClick = onAction, compact = true, height = 36.dp)
             }
         }
     }

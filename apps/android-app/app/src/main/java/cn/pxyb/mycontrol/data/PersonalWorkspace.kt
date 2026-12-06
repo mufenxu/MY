@@ -503,6 +503,13 @@ data class CampusAutoReservationAttempt(
     val transient: Boolean = false,
     val attempt: Int = 1,
     val message: String? = null,
+    val code: String? = null,
+    val errorStatus: Int? = null,
+    val uncertain: Boolean = false,
+    val startedAt: String? = null,
+    val requestedAt: String? = null,
+    val requestDurationMs: Long? = null,
+    val retryDelayMs: Long? = null,
 )
 
 @Immutable
@@ -538,6 +545,8 @@ data class CampusAutoReservationTask(
     val createdAt: String? = null,
     val updatedAt: String? = null,
     val isLocalDraft: Boolean = false,
+    val lastFirstRequestAt: String? = null,
+    val lastFirstRequestDelayMs: Long? = null,
 )
 
 @Immutable

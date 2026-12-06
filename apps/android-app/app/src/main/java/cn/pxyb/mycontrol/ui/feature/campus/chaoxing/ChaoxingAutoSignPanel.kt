@@ -16,7 +16,6 @@ import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -34,6 +33,7 @@ import cn.pxyb.mycontrol.data.ChaoxingAutoSign
 import cn.pxyb.mycontrol.data.ChaoxingAutoSignResult
 import cn.pxyb.mycontrol.data.ChaoxingCourse
 import cn.pxyb.mycontrol.ui.components.button.AppSecondaryButton
+import cn.pxyb.mycontrol.ui.components.layout.AppHeaderIconButton
 import cn.pxyb.mycontrol.ui.components.dialog.AppConfirmDialog
 import cn.pxyb.mycontrol.ui.components.display.AppDivider
 import cn.pxyb.mycontrol.ui.components.display.AppStatusBadge
@@ -249,10 +249,15 @@ private fun AutoSignTimeRow(time: String, enabled: Boolean, onRemove: () -> Unit
                 Text("每天", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Spacer(Modifier.size(2.dp))
-            IconButton(onClick = onRemove, enabled = enabled) {
-                Icon(Icons.Outlined.Close, contentDescription = "移除 $time",
-                    tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
-            }
+            AppHeaderIconButton(
+                icon = Icons.Outlined.Close,
+                contentDescription = "移除 $time",
+                onClick = onRemove,
+                enabled = enabled,
+                size = 32.dp,
+                iconSize = 18.dp,
+                iconTint = MaterialTheme.colorScheme.error,
+            )
         }
     }
 }

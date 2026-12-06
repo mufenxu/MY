@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -33,11 +32,9 @@ import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
@@ -479,15 +476,13 @@ private fun NotificationBlockView(block: AppNotificationBlock) {
                     modifier = Modifier.weight(1f),
                 )
                 if (block.url.isNotBlank()) {
-                    TextButton(onClick = { runCatching { uriHandler.openUri(block.url) } }) {
-                        Icon(
-                            imageVector = Icons.Outlined.OpenInNew,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text(if (block.type == "image") "查看图片" else "打开附件")
-                    }
+                    AppSecondaryButton(
+                        text = if (block.type == "image") "查看图片" else "打开附件",
+                        onClick = { runCatching { uriHandler.openUri(block.url) } },
+                        icon = Icons.Outlined.OpenInNew,
+                        compact = true,
+                        height = 36.dp,
+                    )
                 }
             }
         }

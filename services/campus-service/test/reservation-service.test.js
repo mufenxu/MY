@@ -184,7 +184,7 @@ test("rejects another enabled auto-reservation task for the same target date", a
       name: "重复任务",
       enabled: true,
       reservationDate: "2026-08-27",
-      executeDate: "2026-08-24",
+      executeDate: "2026-08-25",
       executeTime: "07:43",
       candidates: [{ areaId: 9, startTime: "09:00", endTime: "11:00" }],
       title: "个人学习",
@@ -194,4 +194,75 @@ test("rejects another enabled auto-reservation task for the same target date", a
     }),
     (error) => error.status === 409 && error.code === "AUTO_RESERVATION_DUPLICATE_TARGET_DATE"
   );
+});
+
+test("recovers a saved reservation for the second candidate without sending another booking", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-08-25T07:02:00+08:00") });
+  for (const checkpoint of [{}, { run_candidate_index: 1 }]) {
+    const repository = new MemoryCampusRepository();
+    const task = await repository.insertAutoReservationTask({
+      id: "task-1", user_id: "user-1", enabled: true,
+      reservationDate: "2026-08-27", executeDate: "2026-08-25", executeTime: "07:00",
+      candidates: [
+        { areaId: 9, startTime: "09:00", endTime: "11:00" },
+        { areaId: 10, startTime: "09:00", endTime: "11:00" }
+      ],
+      updated_at: "2026-08-23T23:00:00.000Z", run_status: "running",
+      last_run_key: "2026-08-27:2026-08-25T07:00", run_lock_until: "2026-08-24T23:01:00.000Z",
+      ...checkpoint
+    });
+    const requests = [];
+    const service = createReservationService({
+      repository, currentUserId: () => "user-1", nowIso: () => new Date().toISOString(),
+      logger: { info() {}, warn() {} }, saveSessionJar: async () => {},
+      readSessionJar: async () => ({ meta: { libroom: { token: "fixture", expiresAt: "2026-08-25T00:00:00.000Z" } } }),
+      requestLibroomJsonWithWebvpn: async (_jar, pathname) => {
+        requests.push(pathname);
+        if (pathname !== "/v4/seminar/books") throw new Error("unexpected upstream request");
+        return { code: 0, data: [{ id: 1, area_id: 10, cancel_ok: 1,
+          begin_time: "2026-08-27 09:00:00", end_time: "2026-08-27 11:00:00" }] };
+      }
+    });
+    const result = await service.runAutoReservationTask(task, { id: "user-1" });
+    assert.equal(result.status, "succeeded");
+    assert.equal(result.candidateIndex, 1);
+    assert.deepEqual(requests, ["/v4/seminar/books"]);
+    assert.equal((await repository.getAutoReservationTask("user-1", task.id)).last_candidate_index, 1);
+  }
+});
+
+test("a legacy task waits for opening and persists its current candidate before submitting", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-08-24T07:00:00+08:00") });
+  const repository = new MemoryCampusRepository();
+  const task = await repository.insertAutoReservationTask({
+    id: "task-1", user_id: "user-1", enabled: true,
+    reservationDate: "2026-08-27", executeDate: "2026-08-24", executeTime: "07:00",
+    candidates: [{ areaId: 9, startTime: "09:00", endTime: "11:00" }],
+    title: "个人学习", content: "阅读", mobile: "13800138000",
+    updated_at: "2026-08-23T23:00:00.000Z"
+  });
+  const user = { id: "user-1" };
+  const submissions = [];
+  const service = createReservationService({
+    repository, currentUserId: () => user.id, nowIso: () => new Date().toISOString(),
+    logger: { info() {}, warn() {} }, saveSessionJar: async () => {},
+    readSessionJar: async () => ({ meta: { libroom: { token: "fixture", expiresAt: "2026-08-25T00:00:00.000Z" } } }),
+    requestLibroomJsonWithWebvpn: async (_jar, pathname, _data, { onDispatch }) => {
+      if (pathname === "/v4/seminar/seminar") return { code: 0, data: { earlierPeriods: 0 } };
+      if (pathname !== "/v4/seminar/confirm") throw new Error("unexpected upstream request");
+      const pending = await repository.getAutoReservationTask(user.id, task.id);
+      submissions.push({ candidateIndex: pending.run_candidate_index, time: new Date().toISOString() });
+      onDispatch();
+      return { code: 0, data: { id: 1 } };
+    }
+  });
+  assert.equal(await service.runAutoReservationTask(task, user), null);
+  assert.deepEqual(submissions, []);
+  t.mock.timers.setTime(new Date("2026-08-25T07:00:00+08:00").getTime());
+  const result = await service.runAutoReservationTask(task, user);
+  assert.equal(result.status, "succeeded");
+  assert.deepEqual(submissions, [{ candidateIndex: 0, time: "2026-08-24T23:00:00.000Z" }]);
+  const saved = await repository.getAutoReservationTask(user.id, task.id);
+  assert.equal(saved.executeDate, "2026-08-25");
+  assert.equal(saved.run_candidate_index, null);
 });
