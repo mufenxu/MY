@@ -29,10 +29,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -51,6 +50,7 @@ import cn.pxyb.mycontrol.ui.theme.AppHaptics
 import cn.pxyb.mycontrol.ui.theme.ColorTokens
 import cn.pxyb.mycontrol.ui.theme.MotionTokens
 import cn.pxyb.mycontrol.ui.theme.isAppInDarkTheme
+import com.kyant.backdrop.backdrops.LayerBackdrop
 import kotlin.math.roundToInt
 
 // 紧凑浮动底栏：54dp 高，项 48dp 保住触控热区。
@@ -78,7 +78,7 @@ internal fun AppBottomNavigation(
     onSelect: (MainTab) -> Unit,
     modifier: Modifier = Modifier,
     assistant: (@Composable () -> Unit)? = null,
-    backdrop: NavigationBackdrop? = null,
+    backdrop: LayerBackdrop? = null,
 ) {
     val expanded = LocalAdaptiveWindow.current.isTabletOrExpanded
     BoxWithConstraints(
@@ -120,30 +120,16 @@ private fun NavigationBarSurface(
     expanded: Boolean,
     onSelect: (MainTab) -> Unit,
     itemWidth: Dp,
-    backdrop: NavigationBackdrop?,
+    backdrop: LayerBackdrop?,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
     val dark = isAppInDarkTheme()
     val useGlass = backdrop != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    val rim = if (useGlass) {
-        Brush.linearGradient(
-            0f to Color.White.copy(alpha = if (dark) 0.38f else 0.95f),
-            0.45f to colors.outlineVariant.copy(alpha = if (dark) 0.42f else 0.60f),
-            1f to Color.White.copy(alpha = if (dark) 0.32f else 0.82f),
-        )
-    } else {
-        SolidColor(if (dark) Color.White.copy(alpha = 0.09f) else colors.outlineVariant.copy(alpha = 0.75f))
-    }
     val indicatorFill = if (useGlass) {
-        Brush.verticalGradient(
-            listOf(
-                colors.primaryContainer.copy(alpha = if (dark) 0.64f else 0.48f),
-                colors.primaryContainer.copy(alpha = if (dark) 0.47f else 0.76f),
-            ),
-        )
+        colors.primaryContainer.copy(alpha = if (dark) 0.24f else 0.32f)
     } else {
-        SolidColor(colors.primaryContainer)
+        colors.primaryContainer
     }
     val selectedIndex = appNavigationTabs.indexOfFirst { it.tab == selected }.coerceAtLeast(0)
     val itemWidthPx = with(LocalDensity.current) { itemWidth.roundToPx() }
@@ -190,7 +176,7 @@ private fun NavigationBarSurface(
     Box(
         modifier = modifier
             .width(itemWidth * appNavigationTabs.size + NavBarInnerPadding * 2)
-            // 与 AppPanel 同一套表面口径：浅色用冷调柔影托起，深色只靠发丝描边分层。
+            // 浅色用冷调柔影托起胶囊。
             .then(
                 if (dark) {
                     Modifier
@@ -205,14 +191,23 @@ private fun NavigationBarSurface(
                 },
             )
             .clip(NavBarShape)
-            .then(if (useGlass) Modifier else Modifier.background(colors.surface))
-            .border(NavHairlineWidth, rim, NavBarShape),
+            .then(
+                if (useGlass) {
+                    Modifier
+                } else {
+                    Modifier.background(colors.surface).border(
+                        NavHairlineWidth,
+                        if (dark) Color.White.copy(alpha = 0.09f) else colors.outlineVariant.copy(alpha = 0.75f),
+                        NavBarShape,
+                    )
+                },
+            ),
     ) {
         if (backdrop != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             BottomNavigationGlass(
                 backdrop = backdrop,
+                shape = NavBarShape,
                 surface = colors.surface,
-                background = colors.background,
                 dark = dark,
                 modifier = Modifier.matchParentSize(),
             )
@@ -252,6 +247,7 @@ private fun NavigationBarSurface(
                         selected = isSelected,
                         expanded = expanded,
                         itemWidth = itemWidth,
+                        glass = useGlass,
                         interaction = interactions[index],
                         modifier = if (isSelected) dragGesture else Modifier,
                     ) { onSelect(item.tab) }
@@ -267,15 +263,20 @@ private fun BottomNavigationItem(
     selected: Boolean,
     expanded: Boolean,
     itemWidth: Dp,
+    glass: Boolean,
     interaction: MutableInteractionSource,
     modifier: Modifier,
     onClick: () -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
     val colors = MaterialTheme.colorScheme
-    // 选中项是浅主色胶囊，前景用主色即保证对比度，不再是白字压深色实心块。
     val foreground by animateColorAsState(
-        if (selected) colors.primary else colors.onSurfaceVariant,
+        when {
+            selected && glass -> lerp(colors.primary, colors.onSurface, 0.55f)
+            selected -> colors.primary
+            glass -> colors.onSurface
+            else -> colors.onSurfaceVariant
+        },
         tween(MotionTokens.DurationShort), label = "nav-foreground",
     )
     val itemModifier = modifier.width(itemWidth).heightIn(min = NavItemMinHeight)

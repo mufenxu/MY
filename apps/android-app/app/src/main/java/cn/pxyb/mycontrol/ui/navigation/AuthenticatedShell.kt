@@ -112,6 +112,8 @@ import cn.pxyb.mycontrol.ui.feature.search.GlobalSearchScreen
 import cn.pxyb.mycontrol.ui.feature.search.todoSearchItem
 import cn.pxyb.mycontrol.ui.feature.tools.ToolsScreen
 import cn.pxyb.mycontrol.ui.theme.MotionTokens
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlin.math.abs
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -340,7 +342,7 @@ internal fun AuthenticatedShell(
     var bottomDockHeightPx by remember { mutableIntStateOf(0) }
     val bottomDockHeight = with(LocalDensity.current) { bottomDockHeightPx.toDp() }
     val navigationBackdrop = if (!useRail && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        rememberNavigationBackdrop()
+        rememberLayerBackdrop()
     } else {
         null
     }
@@ -485,7 +487,7 @@ internal fun AuthenticatedShell(
                     // 键盘只改变页面的测量空间，避免逐帧更新外层共享尺寸并重组导航内容。
                     modifier = Modifier.fillMaxSize().imePadding().then(
                         if (bottomDockVisible && navigationBackdrop != null) {
-                            Modifier.recordNavigationBackdrop(navigationBackdrop)
+                            Modifier.layerBackdrop(navigationBackdrop)
                         } else {
                             Modifier
                         },
