@@ -1,4 +1,4 @@
-package cn.pxyb.mycontrol.ui.navigation
+package cn.pxyb.mycontrol.ui.components.layout
 
 import android.os.Build
 import androidx.compose.foundation.layout.Spacer
@@ -7,15 +7,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import com.kyant.backdrop.backdrops.LayerBackdrop
+import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.highlight.Highlight
 
 @Composable
-internal fun BottomNavigationGlass(
-    backdrop: LayerBackdrop,
+internal fun NavigationGlass(
+    backdrop: Backdrop,
     shape: CornerBasedShape,
     surface: Color,
     dark: Boolean,
@@ -35,8 +35,9 @@ internal fun BottomNavigationGlass(
             shape = { shape },
             effects = {
                 if (clearGlass) {
-                    // 保留中心的背景细节，让透镜边缘承担折射。
-                    lens(24.dp.toPx(), 24.dp.toPx(), chromaticAberration = true)
+                    // 顶栏收拢时也让折射在胶囊中线前结束。
+                    val refraction = 24.dp.toPx()
+                    lens(minOf(refraction, size.minDimension / 2f), refraction, chromaticAberration = true)
                 } else {
                     blur(4.dp.toPx())
                 }

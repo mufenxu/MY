@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cn.pxyb.mycontrol.ui.components.interaction.pressFeedback
 import cn.pxyb.mycontrol.ui.components.layout.LocalAdaptiveWindow
+import cn.pxyb.mycontrol.ui.components.layout.NavigationGlass
 import cn.pxyb.mycontrol.ui.theme.AppHaptics
 import cn.pxyb.mycontrol.ui.theme.ColorTokens
 import cn.pxyb.mycontrol.ui.theme.MotionTokens
@@ -204,7 +205,7 @@ private fun NavigationBarSurface(
             ),
     ) {
         if (backdrop != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            BottomNavigationGlass(
+            NavigationGlass(
                 backdrop = backdrop,
                 shape = NavBarShape,
                 surface = colors.surface,

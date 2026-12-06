@@ -1,5 +1,6 @@
 package cn.pxyb.mycontrol.ui.components.layout
 
+import android.os.Build
 import cn.pxyb.mycontrol.ui.theme.MotionTokens
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
@@ -66,6 +67,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.graphics.SolidColor
@@ -85,9 +87,14 @@ import cn.pxyb.mycontrol.ui.isRefreshing
 import cn.pxyb.mycontrol.ui.theme.AppHaptics
 import cn.pxyb.mycontrol.ui.theme.isAppInDarkTheme
 import cn.pxyb.mycontrol.ui.components.feedback.AppCircularProgressIndicator
+import com.kyant.backdrop.backdrops.LayerBackdrop
+import com.kyant.backdrop.backdrops.emptyBackdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 
 internal val LocalAppNavigationHandlesBack = staticCompositionLocalOf { false }
 private val LocalTopBarProgress = compositionLocalOf { 0f }
+private val LocalTopBarBackdrop = staticCompositionLocalOf<LayerBackdrop?> { null }
 private val LocalAppTopBarIcons = staticCompositionLocalOf { false }
 
 internal val AppPageHorizontalPadding = 16.dp
@@ -154,14 +161,33 @@ internal fun AppTopBarSurface(
     content: @Composable RowScope.() -> Unit,
 ) {
     val surfaceHeight = 56.dp - 12.dp * collapseProgress
+    val dark = isAppInDarkTheme()
+    val colors = MaterialTheme.colorScheme
+    val backdrop = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        LocalTopBarBackdrop.current ?: emptyBackdrop()
+    } else {
+        null
+    }
     Box(modifier.fillMaxWidth().heightIn(min = 56.dp), contentAlignment = Alignment.Center) {
-    Surface(
-        modifier = Modifier.fillMaxWidth().height(surfaceHeight.coerceIn(44.dp, 56.dp)),
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(32.dp),
-        color = if (isAppInDarkTheme()) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surface,
-        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
-        shadowElevation = 8.dp,
-    ) {}
+        Surface(
+            modifier = Modifier.fillMaxWidth().height(surfaceHeight.coerceIn(44.dp, 56.dp)),
+            shape = CircleShape,
+            color = when {
+                backdrop != null -> Color.Transparent
+                dark -> colors.surfaceContainerHigh
+                else -> colors.surface
+            },
+            border = if (backdrop == null) BorderStroke(0.5.dp, colors.outlineVariant.copy(alpha = 0.35f)) else null,
+            shadowElevation = when {
+                backdrop == null -> 8.dp
+                dark -> 0.dp
+                else -> 6.dp
+            },
+        ) {
+            if (backdrop != null) {
+                NavigationGlass(backdrop, CircleShape, colors.surface, dark, Modifier.fillMaxSize())
+            }
+        }
         // 内容层保留 48dp 热区，视觉表面可收至 44dp。
         CompositionLocalProvider(LocalAppTopBarIcons provides true) {
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 4.dp),
@@ -341,6 +367,15 @@ fun AppSubPage(
 ) {
     BackHandler(enabled = showBack && !LocalAppNavigationHandlesBack.current, onBack = onBack)
     val dark = isAppInDarkTheme()
+    val background = MaterialTheme.colorScheme.background
+    val headerBackdrop = if (showHeader && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        rememberLayerBackdrop {
+            drawRect(background)
+            drawContent()
+        }
+    } else {
+        null
+    }
     val density = LocalDensity.current
     var headerHeightPx by remember { mutableIntStateOf(0) }
     val topContentPadding = if (!showHeader) contentPadding.calculateTopPadding()
@@ -351,7 +386,13 @@ fun AppSubPage(
         contentAlignment = Alignment.TopCenter,
     ) {
         val contentWidth = Modifier.widthIn(max = LocalAppContentMaxWidth.current).fillMaxWidth()
-        Box(Modifier.fillMaxHeight().then(contentWidth)) {
+        val contentBackdrop = if (headerBackdrop != null) {
+            // 屏幕和玻璃取样复用正文的绘制层。
+            Modifier.layerBackdrop(headerBackdrop).graphicsLayer()
+        } else {
+            Modifier
+        }
+        Box(Modifier.fillMaxHeight().then(contentWidth).then(contentBackdrop)) {
             if (body != null) {
                 ProvideAppContentLayout(
                     modifier = Modifier.fillMaxSize()
@@ -380,10 +421,12 @@ fun AppSubPage(
         if (showHeader) Box(Modifier.widthIn(max = 760.dp).fillMaxWidth().onSizeChanged { headerHeightPx = it.height }
             .padding(start = AppPageHorizontalPadding, end = AppPageHorizontalPadding,
                 top = contentPadding.calculateTopPadding() + AppPageTopSpacing, bottom = 4.dp)) {
-            CollapsingTopBar(listState) {
-            if (header != null) header() else AppSecondaryHeader(
-                title = title, subtitle = "", onBack = onBack, actions = actions, showBack = showBack,
-            )
+            CompositionLocalProvider(LocalTopBarBackdrop provides headerBackdrop) {
+                CollapsingTopBar(listState) {
+                    if (header != null) header() else AppSecondaryHeader(
+                        title = title, subtitle = "", onBack = onBack, actions = actions, showBack = showBack,
+                    )
+                }
             }
         }
     }
