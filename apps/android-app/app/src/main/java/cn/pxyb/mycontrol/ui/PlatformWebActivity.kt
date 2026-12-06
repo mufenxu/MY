@@ -49,8 +49,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -186,11 +188,13 @@ internal fun LoginBotChallengeDialog(onDismiss: () -> Unit, onVerified: (String)
 
 class PlatformWebActivity : ComponentActivity() {
 
+    private enum class WebAccess { Checking, Locked, Ready }
+
     private var webViewInstance: WebView? = null
     private val sessionStore by lazy { SessionStore(this) }
     private var webOwner: String? = null
     private var webPrepared by mutableStateOf(false)
-    private var webUnlocked by mutableStateOf(false)
+    private var webAccess by mutableStateOf(WebAccess.Checking)
     private var unlocking by mutableStateOf(false)
     private var unlockJob: Job? = null
     private lateinit var webDownloadSupport: PlatformWebDownloadSupport
@@ -271,22 +275,20 @@ class PlatformWebActivity : ComponentActivity() {
                             onFinish = { finish() },
                             onWebViewCreated = {
                                 webViewInstance = it
-                                it.visibility = if (webUnlocked) View.VISIBLE else View.INVISIBLE
+                                it.visibility = if (webAccess == WebAccess.Ready) View.VISIBLE else View.INVISIBLE
                             },
                             onShowFileChooser = ::showFileChooser,
                             onConfirmLogin = if (intent.getBooleanExtra(EXTRA_CHAOXING_LOGIN, false) && initialUrl == "https://i.chaoxing.com") ::completeChaoxingLogin else null,
                         )
                     }
-                    if (!webUnlocked) {
+                    if (webAccess != WebAccess.Ready) {
                         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                            Column(
-                                Modifier.padding(32.dp),
-                                verticalArrangement = Arrangement.Center,
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                            ) {
-                                Text("验证身份后继续访问网页", style = MaterialTheme.typography.titleMedium)
-                                AppButton("解锁网页", onClick = ::resumeProtectedPage, loading = unlocking)
-                                AppSecondaryButton("返回应用", onClick = ::returnToApp)
+                            if (webAccess == WebAccess.Locked) {
+                                WebUnlockPanel(
+                                    unlocking = unlocking,
+                                    onVerify = ::resumeProtectedPage,
+                                    onReturn = ::returnToApp,
+                                )
                             }
                         }
                     }
@@ -296,7 +298,7 @@ class PlatformWebActivity : ComponentActivity() {
     }
 
     private fun completeChaoxingLogin() {
-        if (!webUnlocked || !sessionStore.hasSession() || sessionStore.isLocked() || sessionStore.readActiveUsername() != webOwner) return
+        if (webAccess != WebAccess.Ready || !sessionStore.hasSession() || sessionStore.isLocked() || sessionStore.readActiveUsername() != webOwner) return
         val cookies = JSONArray()
         ChaoxingRepository.cookieOrigins.forEach { origin ->
             CookieManager.getInstance().getCookie(origin)?.takeIf(String::isNotBlank)?.let { value ->
@@ -316,6 +318,11 @@ class PlatformWebActivity : ComponentActivity() {
         finish()
     }
 
+    private fun showDeviceUnlock() {
+        webAccess = WebAccess.Locked
+        webViewInstance?.visibility = View.INVISIBLE
+    }
+
     private fun resumeProtectedPage() {
         if (unlockJob?.isActive == true) return
         unlockJob = lifecycleScope.launch {
@@ -329,17 +336,24 @@ class PlatformWebActivity : ComponentActivity() {
                     return@launch
                 }
                 if (sessionStore.isLocked()) {
-                    webUnlocked = false
-                    webViewInstance?.visibility = View.INVISIBLE
+                    showDeviceUnlock()
                     if (!authenticateDevice("解锁 MY Control", "验证身份后继续访问网页")) return@launch
                     val unlocked = withContext(Dispatchers.IO) { runCatching { sessionStore.unlock() }.getOrDefault(false) }
                     if (!unlocked) return@launch
                 }
+                if (webAccess == WebAccess.Locked) webAccess = WebAccess.Checking
                 WebSessionStore.awaitCleared()
                 if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@launch
-                if (!sessionStore.hasSession() || sessionStore.isLocked() || sessionStore.readActiveUsername() != webOwner) return@launch
+                if (!sessionStore.hasSession() || sessionStore.readActiveUsername() != webOwner) {
+                    returnToApp()
+                    return@launch
+                }
+                if (sessionStore.isLocked()) {
+                    showDeviceUnlock()
+                    return@launch
+                }
                 webPrepared = true
-                webUnlocked = true
+                webAccess = WebAccess.Ready
                 webViewInstance?.visibility = View.VISIBLE
                 window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
             } finally {
@@ -444,7 +458,7 @@ class PlatformWebActivity : ComponentActivity() {
     override fun onPause() {
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         if (sessionStore.isLockEnabled()) {
-            webUnlocked = false
+            if (webAccess == WebAccess.Ready) webAccess = WebAccess.Checking
             webViewInstance?.visibility = View.INVISIBLE
         }
         webViewInstance?.onPause()
@@ -526,6 +540,48 @@ class PlatformWebActivity : ComponentActivity() {
                     putStringArrayListExtra(EXTRA_INITIAL_COOKIE_URLS, ArrayList(initialCookies.map { it.url }))
                     putStringArrayListExtra(EXTRA_INITIAL_COOKIE_VALUES, ArrayList(initialCookies.map { it.value }))
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WebUnlockPanel(
+    unlocking: Boolean,
+    onVerify: () -> Unit,
+    onReturn: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+        Surface(
+            modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth(),
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+            color = colors.surface,
+        ) {
+            Column(
+                modifier = Modifier
+                    .navigationBarsPadding()
+                    .padding(start = 16.dp, top = 20.dp, end = 16.dp, bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AppIconTile(Icons.Outlined.Lock, tint = colors.primary, background = colors.primaryContainer)
+                    Column {
+                        Text("解锁 MY", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "验证设备身份后继续浏览。",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
+                }
+                AppButton("验证身份", onClick = onVerify, modifier = Modifier.fillMaxWidth(), loading = unlocking)
+                AppSecondaryButton("返回应用", onClick = onReturn)
             }
         }
     }
