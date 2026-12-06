@@ -59,6 +59,7 @@ internal data class ExpenseLedgerUiState(
   val unlinkedMonth: YearMonth? = null,
   val tool: ExpenseTool = ExpenseTool.Templates,
   val toolMonth: YearMonth = YearMonth.now(),
+  val calendarMonth: YearMonth = YearMonth.now(),
   val reportMonth: YearMonth = YearMonth.now(),
   val recurringDueMonth: YearMonth? = null,
   val reviewSection: ExpenseReviewSection = ExpenseReviewSection.Search,
@@ -81,6 +82,8 @@ internal class ExpenseLedgerStateHolder(
 ) : FeatureStateHolder<ExpenseLedgerUiState>(scope, ExpenseLedgerUiState(), onSessionExpired) {
   fun openTool(tool: ExpenseTool, month: YearMonth, onlyDueInMonth: Boolean = false) =
     mutableState.update { it.copy(tool = tool, toolMonth = month, recurringDueMonth = month.takeIf { onlyDueInMonth }) }
+
+  fun openCalendar(month: YearMonth) = mutableState.update { it.copy(calendarMonth = month) }
 
   fun openMonthDetails(month: YearMonth) = mutableState.update { it.copy(reportMonth = month) }
 

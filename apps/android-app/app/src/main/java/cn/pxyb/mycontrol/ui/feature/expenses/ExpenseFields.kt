@@ -98,7 +98,7 @@ internal fun ExpenseCategoryChoice(
   AppPickerField(
     label = label,
     value = selected?.let { categories.expenseCategoryLabel(it.id) } ?: allLabel.orEmpty(),
-    placeholder = if (label == "全部分类") "查看全部分类" else "请选择分类",
+    placeholder = "请选择分类",
     enabled = enabled && (options.isNotEmpty() || allLabel != null),
     expanded = picking,
     onClick = { picking = true },

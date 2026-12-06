@@ -9,6 +9,7 @@ import androidx.navigation.compose.composable
 import cn.pxyb.mycontrol.data.ExpenseSearchFilter
 import cn.pxyb.mycontrol.ui.feature.expenses.ExpenseAccountDetailsScreen
 import cn.pxyb.mycontrol.ui.feature.expenses.ExpenseAccountsScreen
+import cn.pxyb.mycontrol.ui.feature.expenses.ExpenseLedgerPage
 import cn.pxyb.mycontrol.ui.feature.expenses.ExpenseLedgerScreen
 import cn.pxyb.mycontrol.ui.feature.expenses.ExpenseReviewScreen
 import cn.pxyb.mycontrol.ui.feature.expenses.ExpenseReviewSection
@@ -18,10 +19,13 @@ import java.time.YearMonth
 
 internal fun NavGraphBuilder.personalRoutes(shell: ShellRouteContext) {
   composable(AppRoute.ExpenseLedger) {
-    ExpenseLedgerRoute(shell, showMonthDetails = false)
+    ExpenseLedgerRoute(shell, ExpenseLedgerPage.Home)
+  }
+  composable(AppRoute.ExpenseCalendar) {
+    ExpenseLedgerRoute(shell, ExpenseLedgerPage.Calendar)
   }
   composable(AppRoute.ExpenseMonthDetails) {
-    ExpenseLedgerRoute(shell, showMonthDetails = true)
+    ExpenseLedgerRoute(shell, ExpenseLedgerPage.MonthDetails)
   }
   composable(AppRoute.ExpenseTools) {
     val ledger = shell.viewModel.expenseLedger
@@ -72,20 +76,25 @@ internal fun NavGraphBuilder.personalRoutes(shell: ShellRouteContext) {
 }
 
 @Composable
-private fun ExpenseLedgerRoute(shell: ShellRouteContext, showMonthDetails: Boolean) {
+private fun ExpenseLedgerRoute(shell: ShellRouteContext, page: ExpenseLedgerPage) {
   val ledger = shell.viewModel.expenseLedger
   val state by ledger.state.collectAsStateWithLifecycle()
   LaunchedEffect(ledger) {
-    if (!showMonthDetails || !state.loaded) ledger.load()
+    if (page == ExpenseLedgerPage.Home || !state.loaded) ledger.load()
   }
   ExpenseLedgerScreen(
     state = state,
     ledger = ledger,
     contentPadding = shell.contentPadding,
+    page = page,
     onBack = shell.navigateBackFromSubScreen,
     onOpenTools = { tool, month ->
       ledger.openTool(tool, month)
       shell.navigateToSubScreen(AppRoute.ExpenseTools)
+    },
+    onOpenCalendar = { month ->
+      ledger.openCalendar(month)
+      shell.navigateToSubScreen(AppRoute.ExpenseCalendar)
     },
     onOpenMonthDetails = { month ->
       ledger.openMonthDetails(month)
@@ -100,6 +109,10 @@ private fun ExpenseLedgerRoute(shell: ShellRouteContext, showMonthDetails: Boole
       ledger.openReview(section, month, expenseId)
       shell.navigateToSubScreen(AppRoute.ExpenseReview)
     },
-    reportMonth = state.reportMonth.takeIf { showMonthDetails },
+    initialMonth = when (page) {
+      ExpenseLedgerPage.Home -> null
+      ExpenseLedgerPage.Calendar -> state.calendarMonth
+      ExpenseLedgerPage.MonthDetails -> state.reportMonth
+    },
   )
 }

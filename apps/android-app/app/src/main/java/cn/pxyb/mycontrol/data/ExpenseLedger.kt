@@ -11,15 +11,10 @@ internal const val HOUSING_EXPENSE_CATEGORY = "14abf46628de40adafa2b703fc9f0fa2"
 internal const val HEALTH_EXPENSE_CATEGORY = "e0a7cde305fb4269b55285ecaef17693"
 internal const val EDUCATION_EXPENSE_CATEGORY = "980b93dc20774fd896ef34d943cd1a2e"
 internal const val GIFTS_EXPENSE_CATEGORY = "e088d23602fa4c2d91d49e565ad11638"
+internal const val PETS_EXPENSE_CATEGORY = "6d6b701cbe6743ab9bd9543e1fa4bf1c"
 internal const val MEALS_EXPENSE_CATEGORY = "c20885db03ad4d5abaa6b6e8114631bc"
-internal const val DRINKS_EXPENSE_CATEGORY = "b90fa878f6d84f80ba6a6edaa2b6cb05"
-internal const val SNACKS_EXPENSE_CATEGORY = "e172f422d5e24b4abe0f9372228210ac"
-internal const val TRANSIT_EXPENSE_CATEGORY = "c4ee0fc49efb451b955c1ca21496e60f"
-internal const val TAXI_EXPENSE_CATEGORY = "d6820016ed504ef7806b3e0211c9d209"
 internal const val LONG_DISTANCE_EXPENSE_CATEGORY = "42747e4df7c1417c88a1f646bf1ff7b1"
 internal const val RENT_EXPENSE_CATEGORY = "acd74248374541cc8cd185c1e641b8ae"
-internal const val UTILITIES_EXPENSE_CATEGORY = "f4e8f86cbbc84942b1bd2f0a826ae0de"
-internal const val INTERNET_EXPENSE_CATEGORY = "b624cab443404d88bc5409bed4852606"
 internal const val EXPENSE_PAYMENT_MAX_LENGTH = 60
 internal const val EXPENSE_NAME_MAX_LENGTH = 30
 internal val defaultExpenseCategories = listOf(
@@ -32,19 +27,82 @@ internal val additionalDefaultExpenseCategories = listOf(
   ExpenseCategory(HEALTH_EXPENSE_CATEGORY, "医疗健康"),
   ExpenseCategory(EDUCATION_EXPENSE_CATEGORY, "学习教育"),
   ExpenseCategory(GIFTS_EXPENSE_CATEGORY, "人情往来"),
+  ExpenseCategory(PETS_EXPENSE_CATEGORY, "宠物"),
 )
 
-private val defaultExpenseSubcategories = listOf(
-  ExpenseCategory(MEALS_EXPENSE_CATEGORY, "正餐", parentId = "Food"),
-  ExpenseCategory(DRINKS_EXPENSE_CATEGORY, "饮品咖啡", parentId = "Food"),
-  ExpenseCategory(SNACKS_EXPENSE_CATEGORY, "零食", parentId = "Food"),
-  ExpenseCategory(TRANSIT_EXPENSE_CATEGORY, "公交地铁", parentId = "Transport"),
-  ExpenseCategory(TAXI_EXPENSE_CATEGORY, "打车", parentId = "Transport"),
-  ExpenseCategory(LONG_DISTANCE_EXPENSE_CATEGORY, "长途交通", parentId = "Transport"),
-  ExpenseCategory(RENT_EXPENSE_CATEGORY, "房租物业", parentId = HOUSING_EXPENSE_CATEGORY),
-  ExpenseCategory(UTILITIES_EXPENSE_CATEGORY, "水电燃气", parentId = HOUSING_EXPENSE_CATEGORY),
-  ExpenseCategory(INTERNET_EXPENSE_CATEGORY, "宽带话费", parentId = HOUSING_EXPENSE_CATEGORY),
-)
+internal enum class DefaultExpenseSubcategory(val id: String, val label: String, val parentId: String) {
+  Breakfast("9d0099c323ce4c2e84d4c070a8108fe5", "早餐", "Food"),
+  Lunch("7a0dda72b3444045a489eaaae14d3879", "午餐", "Food"),
+  Dinner("354cfe2f12ce416ab1cbf3d3edc9ce34", "晚餐", "Food"),
+  LateNightMeal("39ba87a617a84017a7d6ea646b07bd6f", "夜宵", "Food"),
+  Snacks("e172f422d5e24b4abe0f9372228210ac", "零食", "Food"),
+  Drinks("b90fa878f6d84f80ba6a6edaa2b6cb05", "饮料奶茶", "Food"),
+  Staples("cbc4f4bc7c9241338d657a0dde5a0b4a", "粮油副食", "Food"),
+
+  OnlineShopping("ef4f7f9effd64478932b68c7d228822e", "网购", "Shopping"),
+  Supermarket("5929f4db2d5f449083392523fcc002d2", "超市", "Shopping"),
+  Produce("169b50c5208442d0abfb38cfb26dcb63", "蔬菜瓜果", "Shopping"),
+  Clothing("568539381cfe4222882469e7c75cecc6", "服饰鞋帽", "Shopping"),
+  DailyGoods("c0d359d4ba9d4109b0e2cdac65352715", "日用百货", "Shopping"),
+  Beauty("f15226099b7841c5b46e84dbecdb98b2", "美妆个护", "Shopping"),
+  Electronics("efa863bd585442919725006e525fdd51", "数码家电", "Shopping"),
+  Accessories("62d68f158a584fab90dee67b884bae09", "配饰包表", "Shopping"),
+
+  MoviesAndShows("7b4a34f57e8a4189a1b6122c84bec566", "电影演出", "Entertainment"),
+  Games("a5d29b787ea54c41988d07135292f0cf", "游戏", "Entertainment"),
+  Karaoke("ca5ce26e4fb741f5a53cbe520434c62d", "KTV", "Entertainment"),
+  Gatherings("69ae9df05ced4050bb99328bb2d5ee4a", "团建聚会", "Entertainment"),
+  BoardGames("caaceb332c4e42278239c09830e0dc7f", "棋牌桌游", "Entertainment"),
+  Vacations("86efcc650c3e467aab983e86da82f288", "旅游度假", "Entertainment"),
+  Subscriptions("58e4fd6d829d40e98cde237ec4a7867c", "会员订阅", "Entertainment"),
+
+  RentAndMortgage("0c6ee9857a39413b925d86f6c6adee0f", "房租房贷", HOUSING_EXPENSE_CATEGORY),
+  Furniture("3bd6e8d0eb564a02bc4df6cf75565179", "家居大件", HOUSING_EXPENSE_CATEGORY),
+  KitchenSupplies("7e82548de34f464798024c0822597a9a", "厨房用品", HOUSING_EXPENSE_CATEGORY),
+  Utilities("f4e8f86cbbc84942b1bd2f0a826ae0de", "水电燃气", HOUSING_EXPENSE_CATEGORY),
+  InternetAndPhone("b624cab443404d88bc5409bed4852606", "宽带话费", HOUSING_EXPENSE_CATEGORY),
+  ParkingSpace("4966ad5b394e466ab4955007e7039911", "车位", HOUSING_EXPENSE_CATEGORY),
+  PropertyRepairs("66591897eacc4f3aa9c21b8942e4f736", "物业维修", HOUSING_EXPENSE_CATEGORY),
+  Cleaning("5e2a50a54faf4466b8a8d3b8fe17f758", "保洁", HOUSING_EXPENSE_CATEGORY),
+  ParcelDelivery("bd7623e17aaf404bad3869873d9c057f", "快递", HOUSING_EXPENSE_CATEGORY),
+
+  PublicTransit("c4ee0fc49efb451b955c1ca21496e60f", "公交地铁", "Transport"),
+  Taxi("d6820016ed504ef7806b3e0211c9d209", "出租车", "Transport"),
+  HighSpeedRail("38431941dda2482283de2652a538bd93", "高铁", "Transport"),
+  Flights("f2004aff98dd401dba2b434f8ffb5369", "飞机", "Transport"),
+  Fuel("ec408dd9dd644efe92abcd93fa719c35", "加油", "Transport"),
+  Charging("8e6e9df1e4524daaae3fb964c42dfa5f", "充电", "Transport"),
+  Parking("e3c9c8c1132941319379d906c701edbb", "停车", "Transport"),
+  HighwayTolls("14f6dacc44084884861e5445c9162c41", "高速费", "Transport"),
+  CarMaintenance("690b83bdd3df4511afa448ffd1bc4ff5", "修车保养", "Transport"),
+
+  PetFood("ae3cc158412f4d7b8f5fce8568c938cc", "宠物食品", PETS_EXPENSE_CATEGORY),
+  PetSupplies("0c5598692a63480e9e3541dbffd0920a", "宠物用品", PETS_EXPENSE_CATEGORY),
+  PetHealthcare("bd50cdb129084fbeb9590527446c4e79", "宠物医疗", PETS_EXPENSE_CATEGORY),
+  PetGrooming("85faef08aae945d7b0cfb60df214c83f", "宠物洗护", PETS_EXPENSE_CATEGORY),
+
+  Courses("053d2086d8b04b18831abd9f6504f20c", "课程", EDUCATION_EXPENSE_CATEGORY),
+  Training("b50d176209b5427aaad071dde3b89587", "学习培训", EDUCATION_EXPENSE_CATEGORY),
+  Fitness("d09ca6a7db454341bc00af3d3040fc30", "健身", EDUCATION_EXPENSE_CATEGORY),
+
+  CashGifts("6a741b45ed1749f3ab1b43df3baf7e1a", "红包", GIFTS_EXPENSE_CATEGORY),
+  Gifts("a6e9fe4f2348402987feea61676d7fac", "礼物", GIFTS_EXPENSE_CATEGORY),
+  TreatingGuests("384b6257e4ff4ec0b154448520b7c49c", "请客", GIFTS_EXPENSE_CATEGORY),
+
+  Hospital("1c7b0623a8544616ae18e4917cfdb839", "医院", HEALTH_EXPENSE_CATEGORY),
+  Medicine("8fe58abc7b1246d9a0f3a08f0433917b", "买药", HEALTH_EXPENSE_CATEGORY),
+  Supplements("067ad5b6d331476e95a4d01772ac3240", "保健品", HEALTH_EXPENSE_CATEGORY);
+
+  companion object {
+    private val byId = entries.associateBy(DefaultExpenseSubcategory::id)
+
+    fun fromId(id: String): DefaultExpenseSubcategory? = byId[id]
+  }
+}
+
+private val defaultExpenseSubcategories = DefaultExpenseSubcategory.entries.map {
+  ExpenseCategory(it.id, it.label, parentId = it.parentId)
+}
 
 internal data class ExpenseCategory(
   val id: String, val label: String, val archived: Boolean = false, val parentId: String? = null,
@@ -132,22 +190,22 @@ internal data class ExpenseLedgerSettings(
   val tracking: ExpenseTracking? = null,
 ) {
   fun allCategories(): List<ExpenseCategory> {
-    val roots = (defaultExpenseCategories + additionalDefaultExpenseCategories.filter { proposed ->
-      categories.none {
-        it.parentId == null && it.id != proposed.id && it.label.equals(proposed.label, ignoreCase = true)
-      }
-    } + categories.filter { it.parentId == null }).associateBy(ExpenseCategory::id)
-    val housing = roots[HOUSING_EXPENSE_CATEGORY] ?: roots.values.firstOrNull {
-      it.label == additionalDefaultExpenseCategories.first().label
-    }
+    val savedRoots = categories.filter { it.parentId == null }
+    val rootAliases = additionalDefaultExpenseCategories.mapNotNull { proposed ->
+      if (savedRoots.any { it.id == proposed.id }) return@mapNotNull null
+      savedRoots.firstOrNull { it.label.equals(proposed.label, ignoreCase = true) }
+        ?.let { proposed.id to it.id }
+    }.toMap()
+    val roots = defaultExpenseCategories + additionalDefaultExpenseCategories.filterNot { it.id in rootAliases } +
+      savedRoots
     val subcategories = categories.filter { it.parentId != null }
     val defaults = defaultExpenseSubcategories.mapNotNull { child ->
-      val parent = if (child.parentId == HOUSING_EXPENSE_CATEGORY) housing?.id else child.parentId
-      if (parent == null || subcategories.any {
+      val parent = rootAliases[child.parentId] ?: child.parentId
+      if (subcategories.any {
           it.id != child.id && it.parentId == parent && it.label.equals(child.label, ignoreCase = true)
         }) null else child.copy(parentId = parent)
     }
-    return (roots.values + defaults + categories).associateBy(ExpenseCategory::id).values.toList()
+    return (roots + defaults + categories).associateBy(ExpenseCategory::id).values.toList()
   }
 }
 

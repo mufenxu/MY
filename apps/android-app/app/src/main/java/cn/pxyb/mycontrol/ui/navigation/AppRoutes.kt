@@ -46,6 +46,7 @@ internal object AppRoute {
     const val Scenes = "scenes"
     const val MediaDownload = "media-download"
     const val ExpenseLedger = "expense-ledger"
+    const val ExpenseCalendar = "expense-calendar"
     const val ExpenseMonthDetails = "expense-month-details"
     const val ExpenseTools = "expense-tools"
     const val ExpenseAccounts = "expense-accounts"
@@ -55,7 +56,7 @@ internal object AppRoute {
 
 internal fun contentMaxWidthForRoute(route: String): Dp = when (route) {
     AppRoute.DailyNews, AppRoute.EnvReference, AppRoute.ExpenseLedger,
-    AppRoute.ExpenseMonthDetails, AppRoute.ExpenseTools,
+    AppRoute.ExpenseCalendar, AppRoute.ExpenseMonthDetails, AppRoute.ExpenseTools,
     AppRoute.ExpenseAccounts, AppRoute.ExpenseAccountDetails, AppRoute.ExpenseReview -> AppReadingContentMaxWidth
     AppRoute.NotificationSettings, AppRoute.LoginSessions, AppRoute.CampusWaterValve, AppRoute.Unicom -> AppFormContentMaxWidth
     AppRoute.Agenda, AppRoute.Study, AppRoute.Energy, AppRoute.Grades, AppRoute.Screenshot -> AppWorkspaceContentMaxWidth
@@ -104,7 +105,7 @@ internal fun primaryTabForRoute(route: String?): MainTab? = when (route) {
     AppRoute.Today, AppRoute.Timetable, AppRoute.Campus, AppRoute.Todos,
     AppRoute.FreeClassrooms, AppRoute.Reservation, AppRoute.LibrarySeatReservation,
     AppRoute.CampusWaterValve, AppRoute.DailyNews, AppRoute.Notifications, AppRoute.Chaoxing -> MainTab.Overview
-    AppRoute.MediaDownload, AppRoute.ExpenseLedger, AppRoute.ExpenseMonthDetails, AppRoute.ExpenseTools,
+    AppRoute.MediaDownload, AppRoute.ExpenseLedger, AppRoute.ExpenseCalendar, AppRoute.ExpenseMonthDetails, AppRoute.ExpenseTools,
     AppRoute.ExpenseAccounts, AppRoute.ExpenseAccountDetails, AppRoute.ExpenseReview -> MainTab.Overview
     AppRoute.Operations, AppRoute.Projects, AppRoute.GitHubProjects,
     AppRoute.AndroidReleases, AppRoute.RegistryImages, AppRoute.EnvReference -> MainTab.Operations
@@ -126,20 +127,21 @@ internal fun parentTabForSubScreen(route: String?, previousRoute: String?): Main
     AppRoute.Today, AppRoute.Timetable, AppRoute.Campus, AppRoute.Todos,
     AppRoute.FreeClassrooms, AppRoute.Reservation, AppRoute.LibrarySeatReservation,
     AppRoute.CampusWaterValve, AppRoute.DailyNews, AppRoute.Chaoxing -> MainTab.Overview
-    AppRoute.MediaDownload, AppRoute.ExpenseLedger, AppRoute.ExpenseMonthDetails, AppRoute.ExpenseTools,
+    AppRoute.MediaDownload, AppRoute.ExpenseLedger, AppRoute.ExpenseCalendar, AppRoute.ExpenseMonthDetails, AppRoute.ExpenseTools,
     AppRoute.ExpenseAccounts, AppRoute.ExpenseAccountDetails, AppRoute.ExpenseReview -> MainTab.Overview
     else -> null
 }
 
 internal fun parentRouteForSubScreen(route: String?, previousRoute: String?): String? = when (route) {
-    AppRoute.ExpenseMonthDetails, AppRoute.ExpenseAccounts -> AppRoute.ExpenseLedger
+    AppRoute.ExpenseCalendar, AppRoute.ExpenseAccounts -> AppRoute.ExpenseLedger
+    AppRoute.ExpenseMonthDetails -> if (previousRoute == AppRoute.ExpenseCalendar) AppRoute.ExpenseCalendar else AppRoute.ExpenseLedger
     AppRoute.ExpenseAccountDetails -> if (previousRoute == AppRoute.ExpenseReview) AppRoute.ExpenseReview else AppRoute.ExpenseAccounts
     AppRoute.ExpenseReview -> when (previousRoute) {
         AppRoute.ExpenseAccountDetails, AppRoute.ExpenseMonthDetails -> previousRoute
         else -> AppRoute.ExpenseLedger
     }
     AppRoute.ExpenseTools -> when (previousRoute) {
-        AppRoute.ExpenseMonthDetails, AppRoute.ExpenseReview -> previousRoute
+        AppRoute.ExpenseCalendar, AppRoute.ExpenseMonthDetails, AppRoute.ExpenseReview -> previousRoute
         else -> AppRoute.ExpenseLedger
     }
     AppRoute.Timetable -> when (previousRoute) {

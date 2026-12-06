@@ -1,12 +1,13 @@
 package cn.pxyb.mycontrol.ui.feature.expenses
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.lazy.items
@@ -34,11 +35,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cn.pxyb.mycontrol.data.EXPENSE_AMOUNT_EXPRESSION_MAX_LENGTH
 import cn.pxyb.mycontrol.data.EXPENSE_NOTE_MAX_LENGTH
@@ -80,8 +81,10 @@ import cn.pxyb.mycontrol.ui.components.feedback.LocalAppFeedback
 import cn.pxyb.mycontrol.ui.components.filter.AppSegmentedControl
 import cn.pxyb.mycontrol.ui.components.input.AppTextField
 import cn.pxyb.mycontrol.ui.components.layout.AppHeaderIconButton
+import cn.pxyb.mycontrol.ui.components.layout.AppInsetPanel
 import cn.pxyb.mycontrol.ui.components.layout.AppPanel
 import cn.pxyb.mycontrol.ui.components.layout.AppSubPage
+import cn.pxyb.mycontrol.ui.components.layout.adaptiveGridColumnCount
 import cn.pxyb.mycontrol.ui.components.picker.AppDatePickerModal
 import cn.pxyb.mycontrol.ui.theme.ColorTokens
 import java.time.LocalDate
@@ -93,9 +96,10 @@ private enum class ExpenseView(val label: String) {
   Categories("分类汇总"),
 }
 
-private enum class ExpenseHomeView(val label: String) {
-  Timeline("最近流水"),
+internal enum class ExpenseLedgerPage(val title: String) {
+  Home("记账"),
   Calendar("记账日历"),
+  MonthDetails("月度明细"),
 }
 
 @Composable
@@ -103,28 +107,30 @@ internal fun ExpenseLedgerScreen(
   state: ExpenseLedgerUiState,
   ledger: ExpenseLedgerStateHolder,
   contentPadding: PaddingValues,
+  page: ExpenseLedgerPage,
   onBack: () -> Unit,
   onOpenTools: (ExpenseTool, YearMonth) -> Unit,
+  onOpenCalendar: (YearMonth) -> Unit,
   onOpenMonthDetails: (YearMonth) -> Unit,
   onOpenAccounts: () -> Unit,
   onOpenSearch: (ExpenseSearchFilter) -> Unit,
   onOpenReview: (ExpenseReviewSection, YearMonth, String?) -> Unit,
-  reportMonth: YearMonth? = null,
+  initialMonth: YearMonth? = null,
 ) {
   var draft by remember { mutableStateOf<ExpenseDraft?>(null) }
-  var selectedMonth by rememberSaveable { mutableStateOf(reportMonth?.toString()) }
+  var selectedMonth by rememberSaveable { mutableStateOf(initialMonth?.toString()) }
   var selectedDay by rememberSaveable { mutableStateOf<String?>(null) }
   var view by rememberSaveable { mutableStateOf(ExpenseView.Details) }
-  var homeView by rememberSaveable { mutableStateOf(ExpenseHomeView.Timeline) }
   val listState = rememberLazyListState()
   val feedback = LocalAppFeedback.current
   val today = LocalDate.now()
   val currentMonth = YearMonth.from(today)
   val month = selectedMonth?.let(YearMonth::parse) ?: currentMonth
   var expandedCategory by rememberSaveable(month.toString()) { mutableStateOf<String?>(null) }
-  val showMonthDetails = reportMonth != null
+  val showCalendar = page == ExpenseLedgerPage.Calendar
+  val showMonthDetails = page == ExpenseLedgerPage.MonthDetails
   val date = expenseCalendarDate(month, today, selectedDay?.let(LocalDate::parse))
-  val recordDate = if (showMonthDetails || homeView == ExpenseHomeView.Calendar) date else today
+  val recordDate = if (page == ExpenseLedgerPage.Home) today else date
   val canRecord = !state.busy && (state.recordDraft != null || !recordDate.isAfter(today))
   val recordLabel = if (state.recordDraft == null) "记一笔" else "继续草稿"
   val settings = state.settings
@@ -154,25 +160,27 @@ internal fun ExpenseLedgerScreen(
   }
 
   AppSubPage(
-    title = if (showMonthDetails) "月度明细" else "记账",
+    title = page.title,
     contentPadding = contentPadding,
     onBack = onBack,
     listState = listState,
     refreshing = state.refreshing,
     onRefresh = (ledger::load).takeIf { state.loaded },
-    actions = {
-      if (state.loaded) {
-        if (showMonthDetails) {
-          AppHeaderIconButton(Icons.Outlined.Add, recordLabel, onClick = { openEditor(null) }, enabled = canRecord)
-          ExpenseCsvExportAction(ledger, summary.entriesByDate.values.flatten(), "MY-月度明细-$month.csv", !state.busy)
-        } else {
-          AppHeaderIconButton(
-            Icons.Outlined.Settings, "账本工具",
-            onClick = { onOpenTools(ExpenseTool.Templates, month) }, enabled = !state.busy,
-          )
-        }
+    actions = if (state.loaded && !showCalendar) ({
+      if (showMonthDetails) {
+        AppHeaderIconButton(Icons.Outlined.Add, recordLabel, onClick = { openEditor(null) }, enabled = canRecord)
+        ExpenseCsvExportAction(ledger, summary.entriesByDate.values.flatten(), "MY-月度明细-$month.csv", !state.busy)
+      } else {
+        AppHeaderIconButton(
+          Icons.Outlined.CalendarMonth, ExpenseLedgerPage.Calendar.title,
+          onClick = { onOpenCalendar(month) }, enabled = !state.busy,
+        )
+        AppHeaderIconButton(
+          Icons.Outlined.Settings, "账本工具",
+          onClick = { onOpenTools(ExpenseTool.Templates, month) }, enabled = !state.busy,
+        )
       }
-    },
+    }) else null,
   ) {
     if (!state.loaded && state.error == null) {
       item { AppLoadingState("正在读取账本") }
@@ -201,7 +209,7 @@ internal fun ExpenseLedgerScreen(
       }
     }
     if (state.loaded && !showMonthDetails) {
-      if (homeView == ExpenseHomeView.Timeline) {
+      if (!showCalendar) {
         item(key = "home-month") {
           ExpenseHomeMonthSummary(
             month, currentMonth, today, summary, categories, enabled = !state.busy, onMonthChange = ::selectMonth,
@@ -219,27 +227,21 @@ internal fun ExpenseLedgerScreen(
             )
           }
         }
-      }
-      item(key = "home-view") {
-        AppSegmentedControl(
-          ExpenseHomeView.entries, homeView, { homeView = it; listState.requestScrollToItem(0) },
-          ExpenseHomeView::label, enabled = !state.busy,
-        )
-      }
-      item(key = "account-and-review") {
-        AppGroupedCard {
-          AppActionRow(
-            title = "查账", icon = Icons.Outlined.Search, enabled = !state.busy,
-            onClick = { onOpenSearch(ExpenseSearchFilter()) },
-          )
-          AppDivider(paddingStart = 52.dp)
-          AppActionRow(
-            title = "资金账户", icon = Icons.Outlined.AccountBalanceWallet,
-            enabled = !state.busy, onClick = onOpenAccounts,
-          )
+        item(key = "account-and-review") {
+          AppGroupedCard {
+            AppActionRow(
+              title = "查账", icon = Icons.Outlined.Search, enabled = !state.busy,
+              onClick = { onOpenSearch(ExpenseSearchFilter()) },
+            )
+            AppDivider(paddingStart = 52.dp)
+            AppActionRow(
+              title = "资金账户", icon = Icons.Outlined.AccountBalanceWallet,
+              enabled = !state.busy, onClick = onOpenAccounts,
+            )
+          }
         }
       }
-      if (homeView == ExpenseHomeView.Calendar) {
+      if (showCalendar) {
         val dayEntries = summary.entriesByDate[date].orEmpty()
         item(key = "calendar") {
           ExpenseCalendarMonth(
@@ -400,7 +402,7 @@ internal fun ExpenseRecordDialog(
   var replacingDraft by remember { mutableStateOf<ExpenseDraft?>(null) }
   var discardingDraft by remember { mutableStateOf(false) }
   val today = LocalDate.now()
-  val quickCategories = remember(state.entries, categories) {
+  val orderedRoots = remember(state.entries, categories) {
     val active = categories.selectableExpenseCategories()
     val byId = active.associateBy(ExpenseCategory::id)
     val roots = active.filter { it.parentId == null }
@@ -437,7 +439,7 @@ internal fun ExpenseRecordDialog(
           ?: state.settings.tracking?.tags?.get(draft.original?.backupId)?.joinToString("，").orEmpty()),
       today = today,
       categories = categories,
-      quickCategories = quickCategories,
+      orderedRoots = orderedRoots,
       templates = state.settings.templates,
       accounts = state.settings.accounts,
       linkedPurchase = original,
@@ -570,7 +572,7 @@ private fun ExpenseEditor(
   draft: ExpenseDraft,
   today: LocalDate,
   categories: List<ExpenseCategory>,
-  quickCategories: List<ExpenseCategory>,
+  orderedRoots: List<ExpenseCategory>,
   templates: List<ExpensePreset>,
   accounts: List<ExpenseAccount>,
   linkedPurchase: ExpenseEntry?,
@@ -600,9 +602,6 @@ private fun ExpenseEditor(
   val targetAccount = accounts.firstOrNull { it.id == draft.targetAccountId }
   val activeAccounts = accounts.filterNot(ExpenseAccount::archived)
   val activeCategories = remember(categories) { categories.selectableExpenseCategories() }
-  val availableCategories = remember(categories, draft.categoryId) {
-    categories.selectableExpenseCategories(draft.categoryId)
-  }
   val recordKinds = if (draft.kind.isReturn) {
     listOf(ExpenseKind.Refund, ExpenseKind.Reimbursement)
   } else buildList {
@@ -628,7 +627,9 @@ private fun ExpenseEditor(
   val beforeOpening = date != null && (listOfNotNull(startingAccount, targetAccount)
     .any { date < it.openingDate })
   val accountDateValid = !draft.kind.accountOnly || !beforeOpening
-  val categoryId = if (draft.kind == ExpenseKind.Spending || draft.kind.isReturn) draft.categoryId else OTHER_EXPENSE_CATEGORY
+  val categoryId = if (draft.kind == ExpenseKind.Spending || draft.kind.isReturn) {
+    draft.categoryId?.takeIf { id -> categories.any { it.id == id } }
+  } else OTHER_EXPENSE_CATEGORY
   val validationError = when {
     amountCents == null -> calculationError?.takeIf { draft.amount.isNotBlank() }
       ?: "请输入大于 0 的金额，最多两位小数。"
@@ -717,15 +718,8 @@ private fun ExpenseEditor(
         textStyle = MaterialTheme.typography.displaySmall.copy(textAlign = TextAlign.Center),
       )
       if (draft.kind == ExpenseKind.Spending) {
-        val selected = availableCategories.firstOrNull { it.id == draft.categoryId }
-        val root = selected?.parentId?.let { id -> availableCategories.firstOrNull { it.id == id } } ?: selected
-        ExpenseQuickCategories(
-          if (root != null && root !in quickCategories) quickCategories + root else quickCategories, root?.id, enabled,
-        ) { onChange(draft.copy(categoryId = it)) }
-        if (availableCategories.size > 8 || availableCategories.any { it.parentId != null }) {
-          ExpenseCategoryChoice(categories, draft.categoryId, enabled, label = "全部分类") {
-            onChange(draft.copy(categoryId = it))
-          }
+        ExpenseRecordCategories(categories, orderedRoots, draft.categoryId, enabled) {
+          onChange(draft.copy(categoryId = it))
         }
       }
       ExpenseAmountKeypad(draft.amount, enabled) { key ->
@@ -845,41 +839,65 @@ private fun ExpenseEditor(
 }
 
 @Composable
-private fun ExpenseQuickCategories(
+private fun ExpenseRecordCategories(
   categories: List<ExpenseCategory>,
+  orderedRoots: List<ExpenseCategory>,
   selectedId: String?,
   enabled: Boolean,
   onSelect: (String) -> Unit,
 ) {
-  val quick = remember(categories, selectedId) {
-    val first = categories.take(8)
-    val selected = categories.firstOrNull { it.id == selectedId }
-    if (selected != null && selected !in first) first.dropLast(1) + selected else first
+  val available = remember(categories, selectedId) { categories.selectableExpenseCategories(selectedId) }
+  val selected = available.firstOrNull { it.id == selectedId }
+  val rootId = selected?.parentId ?: selected?.id
+  val selectedRoot = available.firstOrNull { it.id == rootId }
+  val roots = if (selectedRoot != null && selectedRoot !in orderedRoots) {
+    orderedRoots + selectedRoot
+  } else {
+    orderedRoots
   }
-  val columns = if (quick.size > 6) 4 else 3
-  Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-    Text("分类", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    quick.chunked(columns).forEach { row ->
-      Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        row.forEach { category ->
-          AppPanel(
-            modifier = Modifier.weight(1f),
-            selected = category.id == selectedId,
-            enabled = enabled,
-            onClick = { onSelect(category.id) },
-          ) {
-            Column(
-              Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(4.dp),
-              horizontalAlignment = Alignment.CenterHorizontally,
-              verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
-            ) {
-              ExpenseCategoryIcon(category.id, category.label)
-              Text(category.label, style = MaterialTheme.typography.labelMedium, maxLines = 1,
-                overflow = TextOverflow.Ellipsis)
+  val children = if (rootId == null) emptyList() else available.filter { it.parentId == rootId }
+  BoxWithConstraints(Modifier.fillMaxWidth()) {
+    val spacing = 4.dp
+    val columns = adaptiveGridColumnCount(maxWidth, LocalDensity.current.fontScale, 60.dp, 4, spacing)
+    Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      Text("分类", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+      roots.chunked(columns).forEach { row ->
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacing)) {
+          row.forEach { category ->
+            key(category.id) {
+              Box(Modifier.weight(1f)) {
+                ExpenseSubcategoryTile(
+                  title = category.label,
+                  detail = "已停用".takeIf { category.archived },
+                  selected = category.id == rootId,
+                  enabled = enabled,
+                  onClick = { onSelect(category.id) },
+                ) {
+                  ExpenseCategoryIcon(category.id, category.label, circular = true)
+                }
+              }
+            }
+          }
+          repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+        }
+        if (children.isNotEmpty() && row.any { it.id == rootId }) {
+          AppInsetPanel {
+            ExpenseSubcategoryGrid(
+              children, ExpenseCategory::id,
+              modifier = Modifier.padding(top = 8.dp).selectableGroup(),
+            ) { child ->
+              ExpenseSubcategoryTile(
+                title = child.label,
+                detail = "已停用".takeIf { child.archived || selectedRoot?.archived == true },
+                selected = child.id == selectedId,
+                enabled = enabled,
+                onClick = { onSelect(child.id) },
+              ) {
+                ExpenseCategoryIcon(child.id, child.label, child.parentId, circular = true)
+              }
             }
           }
         }
-        repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
       }
     }
   }
