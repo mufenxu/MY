@@ -72,6 +72,7 @@ fun AppTextField(
      */
     testTag: String? = null,
     textStyle: TextStyle = MaterialTheme.typography.bodyLarge,
+    containerColor: Color? = null,
 ) {
     var passwordVisible by remember { mutableStateOf(false) }
     val isError = !errorMessage.isNullOrBlank()
@@ -183,9 +184,9 @@ fun AppTextField(
             textStyle = textStyle,
             shape = fieldShape,
             colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = MaterialTheme.colorScheme.surface,
+                focusedContainerColor = containerColor ?: MaterialTheme.colorScheme.surface,
                 // surfaceVariant 在 Theme.kt 中被映射为 FieldSurface，是字段专用填充色。
-                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                unfocusedContainerColor = containerColor ?: MaterialTheme.colorScheme.surfaceVariant,
                 disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
                 errorContainerColor = MaterialTheme.colorScheme.surfaceVariant,
                 focusedBorderColor = MaterialTheme.colorScheme.primary,

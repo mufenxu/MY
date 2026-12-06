@@ -9,6 +9,7 @@ import kotlinx.coroutines.withContext
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.URI
 import java.time.YearMonth
 
 class CampusRepository internal constructor(private val http: PlatformHttpClient) {
@@ -483,6 +484,15 @@ class CampusRepository internal constructor(private val http: PlatformHttpClient
 
     suspend fun campusWaterValve(): CampusWaterValve = withContext(Dispatchers.IO) {
         campusWaterValveData(CAMPUS_WATER_VALVE_PATH)
+    }
+
+    suspend fun campusRechargeUrl(): String = withContext(Dispatchers.IO) {
+        val url = campusData(CAMPUS_RECHARGE_LINK_PATH).optString("url")
+        val destination = runCatching { URI(url) }.getOrNull()
+        if (destination == null || destination.scheme != "https" || destination.rawAuthority != "ykt.hgu.edu.cn") {
+            throw ApiException("学校未返回有效的官方充值地址。", 502, "CAMPUS_RECHARGE_URL_INVALID")
+        }
+        url
     }
 
     suspend fun campusWaterBill(month: String): CampusWaterBill = withContext(Dispatchers.IO) {

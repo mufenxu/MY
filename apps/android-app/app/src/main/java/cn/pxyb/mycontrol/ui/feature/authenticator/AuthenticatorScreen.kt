@@ -68,7 +68,7 @@ import cn.pxyb.mycontrol.ui.components.feedback.rememberFeedbackShownAt
 import cn.pxyb.mycontrol.ui.components.input.AppTextField
 import cn.pxyb.mycontrol.ui.components.layout.AppHeaderIconButton
 import cn.pxyb.mycontrol.ui.components.layout.AppPanel
-import cn.pxyb.mycontrol.ui.components.layout.AppScanIcon
+import cn.pxyb.mycontrol.ui.components.layout.AppScanButton
 import cn.pxyb.mycontrol.ui.components.layout.AppSubPage
 import kotlinx.coroutines.delay
 import cn.pxyb.mycontrol.ui.components.feedback.AppLinearProgressIndicator
@@ -153,8 +153,7 @@ fun AuthenticatorScreen(
             onBack = onBack,
             contentPadding = contentPadding,
             actions = {
-                AppHeaderIconButton(
-                    icon = AppScanIcon,
+                AppScanButton(
                     contentDescription = "扫码添加验证器",
                     onClick = { if (state.locked) onUnlock() else onOpenScanner() },
                 )

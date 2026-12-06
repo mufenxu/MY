@@ -198,6 +198,7 @@ internal fun NavGraphBuilder.campusRoutes(shell: ShellRouteContext) = with(shell
     }
     composable(AppRoute.CampusWaterValve) {
         val waterValveState by viewModel.waterValveState.collectAsStateWithLifecycle()
+        val context = LocalContext.current
         WaterValveScreen(
             state = waterValveState,
             contentPadding = contentPadding,
@@ -205,6 +206,9 @@ internal fun NavGraphBuilder.campusRoutes(shell: ShellRouteContext) = with(shell
             onRefresh = { force ->
                 viewModel.refreshWaterValve(force)
                 if (force) viewModel.refreshWaterBill(YearMonth.now().toString(), true)
+            },
+            onRecharge = {
+                viewModel.openWaterRecharge { url -> openPlatformWebLink(context, url, "水费充值") }
             },
             onBind = viewModel::bindWaterValve,
             onOpen = viewModel::openWaterValve,

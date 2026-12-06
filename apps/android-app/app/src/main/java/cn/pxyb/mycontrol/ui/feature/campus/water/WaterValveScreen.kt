@@ -13,9 +13,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.WaterDrop
@@ -38,6 +38,7 @@ import cn.pxyb.mycontrol.ui.components.feedback.AppEmptyState
 import cn.pxyb.mycontrol.ui.components.feedback.AppFeedbackBanner
 import cn.pxyb.mycontrol.ui.components.feedback.rememberFeedbackShownAt
 import cn.pxyb.mycontrol.ui.components.layout.AppHeaderIconButton
+import cn.pxyb.mycontrol.ui.components.layout.AppScanButton
 import cn.pxyb.mycontrol.ui.components.layout.AppSubPage
 import java.time.YearMonth
 import kotlin.math.abs
@@ -51,6 +52,7 @@ fun WaterValveScreen(
     contentPadding: PaddingValues,
     onBack: () -> Unit,
     onRefresh: (Boolean) -> Unit,
+    onRecharge: () -> Unit,
     onBind: (String) -> Unit,
     onOpen: (String) -> Unit,
     onClose: (String) -> Unit,
@@ -120,7 +122,12 @@ fun WaterValveScreen(
                     loading = state.refreshing,
                 )
                 AppHeaderIconButton(
-                    icon = Icons.Outlined.QrCodeScanner,
+                    icon = Icons.Outlined.AccountBalanceWallet,
+                    contentDescription = "水费充值",
+                    onClick = onRecharge,
+                    loading = state.rechargeLoading,
+                )
+                AppScanButton(
                     contentDescription = "扫码绑定饮水机",
                     onClick = {
                         onClearFeedback()

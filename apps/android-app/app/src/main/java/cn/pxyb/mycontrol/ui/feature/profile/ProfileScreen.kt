@@ -29,7 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
-import cn.pxyb.mycontrol.ui.components.layout.AppScanIcon
+import cn.pxyb.mycontrol.ui.components.layout.AppScanButton
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.CleaningServices
@@ -471,9 +471,7 @@ private fun ModernProfileHeader(
         title = "我的", subtitle = "账号、工具与个人偏好", showBack = false, onBack = {},
         actions = {
             AppNotificationButton(unreadCount = unreadCount, onClick = onOpenNotifications, shape = CircleShape)
-            cn.pxyb.mycontrol.ui.components.layout.AppHeaderIconButton(
-                icon = AppScanIcon, contentDescription = "扫码登录", onClick = onOpenQrLogin,
-            )
+            AppScanButton(contentDescription = "扫码登录", onClick = onOpenQrLogin)
         },
     )
 }

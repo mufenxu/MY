@@ -22,7 +22,7 @@ class WaterValveStateHolder(
     private var waterBillJob: Job? = null
 
     override fun clearPendingState(current: WaterValveUiState) =
-        current.copy(refreshing = false, busy = false, billLoading = false)
+        current.copy(refreshing = false, busy = false, billLoading = false, rechargeLoading = false)
 
     fun refreshWaterValve(force: Boolean = false) {
         if (!canRun() || mutableState.value.refreshing) return
@@ -81,6 +81,17 @@ class WaterValveStateHolder(
                 if (isActive) mutableState.update { it.copy(billLoading = false) }
             }
         }
+    }
+
+    fun openOfficialRecharge(onOpen: (String) -> Unit) {
+        if (!canRun()) return
+        launchAction(
+            isBusy = { rechargeLoading },
+            start = { copy(rechargeLoading = true, error = null) },
+            action = { onOpen(api.campus.campusRechargeUrl()) },
+            success = { copy(rechargeLoading = false) },
+            failure = { copy(rechargeLoading = false, error = it.message ?: "暂时无法打开学校官方充值页面。") },
+        )
     }
 
     fun bindWaterValve(rawCode: String) = runWaterValveAction(

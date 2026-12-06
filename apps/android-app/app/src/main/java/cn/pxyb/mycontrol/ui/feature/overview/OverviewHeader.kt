@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import cn.pxyb.mycontrol.ui.components.layout.AppScanIcon
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -28,9 +27,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -38,6 +35,7 @@ import androidx.compose.ui.unit.sp
 import cn.pxyb.mycontrol.ui.components.button.AppNotificationButton
 import cn.pxyb.mycontrol.ui.components.display.AppSectionHeader
 import cn.pxyb.mycontrol.ui.components.interaction.pressFeedback
+import cn.pxyb.mycontrol.ui.components.layout.AppScanButton
 import cn.pxyb.mycontrol.ui.components.layout.ModernHeaderIconButton
 import cn.pxyb.mycontrol.ui.components.layout.glassPanel
 import cn.pxyb.mycontrol.ui.components.layout.rememberGlassPalette
@@ -58,8 +56,7 @@ internal fun ModernOverviewHeader(
             cn.pxyb.mycontrol.ui.components.layout.AppHeaderIconButton(
                 icon = Icons.Outlined.Search, contentDescription = "全局搜索", onClick = onOpenSearch)
             AppNotificationButton(unreadCount = unreadCount, onClick = onOpenNotifications, shape = CircleShape)
-            cn.pxyb.mycontrol.ui.components.layout.AppHeaderIconButton(
-                icon = AppScanIcon, contentDescription = "扫码登录", onClick = onOpenQrLogin)
+            AppScanButton(contentDescription = "扫码登录", onClick = onOpenQrLogin)
         },
     )
 }
@@ -92,57 +89,3 @@ internal fun HomeTextAction(text: String, onClick: () -> Unit) {
             color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
-
-private var scanViewfinder: ImageVector? = null
-
-private val ScanViewfinder: ImageVector
-    get() {
-        scanViewfinder?.let { return it }
-        return ImageVector.Builder(
-            name = "ScanViewfinder",
-            defaultWidth = 24.dp,
-            defaultHeight = 24.dp,
-            viewportWidth = 24f,
-            viewportHeight = 24f,
-        ).apply {
-            path(fill = SolidColor(Color.Black)) {
-                moveTo(4f, 4f)
-                horizontalLineTo(10f)
-                verticalLineTo(6f)
-                horizontalLineTo(6f)
-                verticalLineTo(10f)
-                horizontalLineTo(4f)
-                close()
-
-                moveTo(14f, 4f)
-                horizontalLineTo(20f)
-                verticalLineTo(10f)
-                horizontalLineTo(18f)
-                verticalLineTo(6f)
-                horizontalLineTo(14f)
-                close()
-
-                moveTo(4f, 14f)
-                horizontalLineTo(6f)
-                verticalLineTo(18f)
-                horizontalLineTo(10f)
-                verticalLineTo(20f)
-                horizontalLineTo(4f)
-                close()
-
-                moveTo(18f, 14f)
-                horizontalLineTo(20f)
-                verticalLineTo(20f)
-                horizontalLineTo(14f)
-                verticalLineTo(18f)
-                horizontalLineTo(18f)
-                close()
-
-                moveTo(6.5f, 11f)
-                horizontalLineTo(17.5f)
-                verticalLineTo(13f)
-                horizontalLineTo(6.5f)
-                close()
-            }
-        }.build().also { scanViewfinder = it }
-    }

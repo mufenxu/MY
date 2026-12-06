@@ -1,5 +1,6 @@
 package cn.pxyb.mycontrol.ui.feature.assistant
 
+import android.os.Build
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.FlowRow
@@ -45,6 +46,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -73,10 +77,15 @@ import cn.pxyb.mycontrol.ui.components.feedback.AppTypingDots
 import cn.pxyb.mycontrol.ui.components.layout.AppPageBottomSpacing
 import cn.pxyb.mycontrol.ui.components.layout.AppPageHorizontalPadding
 import cn.pxyb.mycontrol.ui.components.layout.AppPanel
+import cn.pxyb.mycontrol.ui.components.layout.NavigationGlass
 import cn.pxyb.mycontrol.ui.navigation.MainTab
 import cn.pxyb.mycontrol.ui.navigation.WorkspaceDestination
 import cn.pxyb.mycontrol.ui.theme.MotionTokens
+import cn.pxyb.mycontrol.ui.theme.isAppInDarkTheme
 import cn.pxyb.mycontrol.util.DateTimeUtils
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 
 @Composable
 fun AssistantScreen(
@@ -98,6 +107,15 @@ fun AssistantScreen(
     var pendingAction by remember(state.conversationId) { mutableStateOf<AssistantActionUi?>(null) }
     var newConversation by remember(state.conversationId) { mutableStateOf(false) }
     val listState = rememberLazyListState()
+    val background = MaterialTheme.colorScheme.background
+    val messagesBackdrop = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        rememberLayerBackdrop {
+            drawRect(background)
+            drawContent()
+        }
+    } else {
+        null
+    }
     val twoPane = useTwoPaneLayout(1040.dp)
     val showPartial = state.partialReply.isNotBlank()
     val showFeedback = state.canRetry || state.error != null
@@ -109,7 +127,9 @@ fun AssistantScreen(
     LaunchedEffect(tailIndex, lastUserId, state.partialReply) {
         if (state.messages.isEmpty()) return@LaunchedEffect
         val visible = listState.layoutInfo
-        val wasNearTail = (visible.visibleItemsInfo.lastOrNull()?.index ?: 0) >= visible.totalItemsCount - 2
+        val messagesEnd = visible.viewportEndOffset - visible.afterContentPadding
+        val lastVisibleMessage = visible.visibleItemsInfo.lastOrNull { it.offset < messagesEnd }
+        val wasNearTail = (lastVisibleMessage?.index ?: 0) >= visible.totalItemsCount - 2
         if (lastUserId != followedUser || (wasNearTail && !listState.isScrollInProgress)) {
             listState.scrollToItem(tailIndex)
             followedUser = lastUserId
@@ -140,82 +160,99 @@ fun AssistantScreen(
         body = { topContentPadding ->
             Row(Modifier.fillMaxSize()) {
                 ProvideAppContentLayout(Modifier.weight(1f).fillMaxHeight()) {
-                    Column(Modifier.fillMaxSize()) {
-                        LazyColumn(
-                            state = listState,
-                            modifier = Modifier.fillMaxWidth().weight(1f),
-                            contentPadding = PaddingValues(
-                                start = AppPageHorizontalPadding,
-                                end = AppPageHorizontalPadding,
-                                top = topContentPadding + 12.dp,
-                                bottom = 12.dp,
-                            ),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            if (state.messages.isEmpty()) {
-                                item(key = "assistant-welcome") {
-                                    AssistantWelcomeCard()
+                    SubcomposeLayout(Modifier.fillMaxSize()) { constraints ->
+                        // 同一帧量出输入栏高度，列表末尾随多行输入一起避让。
+                        val inputBar = subcompose("input") {
+                            AssistantInputBar(
+                                value = input,
+                                sending = state.sending,
+                                backdrop = messagesBackdrop,
+                                onValueChange = { input = it },
+                                onStop = onStop,
+                                onSend = {
+                                    val message = input.trim()
+                                    if (message.isNotEmpty() && message.length <= AssistantMessageLimit && !state.sending) {
+                                        input = ""
+                                        onSend(message)
+                                    }
+                                },
+                            )
+                        }.single().measure(constraints.copy(minHeight = 0))
+                        val listBottomPadding = inputBar.height.toDp() + 12.dp
+                        val messages = subcompose("messages") {
+                            LazyColumn(
+                                state = listState,
+                                modifier = Modifier.fillMaxSize().then(
+                                    if (messagesBackdrop != null) {
+                                        Modifier.layerBackdrop(messagesBackdrop).graphicsLayer()
+                                    } else {
+                                        Modifier
+                                    },
+                                ),
+                                contentPadding = PaddingValues(
+                                    start = AppPageHorizontalPadding,
+                                    end = AppPageHorizontalPadding,
+                                    top = topContentPadding + 12.dp,
+                                    bottom = listBottomPadding,
+                                ),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                if (state.messages.isEmpty()) {
+                                    item(key = "assistant-welcome") {
+                                        AssistantWelcomeCard()
+                                    }
+                                } else {
+                                    items(state.messages, key = { it.id }, contentType = { it.role }) { message ->
+                                        Box(Modifier.animateItem(
+                                            fadeInSpec = MotionTokens.fastTween(),
+                                            placementSpec = MotionTokens.softSpring(),
+                                            fadeOutSpec = MotionTokens.fastTween(),
+                                        )) {
+                                            AssistantMessageBubble(
+                                                message = message,
+                                                onSuggestionClick = ::openDestination,
+                                                onActionClick = { pendingAction = it },
+                                                onRetryTodoSync = onRetryTodoSync,
+                                            )
+                                        }
+                                    }
                                 }
-                            } else {
-                                items(state.messages, key = { it.id }, contentType = { it.role }) { message ->
-                                    Box(Modifier.animateItem(
-                                        fadeInSpec = MotionTokens.fastTween(),
-                                        placementSpec = MotionTokens.softSpring(),
-                                        fadeOutSpec = MotionTokens.fastTween(),
-                                    )) {
-                                        AssistantMessageBubble(
-                                            message = message,
-                                            onSuggestionClick = ::openDestination,
-                                            onActionClick = { pendingAction = it },
-                                            onRetryTodoSync = onRetryTodoSync,
+                                if (state.sending || showPartial) {
+                                    item(key = "assistant-stream") {
+                                        if (showPartial) {
+                                            AssistantMessageBubble(
+                                                message = AssistantChatMessageUi(
+                                                    id = "assistant-stream",
+                                                    role = "assistant",
+                                                    content = state.partialReply,
+                                                ),
+                                                onSuggestionClick = ::openDestination,
+                                                onActionClick = {},
+                                                onRetryTodoSync = onRetryTodoSync,
+                                            )
+                                        } else AssistantTypingBubble()
+                                    }
+                                }
+                                if (showFeedback) {
+                                    item(key = "assistant-feedback") {
+                                        AppFeedbackBanner(
+                                            message = state.error ?: "已停止生成。",
+                                            type = if (state.error == null) AppFeedbackType.Info else AppFeedbackType.Error,
+                                            onRetry = onRetry.takeIf { state.canRetry },
+                                            showCloseButton = false,
                                         )
                                     }
                                 }
-                            }
-                            if (state.sending || showPartial) {
-                                item(key = "assistant-stream") {
-                                    if (showPartial) {
-                                        AssistantMessageBubble(
-                                            message = AssistantChatMessageUi(
-                                                id = "assistant-stream",
-                                                role = "assistant",
-                                                content = state.partialReply,
-                                            ),
-                                            onSuggestionClick = ::openDestination,
-                                            onActionClick = {},
-                                            onRetryTodoSync = onRetryTodoSync,
-                                        )
-                                    } else AssistantTypingBubble()
+                                if (!twoPane) item(key = "assistant-quick-commands") {
+                                    QuickCommandRow(onCommand = onSend, enabled = !state.sending)
                                 }
+                                item(key = "assistant-tail") { Spacer(Modifier.height(1.dp)) }
                             }
-                            if (showFeedback) {
-                                item(key = "assistant-feedback") {
-                                    AppFeedbackBanner(
-                                        message = state.error ?: "已停止生成。",
-                                        type = if (state.error == null) AppFeedbackType.Info else AppFeedbackType.Error,
-                                        onRetry = onRetry.takeIf { state.canRetry },
-                                        showCloseButton = false,
-                                    )
-                                }
-                            }
-                            if (!twoPane) item(key = "assistant-quick-commands") {
-                                QuickCommandRow(onCommand = onSend, enabled = !state.sending)
-                            }
-                            item(key = "assistant-tail") { Spacer(Modifier.height(1.dp)) }
+                        }.single().measure(constraints)
+                        layout(messages.width, messages.height) {
+                            messages.placeRelative(0, 0)
+                            inputBar.placeRelative(0, messages.height - inputBar.height)
                         }
-                        AssistantInputBar(
-                            value = input,
-                            sending = state.sending,
-                            onValueChange = { input = it },
-                            onStop = onStop,
-                            onSend = {
-                                val message = input.trim()
-                                if (message.isNotEmpty() && message.length <= AssistantMessageLimit && !state.sending) {
-                                    input = ""
-                                    onSend(message)
-                                }
-                            },
-                        )
                     }
                 }
                 if (twoPane) {
@@ -579,51 +616,67 @@ private fun SuggestionChip(suggestion: AssistantSuggestion, onClick: () -> Unit)
 private fun AssistantInputBar(
     value: String,
     sending: Boolean,
+    backdrop: Backdrop?,
     onValueChange: (String) -> Unit,
     onStop: () -> Unit,
     onSend: () -> Unit,
 ) {
     val tooLong = value.trim().length > AssistantMessageLimit
     val canSend = !sending && value.isNotBlank() && !tooLong
-    Row(
+    val colors = MaterialTheme.colorScheme
+    val dark = isAppInDarkTheme()
+    val shape = RoundedCornerShape(28.dp)
+    Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = AppPageHorizontalPadding)
-            .padding(top = 12.dp),
-        verticalAlignment = Alignment.Bottom,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(horizontal = AppPageHorizontalPadding),
+        shape = shape,
+        color = if (backdrop != null) Color.Transparent else colors.surface,
+        shadowElevation = if (dark) 0.dp else 4.dp,
     ) {
-        AppTextField(
-            value = value,
-            onValueChange = onValueChange,
-            modifier = Modifier
-                .weight(1f)
-                .onPreviewKeyEvent { event ->
-                    if (event.type == KeyEventType.KeyDown && event.key == Key.Enter &&
-                        (event.isCtrlPressed || event.isMetaPressed) && canSend
-                    ) {
-                        onSend()
-                        true
-                    } else false
-                },
-            placeholder = "问问今天怎么安排…",
-            clearable = false,
-            singleLine = false,
-            maxLines = 4,
-            errorMessage = if (tooLong) "消息不能超过 $AssistantMessageLimit 字。" else null,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-            keyboardActions = KeyboardActions(onSend = { if (canSend) onSend() }),
-        )
-        AppHeaderIconButton(
-            icon = if (sending) Icons.Outlined.Stop else Icons.AutoMirrored.Filled.Send,
-            contentDescription = if (sending) "停止生成" else "发送消息",
-            onClick = if (sending) onStop else onSend,
-            enabled = sending || canSend,
-            size = 48.dp,
-            iconSize = 21.dp,
-            iconTint = if (sending || canSend) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-            containerColor = if (sending || canSend) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
-            shape = CircleShape,
-        )
+        Box {
+            if (backdrop != null) {
+                NavigationGlass(backdrop, shape, colors.surface, dark, Modifier.matchParentSize(), strongerTint = true)
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                AppTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    modifier = Modifier
+                        .weight(1f)
+                        .onPreviewKeyEvent { event ->
+                            if (event.type == KeyEventType.KeyDown && event.key == Key.Enter &&
+                                (event.isCtrlPressed || event.isMetaPressed) && canSend
+                            ) {
+                                onSend()
+                                true
+                            } else false
+                        },
+                    placeholder = "问问今天怎么安排…",
+                    clearable = false,
+                    singleLine = false,
+                    maxLines = 4,
+                    containerColor = if (backdrop != null) Color.Transparent else null,
+                    errorMessage = if (tooLong) "消息不能超过 $AssistantMessageLimit 字。" else null,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                    keyboardActions = KeyboardActions(onSend = { if (canSend) onSend() }),
+                )
+                AppHeaderIconButton(
+                    icon = if (sending) Icons.Outlined.Stop else Icons.AutoMirrored.Filled.Send,
+                    contentDescription = if (sending) "停止生成" else "发送消息",
+                    onClick = if (sending) onStop else onSend,
+                    enabled = sending || canSend,
+                    size = 48.dp,
+                    iconSize = 21.dp,
+                    iconTint = if (sending || canSend) colors.onPrimary else colors.onSurfaceVariant,
+                    containerColor = if (sending || canSend) colors.primary else colors.surfaceContainerHigh,
+                    shape = CircleShape,
+                )
+            }
+        }
     }
 }

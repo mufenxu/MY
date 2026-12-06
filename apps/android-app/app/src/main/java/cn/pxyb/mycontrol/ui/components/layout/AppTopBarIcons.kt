@@ -34,7 +34,6 @@ import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.QrCode
-import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
@@ -106,10 +105,6 @@ private fun topBarGlyph(icon: ImageVector): TopBarGlyph? = when (icon) {
     AppScanIcon -> TopBarGlyph(
         ScanCorners + " M17 12v4a1 1 0 0 1-1 1h-4 M17 8V7 M7 17h.01 " +
             "M8 7h3a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1Z",
-    )
-    Icons.Outlined.QrCodeScanner -> TopBarGlyph(
-        ScanCorners,
-        solid = "M9.8 12a2.2 2.2 0 1 0 4.4 0 2.2 2.2 0 1 0-4.4 0Z",
     )
     Icons.AutoMirrored.Outlined.ArrowBack -> TopBarGlyph("M12 19l-7-7 7-7 M19 12H5")
     Icons.Outlined.MoreHoriz -> TopBarGlyph(

@@ -9,6 +9,7 @@ data class WaterValveUiState(
     val refreshing: Boolean = false,
     val hasLoaded: Boolean = false,
     val busy: Boolean = false,
+    val rechargeLoading: Boolean = false,
     val valve: CampusWaterValve = CampusWaterValve(),
     val bill: CampusWaterBill? = null,
     val billLoading: Boolean = false,

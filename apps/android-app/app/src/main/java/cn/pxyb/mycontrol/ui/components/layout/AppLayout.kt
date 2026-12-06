@@ -345,6 +345,21 @@ fun AppHeaderIconButton(
     }
 }
 
+@Composable
+internal fun AppScanButton(
+    contentDescription: String,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+) {
+    AppHeaderIconButton(
+        icon = AppScanIcon,
+        contentDescription = contentDescription,
+        onClick = onClick,
+        enabled = enabled,
+        useTopBarIcon = true,
+    )
+}
+
 /** 胶囊叠放在滚动内容上；首屏避让通过滚动内容的内边距实现。 */
 @Composable
 fun AppSubPage(

@@ -25,13 +25,14 @@ internal fun NavigationGlass(
     surface: Color,
     dark: Boolean,
     modifier: Modifier = Modifier,
+    strongerTint: Boolean = false,
 ) {
     val clearGlass = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
     val tint = surface.copy(
-        alpha = if (clearGlass) {
-            if (dark) 0.16f else 0.10f
-        } else {
-            if (dark) 0.56f else 0.44f
+        alpha = when {
+            strongerTint -> if (dark) 0.80f else 0.72f
+            clearGlass -> if (dark) 0.16f else 0.10f
+            else -> if (dark) 0.56f else 0.44f
         },
     )
     Spacer(

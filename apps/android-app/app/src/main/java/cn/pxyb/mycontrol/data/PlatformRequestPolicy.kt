@@ -12,6 +12,7 @@ internal const val CAMPUS_ACADEMIC_REMINDER_PATH = "$CAMPUS_API_PATH/academic/re
 internal const val CAMPUS_SUMMARY_PATH = "$CAMPUS_API_PATH/campus/summary"
 internal const val CAMPUS_IDENTITY_CARD_CODE_PATH = "$CAMPUS_API_PATH/identity-card/code"
 internal const val CAMPUS_WATER_PATH = "$CAMPUS_API_PATH/campus/water"
+internal const val CAMPUS_RECHARGE_LINK_PATH = "$CAMPUS_API_PATH/campus/recharge-link"
 internal const val CAMPUS_WATER_VALVE_PATH = "$CAMPUS_API_PATH/campus/water-valve"
 internal const val CAMPUS_WATER_VALVE_BIND_PATH = "$CAMPUS_WATER_VALVE_PATH/bind"
 internal const val CAMPUS_WATER_VALVE_OPEN_PATH = "$CAMPUS_WATER_VALVE_PATH/open"

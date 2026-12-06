@@ -4,6 +4,7 @@ import android.os.Build
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -339,9 +340,15 @@ internal fun AuthenticatedShell(
     val useRail = adaptive.usesNavigationRail
     val bottomDockAllowed = !useRail && (isTablet || !isSubScreen)
     val bottomDockVisible = bottomDockAllowed && !keyboardVisible
+    val railAssistantVisible =
+        useRail && state.assistantButtonVisible && !state.assistantOpen && !settingsOpen && !keyboardVisible
+    val toastVisibility = remember { MutableTransitionState(false) }
+    toastVisibility.targetState = toastVisible
+    val toastGlassVisible =
+        !toastError && (toastVisible || toastVisibility.currentState || !toastVisibility.isIdle)
     var bottomDockHeightPx by remember { mutableIntStateOf(0) }
     val bottomDockHeight = with(LocalDensity.current) { bottomDockHeightPx.toDp() }
-    val navigationBackdrop = if (!useRail && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+    val pageBackdrop = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         rememberLayerBackdrop()
     } else {
         null
@@ -486,8 +493,8 @@ internal fun AuthenticatedShell(
                     startDestination = initialRoute,
                     // 键盘只改变页面的测量空间，避免逐帧更新外层共享尺寸并重组导航内容。
                     modifier = Modifier.fillMaxSize().imePadding().then(
-                        if (bottomDockVisible && navigationBackdrop != null) {
-                            Modifier.layerBackdrop(navigationBackdrop)
+                        if (pageBackdrop != null && (bottomDockVisible || railAssistantVisible || toastGlassVisible)) {
+                            Modifier.layerBackdrop(pageBackdrop)
                         } else {
                             Modifier
                         },
@@ -845,18 +852,23 @@ internal fun AuthenticatedShell(
                 AppBottomNavigation(
                     selected = primaryTabForRoute(currentRoute) ?: state.selectedTab,
                     onSelect = navigateToTab,
-                    backdrop = navigationBackdrop,
+                    backdrop = pageBackdrop,
                     modifier = Modifier.onSizeChanged { bottomDockHeightPx = it.height },
                     assistant = if (state.assistantButtonVisible && !state.assistantOpen && !settingsOpen) ({
-                        AssistantDockButton(expanded = isTablet, onOpen = viewModel::openAssistant)
+                        AssistantDockButton(
+                            expanded = isTablet,
+                            backdrop = pageBackdrop,
+                            onOpen = viewModel::openAssistant,
+                        )
                     }) else null,
                 )
             }
 
             // 导航轨布局没有底栏可停靠，助手入口悬浮在内容区右下角。
-            if (useRail && state.assistantButtonVisible && !state.assistantOpen && !settingsOpen && !keyboardVisible) {
+            if (railAssistantVisible) {
                 AssistantDockButton(
                     expanded = true,
+                    backdrop = pageBackdrop,
                     onOpen = viewModel::openAssistant,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
@@ -894,7 +906,7 @@ internal fun AuthenticatedShell(
             }
 
             androidx.compose.animation.AnimatedVisibility(
-                visible = toastVisible,
+                visibleState = toastVisibility,
                 enter = slideInVertically(animationSpec = MotionTokens.standardTween()) { -it / 5 } +
                     fadeIn(animationSpec = MotionTokens.standardTween()) +
                     scaleIn(initialScale = 0.98f, animationSpec = MotionTokens.standardTween()),
@@ -949,6 +961,7 @@ internal fun AuthenticatedShell(
                 AppToast(
                     message = toastMessage,
                     error = toastError,
+                    backdrop = pageBackdrop,
                     // 只对读数据失败提供重试；删除、预约等有副作用的操作不自动重放。
                     onRetry = if (toastError && toastMessage.startsWith(SECTION_REFRESH_ERROR_PREFIX)) {
                         { viewModel.refreshCurrentTab(true) }

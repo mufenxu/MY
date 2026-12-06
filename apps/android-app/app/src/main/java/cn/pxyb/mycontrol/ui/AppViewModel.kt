@@ -2059,6 +2059,8 @@ class AppViewModel(
 
     fun refreshWaterBill(month: String, force: Boolean = false) = waterValves.refreshWaterBill(month, force)
 
+    fun openWaterRecharge(onOpen: (String) -> Unit) = waterValves.openOfficialRecharge(onOpen)
+
     fun bindWaterValve(rawCode: String) = waterValves.bindWaterValve(rawCode)
 
     fun openWaterValve(seqNo: String) = waterValves.openWaterValve(seqNo)

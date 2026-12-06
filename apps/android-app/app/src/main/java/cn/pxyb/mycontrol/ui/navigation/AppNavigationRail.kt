@@ -30,7 +30,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import cn.pxyb.mycontrol.ui.components.layout.AppScanIcon
+import cn.pxyb.mycontrol.ui.components.layout.AppScanButton
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
@@ -209,8 +209,7 @@ fun AppNavigationRail(
                     onClick = onOpenSearch,
                 )
 
-                RailActionButton(
-                    icon = AppScanIcon,
+                AppScanButton(
                     contentDescription = "扫码登录",
                     onClick = onOpenQrLogin,
                 )
