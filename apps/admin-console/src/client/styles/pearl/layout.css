@@ -1,5 +1,5 @@
 /* ==========================================================================
-   外壳 · 深色外框 + 导航轨 + 顶栏 + 页面容器
+   外壳 · 导航轨 + 顶栏 + 页面容器
    ========================================================================== */
 
 .app-shell {
@@ -10,7 +10,6 @@
   max-height: 100dvh;
   min-height: 0;
   margin: 0;
-  padding: 8px;
   overflow: clip;
   background:
     radial-gradient(60% 50% at 88% -10%, var(--ambient-a), transparent 70%),
@@ -26,18 +25,7 @@
   height: 100%;
   min-height: 0;
   overflow: clip;
-  border: var(--frame-w) solid var(--frame);
-  border-radius: 30px;
   background: var(--canvas);
-  box-shadow:
-    0 26px 70px rgba(17, 23, 27, 0.24),
-    0 3px 12px rgba(17, 23, 27, 0.16);
-}
-
-:root[data-theme="dark"] .app-frame {
-  box-shadow:
-    0 26px 70px rgba(0, 0, 0, 0.6),
-    0 0 0 1px rgba(255, 255, 255, 0.04);
 }
 
 /* ── 导航轨 ───────────────────────────────────────────────────── */
@@ -683,15 +671,8 @@
 }
 
 @media (max-width: 900px) {
-  .app-shell {
-    padding: 0;
-  }
-
   .app-frame {
     grid-template-columns: minmax(0, 1fr);
-    border: 0;
-    border-radius: 0;
-    box-shadow: none;
   }
 
   .rail {

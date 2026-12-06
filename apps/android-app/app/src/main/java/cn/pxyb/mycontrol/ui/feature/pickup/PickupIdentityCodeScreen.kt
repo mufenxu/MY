@@ -5,40 +5,51 @@ import android.content.Intent
 import android.net.Uri
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.QrCode
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import cn.pxyb.mycontrol.R
 import cn.pxyb.mycontrol.ui.components.button.AppSecondaryButton
 import cn.pxyb.mycontrol.ui.components.display.AppDivider
-import cn.pxyb.mycontrol.ui.components.display.AppGroupedCard
 import cn.pxyb.mycontrol.ui.components.display.AppStatusBadge
 import cn.pxyb.mycontrol.ui.components.display.AppStatusSemantic
 import cn.pxyb.mycontrol.ui.components.feedback.LocalAppFeedback
+import cn.pxyb.mycontrol.ui.components.layout.AppPanel
 import cn.pxyb.mycontrol.ui.components.layout.AppSubPage
 import java.time.LocalTime
 import java.time.ZoneId
@@ -46,6 +57,7 @@ import kotlinx.coroutines.delay
 import org.json.JSONObject
 
 private data class PickupStation(
+    val id: Int,
     val name: String,
     @DrawableRes val icon: Int,
     val carriers: String,
@@ -62,6 +74,7 @@ private val campusTimeZone = ZoneId.of("Asia/Shanghai")
 // 营业时间和站点编号来自河地大几何地图的公开驿站列表。
 private val pickupStations = listOf(
     PickupStation(
+        id = 2,
         name = "菜鸟驿站",
         icon = R.drawable.pickup_cainiao,
         carriers = "申通、邮政",
@@ -81,6 +94,7 @@ private val pickupStations = listOf(
             .build(),
     ),
     PickupStation(
+        id = 3,
         name = "多多驿站",
         icon = R.drawable.pickup_pinduoduo,
         carriers = "极兔、中通、韵达、圆通",
@@ -97,6 +111,7 @@ private val pickupStations = listOf(
         identityLink = Uri.parse("pinduoduo://com.xunmeng.pinduoduo/mdkd/package?station_code=A088716769&tab=ID_CODE"),
     ),
     PickupStation(
+        id = 4,
         name = "顺丰快递",
         icon = R.drawable.pickup_sf,
         carriers = "顺丰",
@@ -111,6 +126,7 @@ private val pickupStations = listOf(
             .build(),
     ),
     PickupStation(
+        id = 5,
         name = "京东快递",
         icon = R.drawable.pickup_jd,
         carriers = "京东",
@@ -138,6 +154,9 @@ private val pickupStations = listOf(
 internal fun PickupIdentityCodeScreen(contentPadding: PaddingValues, onBack: () -> Unit) {
     val context = LocalContext.current
     val feedback = LocalAppFeedback.current
+    var stationId by rememberSaveable { mutableIntStateOf(pickupStations.first().id) }
+    val station = pickupStations.first { it.id == stationId }
+    val layouts by rememberPickupShelfLayouts()
     val campusTime by produceState(initialValue = LocalTime.now(campusTimeZone)) {
         while (true) {
             value = LocalTime.now(campusTimeZone)
@@ -150,30 +169,81 @@ internal fun PickupIdentityCodeScreen(contentPadding: PaddingValues, onBack: () 
         contentPadding = contentPadding,
     ) {
         item(key = "pickup-stations") {
-            AppGroupedCard {
-                pickupStations.forEachIndexed { index, station ->
-                    if (index > 0) AppDivider()
-                    PickupStationRow(station, campusTime) {
-                        try {
-                            context.startActivity(
-                                Intent(Intent.ACTION_VIEW, station.identityLink).setPackage(station.packageName),
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                Column(
+                    modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    PickupStationSelector(stationId, onSelect = { stationId = it })
+                    AppPanel {
+                        PickupStationRow(station, campusTime) {
+                            try {
+                                context.startActivity(
+                                    Intent(Intent.ACTION_VIEW, station.identityLink).setPackage(station.packageName),
+                                )
+                            } catch (_: ActivityNotFoundException) {
+                                feedback.show("请安装或更新${station.appName}后再打开身份码。", error = true)
+                            } catch (_: SecurityException) {
+                                feedback.show("${station.appName}暂时无法打开此身份码页面。", error = true)
+                            }
+                        }
+                        AppDivider()
+                        key(station.id) {
+                            PickupShelfMap(
+                                stationName = station.name,
+                                layout = layouts?.get(station.id),
+                                loading = layouts == null,
+                                modifier = Modifier.padding(16.dp),
                             )
-                        } catch (_: ActivityNotFoundException) {
-                            feedback.show("请安装或更新${station.appName}后再打开身份码。", error = true)
-                        } catch (_: SecurityException) {
-                            feedback.show("${station.appName}暂时无法打开此身份码页面。", error = true)
                         }
                     }
+                    Text(
+                        if (station.id == 4) "货架布局和营业时间参考河地大几何地图。顺丰身份码在支付宝小程序中打开。"
+                        else "货架布局和营业时间参考河地大几何地图。",
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         }
-        item(key = "pickup-station-note") {
-            Text(
-                "营业时间参考河地大几何地图，顺丰身份码在支付宝小程序中打开。",
-                modifier = Modifier.padding(horizontal = 12.dp),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+    }
+}
+
+@Composable
+private fun PickupStationSelector(stationId: Int, onSelect: (Int) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier.fillMaxWidth().selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        pickupStations.forEach { station ->
+            val selected = station.id == stationId
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 64.dp)
+                    .clip(MaterialTheme.shapes.medium)
+                    .background(if (selected) colors.primaryContainer else colors.surface)
+                    .selectable(selected = selected, role = Role.Tab, onClick = { onSelect(station.id) })
+                    .padding(horizontal = 2.dp, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+            ) {
+                Image(
+                    painter = painterResource(station.icon),
+                    contentDescription = null,
+                    modifier = Modifier.size(30.dp).clip(MaterialTheme.shapes.small),
+                    contentScale = ContentScale.Crop,
+                )
+                Text(
+                    station.name,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
         }
     }
 }
@@ -189,16 +259,10 @@ private fun PickupStationRow(station: PickupStation, now: LocalTime, onOpen: () 
     }
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Image(
-            painter = painterResource(station.icon),
-            contentDescription = null,
-            modifier = Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)),
-            contentScale = ContentScale.Crop,
-        )
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -214,7 +278,7 @@ private fun PickupStationRow(station: PickupStation, now: LocalTime, onOpen: () 
                     modifier = Modifier.align(Alignment.CenterVertically),
                 )
                 Text(
-                    "${station.opensAt}–${station.closesAt}",
+                    "营业 ${station.opensAt}–${station.closesAt}",
                     modifier = Modifier.align(Alignment.CenterVertically),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
