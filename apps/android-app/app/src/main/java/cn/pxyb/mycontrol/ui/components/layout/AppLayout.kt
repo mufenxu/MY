@@ -87,14 +87,12 @@ import cn.pxyb.mycontrol.ui.isRefreshing
 import cn.pxyb.mycontrol.ui.theme.AppHaptics
 import cn.pxyb.mycontrol.ui.theme.isAppInDarkTheme
 import cn.pxyb.mycontrol.ui.components.feedback.AppCircularProgressIndicator
-import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.backdrops.emptyBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 
 internal val LocalAppNavigationHandlesBack = staticCompositionLocalOf { false }
 private val LocalTopBarProgress = compositionLocalOf { 0f }
-private val LocalTopBarBackdrop = staticCompositionLocalOf<LayerBackdrop?> { null }
 private val LocalAppTopBarIcons = staticCompositionLocalOf { false }
 
 internal val AppPageHorizontalPadding = 16.dp

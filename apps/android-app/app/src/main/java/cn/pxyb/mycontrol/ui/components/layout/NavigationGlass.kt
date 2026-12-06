@@ -4,14 +4,19 @@ import android.os.Build
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.highlight.Highlight
+
+// Backdrop 的初始化留在渲染层，避免 JDK 17 的布局单测加载其 Java 21 字节码。
+internal val LocalTopBarBackdrop = staticCompositionLocalOf<LayerBackdrop?> { null }
 
 @Composable
 internal fun NavigationGlass(
