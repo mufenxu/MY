@@ -60,7 +60,7 @@ internal fun NavGraphBuilder.campusRoutes(shell: ShellRouteContext) = with(shell
                 onRefresh = { viewModel.refreshCurrentWorkspace() },
                 onSaveTodo = viewModel::saveTodo,
                 onToggleTodo = viewModel::toggleTodo,
-                onDeleteTodo = viewModel::deleteTodo,
+                onDeleteTodo = { id -> viewModel.deleteTodo(id, state.user?.username) },
                 onSyncCalendar = {
                     if (calendarPermissions.all { permission ->
                             ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED

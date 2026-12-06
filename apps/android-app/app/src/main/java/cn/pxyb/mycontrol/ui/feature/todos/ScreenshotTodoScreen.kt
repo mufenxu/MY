@@ -26,6 +26,8 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.util.UUID
+import cn.pxyb.mycontrol.ui.components.picker.AppDateField
+import cn.pxyb.mycontrol.ui.components.picker.AppTimeField
 
 @Composable
 fun ScreenshotTodoScreen(state: ScreenshotUiState, contentPadding: PaddingValues, onBack: () -> Unit,
@@ -35,12 +37,8 @@ fun ScreenshotTodoScreen(state: ScreenshotUiState, contentPadding: PaddingValues
     var time by rememberSaveable(state.text) { mutableStateOf(state.suggestion.time.ifBlank { "18:00" }) }
     var location by rememberSaveable(state.text) { mutableStateOf(state.suggestion.location) }
     var hasDue by rememberSaveable(state.text) { mutableStateOf(state.suggestion.date.isNotBlank()) }
-    var datePicker by remember { mutableStateOf(false) }
-    var timePicker by remember { mutableStateOf(false) }
     val taskId = remember(state.text) { UUID.randomUUID().toString() }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(onRecognize) }
-    if (datePicker) AppDatePickerModal(currentDate = date, onDismiss = { datePicker = false }, onConfirm = { date = it; datePicker = false }, daysCount = 366, pastDaysCount = 30)
-    if (timePicker) AppTimePickerModal(currentTime = time, onDismiss = { timePicker = false }, onConfirm = { time = it; timePicker = false })
     AppSubPage("截图转待办", onBack, contentPadding, subtitle = "本地识别，确认后保存") {
         if (state.text.isBlank() && !state.loading) item {
             AppPanel {
@@ -68,8 +66,11 @@ fun ScreenshotTodoScreen(state: ScreenshotUiState, contentPadding: PaddingValues
                 AppTextField(location, { location = it }, label = "地点（保存在本机原始资料中）")
                 AppSwitchRow("设置截止时间", hasDue, { hasDue = it })
                 if (hasDue) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    AppSecondaryButton(text = date, onClick = { datePicker = true })
-                    AppSecondaryButton(text = time, onClick = { timePicker = true })
+                    AppDateField(
+                        "截止日期", date, { date = it }, modifier = Modifier.weight(1f),
+                        daysCount = 366, pastDaysCount = 30,
+                    )
+                    AppTimeField("截止时间", time, { time = it }, modifier = Modifier.weight(1f))
                 }
                 Text("识别出的日期仅为建议；未识别到时刻时默认 18:00，请核对后保存。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 AppButton(modifier = Modifier.fillMaxWidth(), text = "确认创建待办", onClick = {

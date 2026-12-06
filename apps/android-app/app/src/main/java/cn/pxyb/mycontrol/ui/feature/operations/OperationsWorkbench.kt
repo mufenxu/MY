@@ -51,6 +51,7 @@ import cn.pxyb.mycontrol.ui.components.layout.AppPanel
 import cn.pxyb.mycontrol.ui.theme.AccentColors
 import cn.pxyb.mycontrol.ui.theme.ColorTokens
 import cn.pxyb.mycontrol.util.DateTimeUtils
+import cn.pxyb.mycontrol.ui.components.display.AppMetricCard
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -144,27 +145,18 @@ internal fun OperationsMetricCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    AppPanel(modifier = modifier, onClick = onClick) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                AppIconTile(icon, accent.foreground, accent.container, modifier = Modifier.size(28.dp))
-                Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-            }
-            val unitStyle = MaterialTheme.typography.labelLarge.toSpanStyle().copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(
-                buildAnnotatedString {
-                    append(value ?: "–")
-                    if (value != null) withStyle(unitStyle) { append(" $unit") }
-                },
-                style = MaterialTheme.typography.headlineLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Text(detail, style = MaterialTheme.typography.labelMedium, color = accent.foreground)
-        }
-    }
+    AppMetricCard(
+        label = title,
+        value = value ?: "–",
+        modifier = modifier,
+        unit = unit,
+        icon = icon,
+        iconTint = accent.foreground,
+        iconBackground = accent.container,
+        trendText = detail,
+        trendColor = accent.foreground,
+        onClick = onClick,
+    )
 }
 
 @Composable

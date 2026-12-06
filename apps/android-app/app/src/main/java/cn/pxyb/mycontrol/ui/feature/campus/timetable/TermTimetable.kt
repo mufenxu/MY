@@ -47,6 +47,7 @@ import cn.pxyb.mycontrol.ui.components.feedback.AppEmptyState
 import cn.pxyb.mycontrol.ui.components.filter.AppFilterChip
 import cn.pxyb.mycontrol.ui.components.layout.AppPanel
 import java.time.LocalDate
+import cn.pxyb.mycontrol.util.DateTimeUtils
 
 private enum class TimetableDisplayMode { Grid, List }
 
@@ -87,7 +88,7 @@ internal fun TermTimetable(
     }
     val currentWeekNum = remember(currentCalendarText, schoolCalendar) {
         schoolCalendar?.currentWeek
-            ?: Regex("第(\\d+)周").find(currentCalendarText.orEmpty())?.groupValues?.getOrNull(1)?.toIntOrNull()
+            ?: DateTimeUtils.parseAcademicWeek(currentCalendarText)
             ?: 1
     }
     var selectedWeek by rememberSaveable(currentWeekNum) { mutableStateOf(currentWeekNum) }

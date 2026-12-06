@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.EventBusy
@@ -49,7 +48,6 @@ import cn.pxyb.mycontrol.ui.components.input.AppSelectField
 import cn.pxyb.mycontrol.ui.components.input.AppSelectOption
 import cn.pxyb.mycontrol.ui.components.layout.AppPanel
 import cn.pxyb.mycontrol.ui.components.layout.useTwoPaneLayout
-import cn.pxyb.mycontrol.ui.components.picker.AppDatePickerModal
 import cn.pxyb.mycontrol.ui.components.picker.AppTimeRangePicker
 import cn.pxyb.mycontrol.util.DateTimeUtils.parseTimeMinutes
 import java.time.LocalDate
@@ -57,10 +55,10 @@ import java.time.format.DateTimeFormatter
 import cn.pxyb.mycontrol.ui.components.layout.AppInsetPanel
 import cn.pxyb.mycontrol.ui.components.display.AppDivider
 import cn.pxyb.mycontrol.ui.components.display.AppSwitchRow
-import cn.pxyb.mycontrol.ui.components.input.AppPickerField
 import cn.pxyb.mycontrol.ui.components.filter.AppFilterChip
 import cn.pxyb.mycontrol.ui.components.feedback.AppFeedbackType
 import androidx.compose.foundation.selection.selectableGroup
+import cn.pxyb.mycontrol.ui.components.picker.AppDateField
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -222,26 +220,6 @@ internal fun SingleReservationPanel(
                     )
                 }
 
-                var singleDatePickerOpen by remember { mutableStateOf(false) }
-                if (singleDatePickerOpen) {
-                    AppDatePickerModal(
-                        title = "选择预约日期",
-                        currentDate = selectedDate,
-                        today = today,
-                        daysCount = (policy?.advanceDays ?: 3) + 1,
-                        pastDaysCount = 0,
-                        onDismiss = { singleDatePickerOpen = false },
-                        onConfirm = { chosenDate ->
-                            val parsed = runCatching { LocalDate.parse(chosenDate, DateTimeFormatter.ISO_LOCAL_DATE) }.getOrNull()
-                            if (parsed != null) {
-                                val offset = java.time.temporal.ChronoUnit.DAYS.between(today, parsed).toInt()
-                                dayOffset = offset
-                                onClearFeedback()
-                            }
-                        },
-                    )
-                }
-
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     ReservationQuickDateSelector(
                         today = today,
@@ -251,11 +229,18 @@ internal fun SingleReservationPanel(
                             onClearFeedback()
                         },
                     )
-                    AppPickerField(
+                    AppDateField(
                         label = "预约日期",
-                        value = "$selectedDate · ${weekdayName(today.plusDays(dayOffset.toLong()))}",
-                        onClick = { singleDatePickerOpen = true },
-                        icon = Icons.Outlined.CalendarMonth,
+                        value = selectedDate,
+                        valueLabel = "$selectedDate · ${weekdayName(today.plusDays(dayOffset.toLong()))}",
+                        pickerTitle = "选择预约日期",
+                        today = today,
+                        daysCount = (policy?.advanceDays ?: 3) + 1,
+                        pastDaysCount = 0,
+                        onValueChange = { date ->
+                            dayOffset = java.time.temporal.ChronoUnit.DAYS.between(today, LocalDate.parse(date)).toInt()
+                            onClearFeedback()
+                        },
                     )
                 }
 

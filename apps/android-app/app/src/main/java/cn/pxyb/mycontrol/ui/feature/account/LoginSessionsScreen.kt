@@ -47,6 +47,7 @@ import cn.pxyb.mycontrol.ui.components.layout.AppSubPage
 import cn.pxyb.mycontrol.ui.feature.profile.ProfileUiState
 import cn.pxyb.mycontrol.ui.sectionError
 import cn.pxyb.mycontrol.util.DateTimeUtils.formatPlatformTime
+import cn.pxyb.mycontrol.ui.components.feedback.appListState
 
 @Composable
 fun LoginSessionsScreen(
@@ -106,12 +107,15 @@ fun LoginSessionsScreen(
             }
         }
         item(key = "sessions-title") { AppSectionHeader(title = "已登录设备", subtitle = "${visibleSessions.orEmpty().size} 个登录会话") }
-        if (security == null && state.refreshing) {
-            item(key = "sessions-loading") { GlassShimmerList(itemCount = 2, itemHeight = 76.dp) }
-        } else if (visibleSessions.isNullOrEmpty()) {
-            item(key = "sessions-empty") { AppEmptyState("暂无活动会话", detail = "下拉刷新可重新获取登录设备。") }
-        } else {
-            items(visibleSessions, key = SecuritySession::nonce) { session ->
+        appListState(
+            key = "sessions",
+            initialLoading = security == null && state.refreshing,
+            empty = visibleSessions.isNullOrEmpty(),
+            loadingContent = { GlassShimmerList(itemCount = 2, itemHeight = 76.dp) },
+            emptyContent = { AppEmptyState("暂无活动会话", detail = "下拉刷新可重新获取登录设备。") },
+        ) {
+            val sessions = visibleSessions.orEmpty()
+            items(sessions, key = SecuritySession::nonce) { session ->
                 AppPanel { SessionRow(session, state.busyAction == "session") { revokeTarget = session } }
             }
         }

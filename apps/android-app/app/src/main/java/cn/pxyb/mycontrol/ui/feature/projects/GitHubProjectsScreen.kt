@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Star
@@ -72,9 +71,8 @@ import cn.pxyb.mycontrol.ui.components.layout.AppPanel
 import cn.pxyb.mycontrol.ui.components.layout.useTwoPaneLayout
 import cn.pxyb.mycontrol.ui.theme.ColorTokens
 import cn.pxyb.mycontrol.ui.theme.isAppInDarkTheme
-import coil3.compose.AsyncImagePainter
-import coil3.compose.SubcomposeAsyncImage
-import coil3.compose.SubcomposeAsyncImageContent
+import cn.pxyb.mycontrol.ui.components.feedback.appListState
+import cn.pxyb.mycontrol.ui.components.display.AppAvatar
 
 @Composable
 fun GitHubProjectsScreen(
@@ -156,23 +154,21 @@ fun GitHubProjectsScreen(
                         GitHubRepositoriesSummaryCard(repositories = repositories)
                     }
                 }
-                when {
-                    !loaded -> item(key = "github-projects-shimmer") {
-                        GlassShimmerList(itemCount = 3, itemHeight = 104.dp)
-                    }
-                    repositories.isEmpty() -> item(key = "github-projects-empty") {
-                        GitHubEmptyState(onRefresh = onRefresh)
-                    }
-                    else -> {
-                        items(repositories, key = { it.fullName }) { repository ->
-                            GitHubRepositoryCard(
-                                repository = repository,
-                                enabled = !busy,
-                                selected = repository.fullName == selectedRepoFullName,
-                                onToggleVisibility = { target -> pendingToggle = repository.copy(visibility = target) },
-                                onOpenReleases = { selectedRepoFullName = repository.fullName },
-                            )
-                        }
+                appListState(
+                    key = "github-projects",
+                    initialLoading = !loaded,
+                    empty = repositories.isEmpty(),
+                    loadingContent = { GlassShimmerList(itemCount = 3, itemHeight = 104.dp) },
+                    emptyContent = { GitHubEmptyState(onRefresh = onRefresh) },
+                ) {
+                    items(repositories, key = { it.fullName }) { repository ->
+                        GitHubRepositoryCard(
+                            repository = repository,
+                            enabled = !busy,
+                            selected = repository.fullName == selectedRepoFullName,
+                            onToggleVisibility = { target -> pendingToggle = repository.copy(visibility = target) },
+                            onOpenReleases = { selectedRepoFullName = repository.fullName },
+                        )
                     }
                 }
             }
@@ -319,22 +315,20 @@ private fun GitHubReleasesPane(
             }
         }
 
-        when {
-            !loaded -> item(key = "github-releases-shimmer") {
-                GlassShimmerList(itemCount = 3, itemHeight = 84.dp)
-            }
-            releases.isEmpty() -> item(key = "github-releases-empty") {
-                GitHubReleasesEmptyState(onCreate = onCreateRelease)
-            }
-            else -> {
-                items(
-                    releases,
-                    key = { release ->
-                        "${release.tagName}:${release.publishedAt}:${release.assetsCount}"
-                    },
-                ) { release ->
-                    GitHubReleaseCard(release)
-                }
+        appListState(
+            key = "github-releases",
+            initialLoading = !loaded,
+            empty = releases.isEmpty(),
+            loadingContent = { GlassShimmerList(itemCount = 3, itemHeight = 84.dp) },
+            emptyContent = { GitHubReleasesEmptyState(onCreate = onCreateRelease) },
+        ) {
+            items(
+                releases,
+                key = { release ->
+                    "${release.tagName}:${release.publishedAt}:${release.assetsCount}"
+                },
+            ) { release ->
+                GitHubReleaseCard(release)
             }
         }
     }
@@ -552,7 +546,7 @@ private fun GitHubAccountCard(profile: GitHubProfileRecord) {
     AppPanel {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                GitHubAvatar(name = profile.login, avatarUrl = profile.avatarUrl, size = 46.dp)
+                AppAvatar(name = profile.login, imageUrl = profile.avatarUrl, size = 46.dp)
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -609,7 +603,7 @@ private fun GitHubRepositoriesSummaryCard(repositories: List<GitHubRepositoryRec
     AppPanel {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                GitHubAvatar(name = owner, avatarUrl = null, size = 46.dp)
+                AppAvatar(name = owner, imageUrl = null, size = 46.dp)
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -647,44 +641,6 @@ private fun GitHubRepositoriesSummaryCard(repositories: List<GitHubRepositoryRec
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun GitHubAvatar(name: String, avatarUrl: String?, size: Dp) {
-    if (avatarUrl.isNullOrBlank()) {
-        GitHubInitialAvatar(name = name, size = size)
-        return
-    }
-    SubcomposeAsyncImage(
-        model = avatarUrl,
-        contentDescription = null,
-        contentScale = ContentScale.Crop,
-        modifier = Modifier
-            .size(size)
-            .clip(CircleShape),
-    ) {
-        when (painter.state) {
-            is AsyncImagePainter.State.Success -> SubcomposeAsyncImageContent()
-            else -> GitHubInitialAvatar(name = name, size = size)
-        }
-    }
-}
-
-@Composable
-private fun GitHubInitialAvatar(name: String, size: Dp) {
-    Box(
-        modifier = Modifier
-            .size(size)
-            .clip(CircleShape)
-            .background(ColorTokens.Blue.container),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = name.take(1).uppercase(),
-            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-            color = ColorTokens.Blue.foreground,
-        )
     }
 }
 

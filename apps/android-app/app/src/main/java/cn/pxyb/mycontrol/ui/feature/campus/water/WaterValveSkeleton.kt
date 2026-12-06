@@ -2,11 +2,6 @@ package cn.pxyb.mycontrol.ui.feature.campus.water
 
 import cn.pxyb.mycontrol.ui.theme.MotionTokens
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,7 +19,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,6 +26,8 @@ import androidx.compose.ui.unit.dp
 import cn.pxyb.mycontrol.ui.components.layout.AppPanel
 import cn.pxyb.mycontrol.ui.components.layout.glassShimmer
 import cn.pxyb.mycontrol.ui.theme.isAppInDarkTheme
+import cn.pxyb.mycontrol.ui.components.feedback.AppSkeletonBlock
+import cn.pxyb.mycontrol.ui.components.feedback.rememberSkeletonPulse
 
 @Composable
 internal fun WaterValveSkeletonList(
@@ -54,15 +50,12 @@ private fun WaterValveSkeletonCard(
     modifier: Modifier = Modifier,
 ) {
     val dark = isAppInDarkTheme()
-    val pulseTransition = rememberInfiniteTransition(label = "valveSkeletonPulse")
-    val pulseAlpha by pulseTransition.animateFloat(
-        initialValue = 0.32f,
-        targetValue = 0.72f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = MotionTokens.DurationShimmer, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "skeletonPulseAlpha",
+    val pulseAlpha = rememberSkeletonPulse(
+        minAlpha = 0.32f,
+        maxAlpha = 0.72f,
+        durationMillis = MotionTokens.DurationShimmer,
+        easing = LinearEasing,
+        label = "valveSkeletonPulse",
     )
 
     AppPanel(
@@ -84,45 +77,49 @@ private fun WaterValveSkeletonCard(
                 horizontalArrangement = Arrangement.spacedBy(9.dp),
             ) {
                 // 拖拽手柄微光
-                Box(
+                AppSkeletonBlock(
+                    pulse = pulseAlpha,
                     modifier = Modifier
-                        .size(width = 19.dp, height = 12.dp)
-                        .background(
-                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = pulseAlpha * 0.25f),
-                            RoundedCornerShape(3.dp),
-                        ),
+                        .size(width = 19.dp, height = 12.dp),
+                    corner = 3.dp,
+                    shimmer = false,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    alphaMultiplier = 0.25f,
                 )
                 // 32dp 设备圆角水滴底座微光
-                Box(
+                AppSkeletonBlock(
+                    pulse = pulseAlpha,
                     modifier = Modifier
-                        .size(32.dp)
-                        .background(
-                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = pulseAlpha * 0.9f),
-                            RoundedCornerShape(10.dp),
-                        ),
+                        .size(32.dp),
+                    corner = 10.dp,
+                    shimmer = false,
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    alphaMultiplier = 0.9f,
                 )
                 // 标题与编号微光条
                 Column(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
-                    Box(
+                    AppSkeletonBlock(
+                        pulse = pulseAlpha,
                         modifier = Modifier
                             .fillMaxWidth(0.52f)
-                            .height(15.dp)
-                            .background(
-                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = pulseAlpha),
-                                RoundedCornerShape(4.dp),
-                            ),
+                            .height(15.dp),
+                        corner = 4.dp,
+                        shimmer = false,
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        alphaMultiplier = 1f,
                     )
-                    Box(
+                    AppSkeletonBlock(
+                        pulse = pulseAlpha,
                         modifier = Modifier
                             .fillMaxWidth(0.3f)
-                            .height(10.dp)
-                            .background(
-                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = pulseAlpha * 0.65f),
-                                RoundedCornerShape(3.dp),
-                            ),
+                            .height(10.dp),
+                        corner = 3.dp,
+                        shimmer = false,
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        alphaMultiplier = 0.65f,
                     )
                 }
                 // 状态指示小胶囊微光
@@ -184,43 +181,47 @@ private fun WaterValveSkeletonCard(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
-                                    Box(
+                                    AppSkeletonBlock(
+                                        pulse = pulseAlpha,
                                         modifier = Modifier
-                                            .size(width = 44.dp, height = 11.dp)
-                                            .background(
-                                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = pulseAlpha * 0.28f),
-                                                RoundedCornerShape(3.dp),
-                                            ),
+                                            .size(width = 44.dp, height = 11.dp),
+                                        corner = 3.dp,
+                                        shimmer = false,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        alphaMultiplier = 0.28f,
                                     )
-                                    Box(
+                                    AppSkeletonBlock(
+                                        pulse = pulseAlpha,
                                         modifier = Modifier
-                                            .size(width = 36.dp, height = 9.dp)
-                                            .background(
-                                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = pulseAlpha * 0.2f),
-                                                RoundedCornerShape(3.dp),
-                                            ),
+                                            .size(width = 36.dp, height = 9.dp),
+                                        corner = 3.dp,
+                                        shimmer = false,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        alphaMultiplier = 0.2f,
                                     )
                                 }
-                                Box(
+                                AppSkeletonBlock(
+                                    pulse = pulseAlpha,
                                     modifier = Modifier
-                                        .size(width = 68.dp, height = 18.dp)
-                                        .background(
-                                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = pulseAlpha * 0.38f),
-                                            RoundedCornerShape(4.dp),
-                                        ),
+                                        .size(width = 68.dp, height = 18.dp),
+                                    corner = 4.dp,
+                                    shimmer = false,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    alphaMultiplier = 0.38f,
                                 )
                             }
                         }
                     }
                     // 设备状态小字骨架
-                    Box(
+                    AppSkeletonBlock(
+                        pulse = pulseAlpha,
                         modifier = Modifier
                             .padding(start = 2.dp)
-                            .size(width = 115.dp, height = 11.dp)
-                            .background(
-                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = pulseAlpha * 0.22f),
-                                RoundedCornerShape(3.dp),
-                            ),
+                            .size(width = 115.dp, height = 11.dp),
+                        corner = 3.dp,
+                        shimmer = false,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        alphaMultiplier = 0.22f,
                     )
                 }
 
@@ -255,21 +256,23 @@ private fun WaterValveSkeletonCard(
                                         CircleShape,
                                     ),
                             )
-                            Box(
+                            AppSkeletonBlock(
+                                pulse = pulseAlpha,
                                 modifier = Modifier
-                                    .size(width = 46.dp, height = 11.dp)
-                                    .background(
-                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = pulseAlpha * 0.3f),
-                                        RoundedCornerShape(3.dp),
-                                    ),
+                                    .size(width = 46.dp, height = 11.dp),
+                                corner = 3.dp,
+                                shimmer = false,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                alphaMultiplier = 0.3f,
                             )
-                            Box(
+                            AppSkeletonBlock(
+                                pulse = pulseAlpha,
                                 modifier = Modifier
-                                    .size(width = 32.dp, height = 9.dp)
-                                    .background(
-                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = pulseAlpha * 0.2f),
-                                        RoundedCornerShape(3.dp),
-                                    ),
+                                    .size(width = 32.dp, height = 9.dp),
+                                corner = 3.dp,
+                                shimmer = false,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                alphaMultiplier = 0.2f,
                             )
                         }
                     }
@@ -277,14 +280,15 @@ private fun WaterValveSkeletonCard(
             }
 
             // 3. 底部同步时间微光骨架
-            Box(
+            AppSkeletonBlock(
+                pulse = pulseAlpha,
                 modifier = Modifier
                     .align(Alignment.End)
-                    .size(width = 90.dp, height = 10.dp)
-                    .background(
-                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = pulseAlpha * 0.2f),
-                        RoundedCornerShape(3.dp),
-                    ),
+                    .size(width = 90.dp, height = 10.dp),
+                corner = 3.dp,
+                shimmer = false,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                alphaMultiplier = 0.2f,
             )
         }
     }

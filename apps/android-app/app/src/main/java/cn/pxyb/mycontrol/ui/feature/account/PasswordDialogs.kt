@@ -3,7 +3,6 @@ package cn.pxyb.mycontrol.ui.feature.account
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.runtime.Composable
@@ -13,13 +12,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import cn.pxyb.mycontrol.ui.components.dialog.AppDialogForm
 import cn.pxyb.mycontrol.ui.components.dialog.AppConfirmDialog
 import cn.pxyb.mycontrol.ui.components.feedback.AppFeedbackBanner
 import cn.pxyb.mycontrol.ui.components.input.AppTextField
 import cn.pxyb.mycontrol.ui.feature.auth.AppEntryUiState
+import cn.pxyb.mycontrol.ui.components.input.AppVerificationCodeField
 
 @Composable
 internal fun ChangePasswordDialog(
@@ -91,11 +90,10 @@ internal fun ChangePasswordDialog(
                     enabled = !busy,
                 )
                 if (totpEnabled) {
-                    if (!reauthenticated) AppTextField(
+                    if (!reauthenticated) AppVerificationCodeField(
                         value = totp,
-                        onValueChange = { totp = it.filter(Char::isDigit).take(6); localError = null },
+                        onValueChange = { totp = it; localError = null },
                         label = "6 位动态验证码",
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         enabled = !busy,
                     )
                 }

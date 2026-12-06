@@ -34,12 +34,11 @@ import cn.pxyb.mycontrol.data.CampusAutoReservationCandidate
 import cn.pxyb.mycontrol.data.CampusReservationSpace
 import cn.pxyb.mycontrol.ui.components.input.AppSelectField
 import cn.pxyb.mycontrol.ui.components.input.AppSelectOption
-import cn.pxyb.mycontrol.ui.components.picker.AppTimePickerModal
 import cn.pxyb.mycontrol.util.DateTimeUtils.formatMinutesToTime
 import cn.pxyb.mycontrol.util.DateTimeUtils.parseTimeMinutes
 import cn.pxyb.mycontrol.ui.components.layout.AppInsetPanel
 import cn.pxyb.mycontrol.ui.components.layout.AppHeaderIconButton
-import cn.pxyb.mycontrol.ui.components.input.AppPickerField
+import cn.pxyb.mycontrol.ui.components.picker.AppTimeField
 
 @Composable
 internal fun CandidateEditRow(
@@ -131,52 +130,44 @@ internal fun CandidateEditRow(
                 icon = Icons.Outlined.MeetingRoom,
             )
 
-            var pickingTimeTarget by remember { mutableStateOf<String?>(null) }
-            if (pickingTimeTarget != null) {
-                val isStart = pickingTimeTarget == "start"
-                AppTimePickerModal(
-                    title = if (isStart) "选择候选开始时间" else "选择候选结束时间",
-                    currentTime = if (isStart) candidate.startTime else candidate.endTime,
-                    minTime = if (isStart) CAMPUS_LIBROOM_MIN_START_TIME else CAMPUS_LIBROOM_MIN_END_TIME,
-                    maxTime = if (isStart) CAMPUS_LIBROOM_MAX_START_TIME else CAMPUS_LIBROOM_MAX_END_TIME,
-                    minuteStep = CAMPUS_LIBROOM_TIME_STEP_MINUTES,
-                    onDismiss = { pickingTimeTarget = null },
-                    onConfirm = { chosen ->
-                        if (isStart) {
-                            val newStartMin = parseTimeMinutes(chosen, allowEndOfDay = true)
-                            val currEndMin = parseTimeMinutes(candidate.endTime, allowEndOfDay = true)
-                            val autoEnd = if (newStartMin != null && (currEndMin == null || currEndMin <= newStartMin || (currEndMin - newStartMin) > 240 || (currEndMin - newStartMin) < 60)) {
-                                formatMinutesToTime((newStartMin + 120).coerceAtMost(1305))
-                            } else {
-                                candidate.endTime
-                            }
-                            onUpdate(candidate.copy(startTime = chosen, endTime = autoEnd))
-                        } else {
-                            onUpdate(candidate.copy(endTime = chosen))
-                        }
-                    },
-                )
-            }
-
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                AppPickerField(
+                AppTimeField(
                     label = "开始时间",
                     value = candidate.startTime,
-                    onClick = { pickingTimeTarget = "start" },
+                    pickerTitle = "选择候选开始时间",
+                    minTime = CAMPUS_LIBROOM_MIN_START_TIME,
+                    maxTime = CAMPUS_LIBROOM_MAX_START_TIME,
+                    minuteStep = CAMPUS_LIBROOM_TIME_STEP_MINUTES,
                     modifier = Modifier.weight(1f),
+                    icon = null,
+                    onValueChange = { chosen ->
+                        val start = parseTimeMinutes(chosen, allowEndOfDay = true)
+                        val end = parseTimeMinutes(candidate.endTime, allowEndOfDay = true)
+                        val autoEnd = if (start != null && (end == null || end - start !in 60..240)) {
+                            formatMinutesToTime((start + 120).coerceAtMost(1305))
+                        } else {
+                            candidate.endTime
+                        }
+                        onUpdate(candidate.copy(startTime = chosen, endTime = autoEnd))
+                    },
                 )
 
                 Icon(Icons.Outlined.ArrowForward, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
 
-                AppPickerField(
+                AppTimeField(
                     label = "结束时间",
                     value = candidate.endTime,
-                    onClick = { pickingTimeTarget = "end" },
+                    pickerTitle = "选择候选结束时间",
+                    minTime = CAMPUS_LIBROOM_MIN_END_TIME,
+                    maxTime = CAMPUS_LIBROOM_MAX_END_TIME,
+                    minuteStep = CAMPUS_LIBROOM_TIME_STEP_MINUTES,
                     modifier = Modifier.weight(1f),
+                    icon = null,
+                    onValueChange = { onUpdate(candidate.copy(endTime = it)) },
                 )
             }
             if ((selectedSpace?.bookingPolicy?.minPeople ?: 1) > 1 && selectedSpace?.bookingPolicy?.requiresOfficial != true) {

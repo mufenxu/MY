@@ -13,6 +13,12 @@ import java.text.DateFormat
  */
 object DateTimeUtils {
 
+    private val academicWeekPattern = Regex("第(\\d+)周")
+
+    internal fun parseAcademicWeek(calendarText: String?): Int? =
+        academicWeekPattern.find(calendarText.orEmpty())?.groupValues?.getOrNull(1)?.toIntOrNull()
+
+
     private val timePattern = Regex("^(\\d{1,2}):([0-5]\\d)$")
 
     fun parseTimeMinutes(value: String, allowEndOfDay: Boolean = false): Int? {

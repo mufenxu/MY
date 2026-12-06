@@ -57,7 +57,6 @@ import cn.pxyb.mycontrol.ui.components.feedback.AppEmptyState
 import cn.pxyb.mycontrol.ui.components.feedback.AppFeedbackBanner
 import cn.pxyb.mycontrol.ui.components.feedback.AppSkeletonInlineRows
 import cn.pxyb.mycontrol.ui.components.feedback.AppSkeletonMetricRow
-import cn.pxyb.mycontrol.ui.components.feedback.AppSkeletonSeatGrid
 import cn.pxyb.mycontrol.ui.components.feedback.rememberFeedbackShownAt
 import cn.pxyb.mycontrol.ui.components.input.AppSelectField
 import cn.pxyb.mycontrol.ui.components.input.AppSelectOption
@@ -844,7 +843,7 @@ internal fun LibrarySeatReservationScreen(
                             subtitle = selectedArea?.let { "${it.name} · ${it.floorName.ifBlank { "未注明楼层" }}" } ?: "先选一个阅览区",
                         )
                     if (state.seatsLoading) {
-                        AppSkeletonSeatGrid(columns = 6, rows = 2, cellHeight = 36.dp)
+                        LibrarySeatGridSkeleton(columns = 6, rows = 2, cellHeight = 36.dp)
                     } else if (selectedSeats.isEmpty()) {
                         AppEmptyState("暂无座位结果", detail = "如果阅览区已选中，请尝试刷新或重新查询。")
                     } else {
@@ -895,7 +894,7 @@ internal fun LibrarySeatReservationScreen(
                             subtitle = "按当前日期与时段显示空闲状态",
                         )
                     if (state.floorSeatsLoading) {
-                        AppSkeletonSeatGrid(columns = 6, rows = 2, cellHeight = 34.dp)
+                        LibrarySeatGridSkeleton(columns = 6, rows = 2, cellHeight = 34.dp)
                     } else if (floorSeats.isEmpty()) {
                         AppEmptyState("暂无 1-45 号座位结果", detail = "请选择时段后点击上方按钮查询。")
                     } else {

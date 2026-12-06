@@ -1,14 +1,12 @@
 package cn.pxyb.mycontrol.ui.feature.notifications
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Schedule
@@ -22,8 +20,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import cn.pxyb.mycontrol.data.AppAlertRecord
 import cn.pxyb.mycontrol.ui.components.display.AppMetricCard
-import cn.pxyb.mycontrol.ui.components.filter.AppFilterChip
 import cn.pxyb.mycontrol.ui.theme.ColorTokens
+import androidx.compose.foundation.layout.PaddingValues
+import cn.pxyb.mycontrol.ui.components.filter.AppFilterBar
 
 @Composable
 internal fun NotificationSummaryPanel(
@@ -76,22 +75,18 @@ internal fun NotificationFilterRow(
 ) {
     val now = System.currentTimeMillis()
     val counts = notificationFilterCounts(alerts, now)
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        NotificationFilter.entries.forEach { filter ->
+    AppFilterBar(
+        items = NotificationFilter.entries,
+        selectedItem = NotificationFilter.entries.firstOrNull { it.id == selectedId } ?: NotificationFilter.All,
+        onItemSelected = { onSelect(it.id) },
+        labelProvider = { filter ->
             val count = counts[filter] ?: 0
-            AppFilterChip(
-                label = if (count > 0) "${filter.label} $count" else filter.label,
-                selected = filter.id == selectedId,
-                onClick = { onSelect(filter.id) },
-            )
-        }
-    }
+            if (count > 0) "${filter.label} $count" else filter.label
+        },
+        modifier = modifier,
+        contentPadding = PaddingValues(0.dp),
+        itemKey = NotificationFilter::id,
+    )
 }
 
 @Composable

@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Info
@@ -39,14 +38,13 @@ import cn.pxyb.mycontrol.ui.components.feedback.AppFeedbackBanner
 import cn.pxyb.mycontrol.ui.components.feedback.AppFeedbackType
 import cn.pxyb.mycontrol.ui.components.input.AppSelectField
 import cn.pxyb.mycontrol.ui.components.input.AppSelectOption
-import cn.pxyb.mycontrol.ui.components.picker.AppDatePickerModal
 import cn.pxyb.mycontrol.ui.components.picker.AppTimeRangePicker
 import cn.pxyb.mycontrol.util.DateTimeUtils.parseTimeMinutes
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import cn.pxyb.mycontrol.ui.components.layout.AppInsetPanel
-import cn.pxyb.mycontrol.ui.components.input.AppPickerField
+import cn.pxyb.mycontrol.ui.components.picker.AppDateField
 
 
 private const val RESCHEDULE_DEFAULT_CONTENT = "用于个人课程自主研读、文献查阅及学术研讨。"
@@ -80,7 +78,6 @@ internal fun RescheduleReservationDialog(
     var participants by rememberSaveable(reservation.id) { mutableStateOf("") }
     var requestToConfirm by remember(reservation.id) { mutableStateOf<CampusReservationRequest?>(null) }
     var spaceDropdownOpen by remember { mutableStateOf(false) }
-    var datePickerOpen by remember { mutableStateOf(false) }
 
     // 原研讨间始终排在最前，保证「同日改时段」时不会因为空间列表缺项而选不回原研讨间。
     val spaceOptions = remember(spaces, availableSpaces, reservation.id) {
@@ -176,22 +173,6 @@ internal fun RescheduleReservationDialog(
             icon = Icons.Outlined.MeetingRoom,
         )
 
-        if (datePickerOpen) {
-            AppDatePickerModal(
-                title = "选择改期日期",
-                currentDate = targetDate,
-                today = today,
-                daysCount = 4,
-                pastDaysCount = 0,
-                onDismiss = { datePickerOpen = false },
-                onConfirm = { chosenDate ->
-                    runCatching { LocalDate.parse(chosenDate, DateTimeFormatter.ISO_LOCAL_DATE) }.getOrNull()?.let {
-                        targetDate = it.format(DateTimeFormatter.ISO_LOCAL_DATE)
-                    }
-                },
-            )
-        }
-
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
                 text = "改期日期（学校仅开放今天起 3 日内）",
@@ -202,11 +183,15 @@ internal fun RescheduleReservationDialog(
                 selectedDate = targetLocalDate,
                 onSelect = { targetDate = it.format(DateTimeFormatter.ISO_LOCAL_DATE) },
             )
-            AppPickerField(
+            AppDateField(
                 label = "改期日期",
-                value = listOfNotNull(targetDate, targetLocalDate?.let(::weekdayName)).joinToString(" · "),
-                onClick = { datePickerOpen = true },
-                icon = Icons.Outlined.CalendarMonth,
+                value = targetDate,
+                valueLabel = listOfNotNull(targetDate, targetLocalDate?.let(::weekdayName)).joinToString(" · "),
+                pickerTitle = "选择改期日期",
+                today = today,
+                daysCount = 4,
+                pastDaysCount = 0,
+                onValueChange = { targetDate = it },
             )
         }
 

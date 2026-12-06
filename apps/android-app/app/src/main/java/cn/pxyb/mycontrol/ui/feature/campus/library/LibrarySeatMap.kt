@@ -36,6 +36,11 @@ import cn.pxyb.mycontrol.data.LibrarySeatStatus
 import cn.pxyb.mycontrol.ui.components.display.AppMetricCell
 import cn.pxyb.mycontrol.ui.components.layout.AppPanel
 import cn.pxyb.mycontrol.ui.theme.ColorTokens
+import androidx.compose.ui.unit.Dp
+import cn.pxyb.mycontrol.ui.components.feedback.AppSkeletonBlock
+import cn.pxyb.mycontrol.ui.components.feedback.rememberSkeletonPulse
+import cn.pxyb.mycontrol.ui.components.layout.glassShimmer
+import cn.pxyb.mycontrol.ui.theme.isAppInDarkTheme
 
 @Composable
 internal fun AreaCard(
@@ -304,4 +309,40 @@ internal fun isSecondFloorName(name: String): Boolean {
         normalized.contains("2层") ||
         normalized.contains("2楼") ||
         normalized.startsWith("2")
+}
+
+/** 与图书馆选座网格同构的加载占位。 */
+@Composable
+internal fun LibrarySeatGridSkeleton(
+    modifier: Modifier = Modifier,
+    columns: Int = 6,
+    rows: Int = 2,
+    cellHeight: Dp = 34.dp,
+) {
+    val dark = isAppInDarkTheme()
+    val pulse = rememberSkeletonPulse()
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .glassShimmer(dark),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        repeat(rows) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                repeat(columns) {
+                    AppSkeletonBlock(
+                        pulse = pulse,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(cellHeight),
+                        corner = 10.dp,
+                        shimmer = false,
+                    )
+                }
+            }
+        }
+    }
 }

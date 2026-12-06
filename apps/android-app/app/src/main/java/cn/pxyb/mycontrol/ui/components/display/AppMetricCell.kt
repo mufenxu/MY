@@ -13,6 +13,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.Alignment
 
 @Composable
 fun AppMetricCell(
@@ -20,9 +24,17 @@ fun AppMetricCell(
     value: String,
     modifier: Modifier = Modifier,
     valueColor: Color = MaterialTheme.colorScheme.onSurface,
+    icon: ImageVector? = null,
+    centered: Boolean = false,
 ) {
-    val displayValueColor = valueColor
-    Column(modifier = modifier.padding(vertical = 2.dp)) {
+    Column(
+        modifier = modifier.padding(vertical = 2.dp),
+        horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.height(3.dp))
+        }
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
@@ -34,7 +46,7 @@ fun AppMetricCell(
             style = MaterialTheme.typography.titleMedium.copy(
                 fontWeight = FontWeight.Bold,
             ),
-            color = displayValueColor,
+            color = valueColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

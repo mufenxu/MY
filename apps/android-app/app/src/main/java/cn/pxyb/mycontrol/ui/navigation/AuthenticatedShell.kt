@@ -624,7 +624,7 @@ internal fun AuthenticatedShell(
                         onMarkUnread = viewModel::markAlertUnread,
                         onMarkAllRead = viewModel::markAllAlertsRead,
                         onClearRead = viewModel::clearReadAlerts,
-                        onArchive = viewModel::archiveAlert,
+                        onArchive = { id -> viewModel.archiveAlert(id, state.user?.username) },
                         onSnooze = { id, duration -> viewModel.snoozeAlert(id, duration) },
                         onOpenSettings = { navigateToSubScreen(AppRoute.NotificationSettings) },
                         onBack = navigateBackFromSubScreen,

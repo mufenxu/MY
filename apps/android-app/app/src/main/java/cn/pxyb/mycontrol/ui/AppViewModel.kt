@@ -2113,8 +2113,9 @@ class AppViewModel(
 
     fun toggleTodo(id: String) = todos.toggle(id)
 
-    fun deleteTodo(id: String) {
+    fun deleteTodo(id: String, expectedAccount: String?) {
         val username = mutableState.value.user?.username ?: return
+        if (username != expectedAccount) return
         todos.delete(id) {
             cn.pxyb.mycontrol.ui.feature.todos.TodoSourceStore(getApplication(), username).remove(id)
         }
@@ -2149,7 +2150,12 @@ class AppViewModel(
 
     fun clearReadAlerts() = notifications.clearRead()
 
-    fun archiveAlert(id: String) = notifications.archive(id)
+    fun archiveAlert(id: String, expectedAccount: String?) {
+        val current = mutableState.value
+        val username = current.user?.username ?: return
+        if (username != expectedAccount || current.locked || current.busyAction == "logout") return
+        notifications.archive(id)
+    }
 
     fun snoozeAlert(id: String, durationMillis: Long = 60 * 60_000L) = notifications.snooze(id, durationMillis)
 

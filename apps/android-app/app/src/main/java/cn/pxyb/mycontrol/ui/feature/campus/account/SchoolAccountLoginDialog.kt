@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import cn.pxyb.mycontrol.ui.components.button.AppSecondaryButton
 import cn.pxyb.mycontrol.ui.components.dialog.AppDialogForm
 import cn.pxyb.mycontrol.ui.components.input.AppTextField
+import cn.pxyb.mycontrol.ui.components.input.AppVerificationCodeField
 
 /** 设备侧回归用例的定位锚点：靠文案匹配会在文案调整时静默失效。 */
 internal const val SCHOOL_ACCOUNT_PHONE_TAG = "school-account-phone"
@@ -76,9 +77,10 @@ internal fun SchoolAccountLoginDialog(
             }
 
             if (codePhase) {
-                AppTextField(
+                AppVerificationCodeField(
                     value = state.code,
                     onValueChange = onCodeChange,
+                    length = SchoolAccountUiState.CODE_LENGTH,
                     label = "验证码",
                     placeholder = "请输入 6 位数字",
                     enabled = !state.verifying,

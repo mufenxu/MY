@@ -14,13 +14,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AccessTime
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material3.MaterialTheme
-import cn.pxyb.mycontrol.ui.components.input.AppPickerField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -47,8 +44,6 @@ import cn.pxyb.mycontrol.ui.components.dialog.AppDialogSize
 import cn.pxyb.mycontrol.ui.components.dialog.AppConfirmDialog
 import cn.pxyb.mycontrol.ui.components.feedback.AppFeedbackBanner
 import cn.pxyb.mycontrol.ui.components.feedback.AppFeedbackType
-import cn.pxyb.mycontrol.ui.components.picker.AppDatePickerModal
-import cn.pxyb.mycontrol.ui.components.picker.AppTimePickerModal
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
@@ -56,6 +51,8 @@ import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import cn.pxyb.mycontrol.ui.components.layout.AppInsetPanel
 import cn.pxyb.mycontrol.ui.components.display.AppSwitchRow
+import cn.pxyb.mycontrol.ui.components.picker.AppDateField
+import cn.pxyb.mycontrol.ui.components.picker.AppTimeField
 
 @Composable
 internal fun AutoReservationEditDialog(
@@ -137,40 +134,6 @@ internal fun AutoReservationEditDialog(
     val executeDateText = listOfNotNull(executeDate, executeDateWeekday).joinToString(" · ")
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
-
-    var datePickerTarget by remember { mutableStateOf<String?>(null) }
-    var timePickerOpen by remember { mutableStateOf(false) }
-
-    if (datePickerTarget != null) {
-        val isReservation = datePickerTarget == "reservation"
-        AppDatePickerModal(
-            title = if (isReservation) "选择预约目标日期" else "选择任务运行日期",
-            currentDate = if (isReservation) reservationDate else executeDate,
-            today = today,
-            onDismiss = { datePickerTarget = null },
-            onConfirm = { chosenDate ->
-                if (isReservation) {
-                    reservationDate = chosenDate
-                    executeDate = defaultAutoReservationExecuteDate(chosenDate, today)
-                } else {
-                    executeDate = chosenDate
-                }
-                validationError = null
-            },
-        )
-    }
-
-    if (timePickerOpen) {
-        AppTimePickerModal(
-            title = "选择任务运行时间",
-            currentTime = executeTime.ifBlank { "07:00" },
-            onDismiss = { timePickerOpen = false },
-            onConfirm = { chosenTime ->
-                executeTime = chosenTime
-                validationError = null
-            },
-        )
-    }
 
     AppDialog(
         onDismissRequest = onDismiss,
@@ -330,11 +293,17 @@ internal fun AutoReservationEditDialog(
                 },
             )
 
-            AppPickerField(
+            AppDateField(
                 label = "预约目标日期",
-                value = listOfNotNull(reservationDate, dateWeekday).joinToString(" · "),
-                onClick = { datePickerTarget = "reservation" },
-                icon = Icons.Outlined.CalendarMonth,
+                value = reservationDate,
+                valueLabel = listOfNotNull(reservationDate, dateWeekday).joinToString(" · "),
+                pickerTitle = "选择预约目标日期",
+                today = today,
+                onValueChange = {
+                    reservationDate = it
+                    executeDate = defaultAutoReservationExecuteDate(it, today)
+                    validationError = null
+                },
             )
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val valueStyle = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium)
@@ -348,37 +317,42 @@ internal fun AutoReservationEditDialog(
                         textMeasurer.measure("运行时间", MaterialTheme.typography.labelSmall).size.width,
                     ).toDp() + 100.dp
                 }
+                val dateField: @Composable (Modifier) -> Unit = { fieldModifier ->
+                    AppDateField(
+                        label = "任务运行日期",
+                        value = executeDate,
+                        valueLabel = executeDateText,
+                        pickerTitle = "选择任务运行日期",
+                        today = today,
+                        modifier = fieldModifier,
+                        onValueChange = {
+                            executeDate = it
+                            validationError = null
+                        },
+                    )
+                }
+                val timeField: @Composable (Modifier) -> Unit = { fieldModifier ->
+                    AppTimeField(
+                        label = "运行时间",
+                        value = executeTime,
+                        pickerTitle = "选择任务运行时间",
+                        initialTime = executeTime.ifBlank { "07:00" },
+                        modifier = fieldModifier,
+                        onValueChange = {
+                            executeTime = it
+                            validationError = null
+                        },
+                    )
+                }
                 if (dateFieldWidth + timeFieldWidth + 12.dp <= maxWidth) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        AppPickerField(
-                            label = "任务运行日期",
-                            value = executeDateText,
-                            onClick = { datePickerTarget = "execute" },
-                            icon = Icons.Outlined.CalendarMonth,
-                            modifier = Modifier.weight(1f),
-                        )
-                        AppPickerField(
-                            label = "运行时间",
-                            value = executeTime,
-                            onClick = { timePickerOpen = true },
-                            icon = Icons.Outlined.AccessTime,
-                            modifier = Modifier.width(timeFieldWidth),
-                        )
+                        dateField(Modifier.weight(1f))
+                        timeField(Modifier.width(timeFieldWidth))
                     }
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        AppPickerField(
-                            label = "任务运行日期",
-                            value = executeDateText,
-                            onClick = { datePickerTarget = "execute" },
-                            icon = Icons.Outlined.CalendarMonth,
-                        )
-                        AppPickerField(
-                            label = "运行时间",
-                            value = executeTime,
-                            onClick = { timePickerOpen = true },
-                            icon = Icons.Outlined.AccessTime,
-                        )
+                        dateField(Modifier)
+                        timeField(Modifier)
                     }
                 }
             }

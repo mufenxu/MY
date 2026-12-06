@@ -17,6 +17,7 @@ import org.json.JSONObject
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Date
+import cn.pxyb.mycontrol.util.DateTimeUtils
 
 /**
  * 本学期周课表桌面组件：显示当前周次课表，突出当前星期。
@@ -165,7 +166,7 @@ class CourseWidgetProvider : AppWidgetProvider() {
                 .put("calendarText", timetable.currentCalendarText)
                 .put("courses", courses)
             val week = timetable.schoolCalendar?.currentWeek
-                ?: Regex("第(\\d+)周").find(timetable.currentCalendarText)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                ?: DateTimeUtils.parseAcademicWeek(timetable.currentCalendarText)
             if (week != null) payload.put("currentWeek", week)
             return payload
         }

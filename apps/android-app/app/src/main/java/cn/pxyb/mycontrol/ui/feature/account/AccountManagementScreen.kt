@@ -21,7 +21,6 @@ import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.LockReset
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.VpnKey
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -53,6 +52,7 @@ import cn.pxyb.mycontrol.ui.isRefreshing
 import cn.pxyb.mycontrol.ui.sectionError
 import cn.pxyb.mycontrol.ui.theme.ColorTokens
 import kotlinx.coroutines.delay
+import cn.pxyb.mycontrol.ui.components.display.AppDivider
 
 @Composable
 fun AccountManagementScreen(
@@ -96,6 +96,47 @@ fun AccountManagementScreen(
     var passkeyToDelete by remember { mutableStateOf<PlatformPasskey?>(null) }
     var confirmDisableAppLock by remember { mutableStateOf(false) }
     val isTablet = useTwoPaneLayout()
+
+    val securityMethods: @Composable () -> Unit = {
+        AppPanel {
+            Column {
+                AccountSectionHeader("安全认证与密钥")
+                AccountActionRow(
+                    icon = Icons.Outlined.LockReset,
+                    title = "修改登录密码",
+                    onClick = { showChangePasswordDialog = true }
+                )
+                AppDivider(paddingStart = 0.dp, paddingEnd = 0.dp)
+                AccountActionRow(
+                    icon = Icons.Outlined.Shield,
+                    title = "二次动态验证（TOTP MFA）",
+                    statusText = if (totpEnabled) "已开启" else "去开启",
+                    statusColor = if (totpEnabled) ColorTokens.Green.foreground else ColorTokens.Amber.foreground,
+                    onClick = {
+                        if (totpEnabled) showTotpManageDialog = true else showTotpSetupDialog = true
+                    }
+                )
+                AppDivider(paddingStart = 0.dp, paddingEnd = 0.dp)
+                AccountActionRow(
+                    icon = Icons.Outlined.Fingerprint,
+                    title = "Passkey 生物识别密钥",
+                    subtitle = "已绑定 $passkeyCount 个",
+                    statusText = "管理",
+                    onClick = { showPasskeyDialog = true }
+                )
+                AppDivider(paddingStart = 0.dp, paddingEnd = 0.dp)
+                AccountActionRow(
+                    icon = Icons.Outlined.VpnKey,
+                    title = "紧急恢复码（Backup Codes）",
+                    subtitle = recoveryCodesRemaining?.let { "剩余 $it 个" },
+                    statusText = "管理",
+                    onClick = {
+                        if (totpEnabled) showTotpManageDialog = true else showTotpSetupDialog = true
+                    }
+                )
+            }
+        }
+    }
 
     AppSubPage(
         title = "账号与安全",
@@ -251,44 +292,7 @@ fun AccountManagementScreen(
                         modifier = Modifier.weight(1.2f),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        AppPanel {
-                            Column {
-                                AccountSectionHeader("安全认证与密钥")
-                                AccountActionRow(
-                                    icon = Icons.Outlined.LockReset,
-                                    title = "修改登录密码",
-                                    onClick = { showChangePasswordDialog = true }
-                                )
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                                AccountActionRow(
-                                    icon = Icons.Outlined.Shield,
-                                    title = "二次动态验证（TOTP MFA）",
-                                    statusText = if (totpEnabled) "已开启" else "去开启",
-                                    statusColor = if (totpEnabled) ColorTokens.Green.foreground else ColorTokens.Amber.foreground,
-                                    onClick = {
-                                        if (totpEnabled) showTotpManageDialog = true else showTotpSetupDialog = true
-                                    }
-                                )
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                                AccountActionRow(
-                                    icon = Icons.Outlined.Fingerprint,
-                                    title = "Passkey 生物识别密钥",
-                                    subtitle = "已绑定 $passkeyCount 个",
-                                    statusText = "管理",
-                                    onClick = { showPasskeyDialog = true }
-                                )
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                                AccountActionRow(
-                                    icon = Icons.Outlined.VpnKey,
-                                    title = "紧急恢复码（Backup Codes）",
-                                    subtitle = recoveryCodesRemaining?.let { "剩余 $it 个" },
-                                    statusText = "管理",
-                                    onClick = {
-                                        if (totpEnabled) showTotpManageDialog = true else showTotpSetupDialog = true
-                                    }
-                                )
-                            }
-                        }
+                        securityMethods()
                     }
                 }
             }
@@ -355,44 +359,7 @@ fun AccountManagementScreen(
 
             // 2. 安全认证与密钥管理
             item {
-                AppPanel {
-                    Column {
-                        AccountSectionHeader("安全认证与密钥")
-                        AccountActionRow(
-                            icon = Icons.Outlined.LockReset,
-                            title = "修改登录密码",
-                            onClick = { showChangePasswordDialog = true }
-                        )
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                        AccountActionRow(
-                            icon = Icons.Outlined.Shield,
-                            title = "二次动态验证（TOTP MFA）",
-                            statusText = if (totpEnabled) "已开启" else "去开启",
-                            statusColor = if (totpEnabled) ColorTokens.Green.foreground else ColorTokens.Amber.foreground,
-                            onClick = {
-                                if (totpEnabled) showTotpManageDialog = true else showTotpSetupDialog = true
-                            }
-                        )
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                        AccountActionRow(
-                            icon = Icons.Outlined.Fingerprint,
-                            title = "Passkey 生物识别密钥",
-                            subtitle = "已绑定 $passkeyCount 个",
-                            statusText = "管理",
-                            onClick = { showPasskeyDialog = true }
-                        )
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                        AccountActionRow(
-                            icon = Icons.Outlined.VpnKey,
-                            title = "紧急恢复码（Backup Codes）",
-                            subtitle = recoveryCodesRemaining?.let { "剩余 $it 个" },
-                            statusText = "管理",
-                            onClick = {
-                                if (totpEnabled) showTotpManageDialog = true else showTotpSetupDialog = true
-                            }
-                        )
-                    }
-                }
+                securityMethods()
             }
 
             // 本地解锁开关

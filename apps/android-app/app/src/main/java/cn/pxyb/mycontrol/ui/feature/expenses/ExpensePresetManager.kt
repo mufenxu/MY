@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -42,9 +41,9 @@ import cn.pxyb.mycontrol.ui.components.display.AppActionRow
 import cn.pxyb.mycontrol.ui.components.input.AppTextField
 import cn.pxyb.mycontrol.ui.components.layout.AppHeaderIconButton
 import cn.pxyb.mycontrol.ui.components.layout.AppPanel
-import cn.pxyb.mycontrol.ui.components.picker.AppDatePickerModal
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
+import cn.pxyb.mycontrol.ui.components.picker.AppDateField
 
 internal typealias ChangeExpenseSettings = ((ExpenseLedgerSettings) -> ExpenseLedgerSettings, () -> Unit) -> Unit
 
@@ -259,20 +258,17 @@ internal fun ExpenseToolDateField(
   error: String?,
   onChange: (String) -> Unit,
 ) {
-  var choosing by remember { mutableStateOf(false) }
-  AppTextField(
-    value, onChange, label = label, placeholder = "YYYY-MM-DD", enabled = enabled, clearable = false,
+  val distance = ChronoUnit.DAYS.between(today, parseExpenseDate(value) ?: today)
+  AppDateField(
+    label = label,
+    value = value,
+    onValueChange = onChange,
+    placeholder = "YYYY-MM-DD",
+    enabled = enabled,
+    editable = true,
     errorMessage = error,
-    trailingIcon = {
-      AppHeaderIconButton(Icons.Outlined.CalendarMonth, "选择日期", onClick = { choosing = true }, enabled = enabled)
-    },
+    today = today,
+    daysCount = if (allowFuture) distance.coerceIn(365L, 3650L).toInt() + 1 else 1,
+    pastDaysCount = (-distance).coerceIn(90L, 3650L).toInt(),
   )
-  if (choosing) {
-    val distance = ChronoUnit.DAYS.between(today, parseExpenseDate(value) ?: today)
-    AppDatePickerModal(
-      title = label, currentDate = value, onDismiss = { choosing = false }, onConfirm = onChange, today = today,
-      daysCount = if (allowFuture) distance.coerceIn(365L, 3650L).toInt() + 1 else 1,
-      pastDaysCount = (-distance).coerceIn(90L, 3650L).toInt(),
-    )
-  }
 }

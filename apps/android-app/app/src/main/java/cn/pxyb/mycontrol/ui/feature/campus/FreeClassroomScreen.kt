@@ -54,6 +54,7 @@ import cn.pxyb.mycontrol.ui.components.layout.adaptiveGridColumnCount
 import cn.pxyb.mycontrol.ui.components.layout.appContentWidth
 import cn.pxyb.mycontrol.ui.theme.ColorTokens
 import java.time.LocalTime
+import cn.pxyb.mycontrol.ui.components.display.AppMetricCell
 
 private val fallbackBuildingOptions = listOf(
     CampusFreeClassroomOption("study", "自习常用楼"),
@@ -356,34 +357,10 @@ private fun FreeClassroomStats(buildings: Int, rooms: Int, seats: Int) {
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 16.dp).fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            FreeClassroomMetric(Icons.Outlined.Apartment, "开放楼宇", buildings, "栋", Modifier.weight(1f))
-            FreeClassroomMetric(Icons.Outlined.MeetingRoom, "空闲教室", rooms, "间", Modifier.weight(1f))
-            FreeClassroomMetric(Icons.Outlined.Chair, "空余座位", seats, "个", Modifier.weight(1f))
+            AppMetricCell("开放楼宇", "$buildings 栋", Modifier.weight(1f), icon = Icons.Outlined.Apartment, centered = true)
+            AppMetricCell("空闲教室", "$rooms 间", Modifier.weight(1f), icon = Icons.Outlined.MeetingRoom, centered = true)
+            AppMetricCell("空余座位", "$seats 个", Modifier.weight(1f), icon = Icons.Outlined.Chair, centered = true)
         }
-    }
-}
-
-@Composable
-private fun FreeClassroomMetric(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    value: Int,
-    unit: String,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier,
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(3.dp),
-    ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
-        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(
-            "$value $unit",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-        )
     }
 }
 

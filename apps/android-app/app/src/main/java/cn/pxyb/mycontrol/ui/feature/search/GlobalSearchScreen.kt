@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,7 +27,6 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -36,13 +34,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cn.pxyb.mycontrol.ui.components.display.AppIconTile
 import cn.pxyb.mycontrol.ui.components.feedback.AppEmptyState
@@ -57,6 +53,8 @@ import cn.pxyb.mycontrol.ui.components.layout.appContentWidth
 import cn.pxyb.mycontrol.ui.components.layout.AppPanel
 import cn.pxyb.mycontrol.ui.components.layout.AppSubPage
 import cn.pxyb.mycontrol.ui.components.layout.useTwoPaneLayout
+import cn.pxyb.mycontrol.ui.components.feedback.appListState
+import cn.pxyb.mycontrol.ui.components.display.AppListCard
 
 @Composable
 fun GlobalSearchScreen(
@@ -143,11 +141,7 @@ fun GlobalSearchScreen(
                 }
             }
         }
-        if (state.refreshing && results.isEmpty()) {
-            item(key = "search-shimmer") {
-                GlassShimmerList(itemCount = if (columns > 1) 6 else 4, itemHeight = 64.dp)
-            }
-        } else if (state.refreshing) {
+        if (state.refreshing && results.isNotEmpty()) {
             item(key = "search-loading") {
                 AppLoadingState("正在更新搜索数据")
             }
@@ -157,8 +151,12 @@ fun GlobalSearchScreen(
                 AppFeedbackBanner(message = message, error = true, onRetry = onRefresh)
             }
         }
-        if (results.isEmpty() && !state.refreshing) {
-            item(key = "search-empty") {
+        appListState(
+            key = "search-results",
+            initialLoading = state.refreshing && results.isEmpty(),
+            empty = results.isEmpty(),
+            loadingContent = { GlassShimmerList(itemCount = if (columns > 1) 6 else 4, itemHeight = 64.dp) },
+            emptyContent = {
                 AppPanel {
                     AppEmptyState(
                         title = "没有匹配结果",
@@ -166,27 +164,29 @@ fun GlobalSearchScreen(
                         icon = Icons.Outlined.Search,
                     )
                 }
-            }
-        } else if (columns > 1) {
-            val rows = results.chunked(columns)
-            items(rows, key = { it.first().id }, contentType = { "search-result-row" }) { rowItems ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    rowItems.forEach { item ->
-                        Box(modifier = Modifier.weight(1f)) {
-                            SearchResultRow(item = item, onClick = { onSelect(item) })
+            },
+        ) {
+            if (columns > 1) {
+                val rows = results.chunked(columns)
+                items(rows, key = { it.first().id }, contentType = { "search-result-row" }) { rowItems ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        rowItems.forEach { item ->
+                            Box(modifier = Modifier.weight(1f)) {
+                                SearchResultRow(item = item, onClick = { onSelect(item) })
+                            }
+                        }
+                        repeat(columns - rowItems.size) {
+                            Spacer(modifier = Modifier.weight(1f))
                         }
                     }
-                    repeat(columns - rowItems.size) {
-                        Spacer(modifier = Modifier.weight(1f))
-                    }
                 }
-            }
-        } else {
-            items(results, key = GlobalSearchItem::id, contentType = { "search-result" }) { item ->
-                SearchResultRow(item = item, onClick = { onSelect(item) })
+            } else {
+                items(results, key = GlobalSearchItem::id, contentType = { "search-result" }) { item ->
+                    SearchResultRow(item = item, onClick = { onSelect(item) })
+                }
             }
         }
     }
@@ -194,31 +194,22 @@ fun GlobalSearchScreen(
 
 @Composable
 private fun SearchResultRow(item: GlobalSearchItem, onClick: () -> Unit) {
-    AppPanel(onClick = onClick) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(11.dp),
-        ) {
+    AppListCard(
+        title = item.title,
+        subtitle = listOf(item.category, item.detail).filter(String::isNotBlank).joinToString(" · "),
+        onClick = onClick,
+        leading = {
             AppIconTile(
                 icon = searchResultIcon(item.destination),
                 tint = MaterialTheme.colorScheme.primary,
                 background = MaterialTheme.colorScheme.primaryContainer,
                 modifier = Modifier.size(38.dp),
             )
-            Column(modifier = Modifier.weight(1f)) {
-                Text(item.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    listOf(item.category, item.detail).filter(String::isNotBlank).joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Icon(Icons.Outlined.ChevronRight, contentDescription = "打开", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
+        },
+        trailing = {
+            Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        },
+    )
 }
 
 private fun searchResultIcon(destination: SearchDestination): ImageVector = when (destination) {

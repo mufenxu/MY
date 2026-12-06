@@ -31,7 +31,6 @@ import androidx.compose.material.icons.outlined.MarkEmailUnread
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Restore
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -63,6 +62,8 @@ import cn.pxyb.mycontrol.ui.components.layout.AppPanel
 import cn.pxyb.mycontrol.ui.isRefreshing
 import cn.pxyb.mycontrol.ui.theme.ColorTokens
 import cn.pxyb.mycontrol.ui.components.feedback.AppLinearProgressIndicator
+import cn.pxyb.mycontrol.ui.components.display.AppDivider
+import cn.pxyb.mycontrol.ui.components.layout.AppInsetPanel
 
 /** 平板 / 大屏：左侧列表 + 右侧详情的经典双栏布局。 */
 @Composable
@@ -241,40 +242,8 @@ private fun NotificationDetailPane(
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
             )
 
-            if (alert.body.isNotBlank()) {
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = alert.body,
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(14.dp),
-                    )
-                }
-            }
-
-            alert.contentBlocks.forEach { block -> NotificationBlockView(block) }
-
-            if (alert.actions.isNotEmpty()) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                Text(
-                    text = "快捷操作",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                alert.actions.forEach { action ->
-                    AppButton(
-                        text = action.label,
-                        icon = Icons.Outlined.OpenInNew,
-                        onClick = { onAction(action) },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            NotificationDetailContent(alert, onAction, showActionHeading = true)
+            AppDivider(paddingStart = 0.dp, paddingEnd = 0.dp)
 
             if (snoozed) {
                 AppSecondaryButton(
@@ -347,32 +316,34 @@ internal fun NotificationDetailDialog(
             }
         },
     ) {
-        if (alert.body.isNotBlank()) {
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    text = alert.body,
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(12.dp),
-                )
-            }
+        NotificationDetailContent(alert, onAction)
+    }
+}
+
+@Composable
+private fun NotificationDetailContent(
+    alert: AppAlertRecord,
+    onAction: (AppNotificationAction) -> Unit,
+    showActionHeading: Boolean = false,
+) {
+    if (alert.body.isNotBlank()) {
+        AppInsetPanel(Modifier.fillMaxWidth()) {
+            Text(alert.body, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(12.dp))
         }
-
-        alert.contentBlocks.forEach { block -> NotificationBlockView(block) }
-
-        if (alert.actions.isNotEmpty()) {
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            alert.actions.forEach { action ->
-                AppButton(
-                    text = action.label,
-                    icon = Icons.Outlined.OpenInNew,
-                    onClick = { onAction(action) },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
+    }
+    alert.contentBlocks.forEach { NotificationBlockView(it) }
+    if (alert.actions.isNotEmpty()) {
+        AppDivider(paddingStart = 0.dp, paddingEnd = 0.dp)
+        if (showActionHeading) {
+            Text("快捷操作", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        alert.actions.forEach { action ->
+            AppButton(
+                text = action.label,
+                icon = Icons.Outlined.OpenInNew,
+                onClick = { onAction(action) },
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }
@@ -383,11 +354,7 @@ private fun NotificationBlockView(block: AppNotificationBlock) {
     when (block.type) {
         "text" -> Text(block.text, style = MaterialTheme.typography.bodyLarge)
         "markdown" -> Text(block.markdown, style = MaterialTheme.typography.bodyLarge)
-        "keyValue" -> Surface(
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
+        "keyValue" -> AppInsetPanel(Modifier.fillMaxWidth()) {
             Column(
                 modifier = Modifier.padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),

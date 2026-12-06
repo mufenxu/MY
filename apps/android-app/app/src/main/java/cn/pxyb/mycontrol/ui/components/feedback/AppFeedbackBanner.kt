@@ -421,3 +421,23 @@ fun AppFeedbackBanner(
 fun rememberFeedbackShownAt(message: String?): Long? =
     remember(message) { if (message.isNullOrEmpty()) 0L else System.currentTimeMillis() }
         .takeIf { it > 0L }
+
+@Composable
+internal fun AppUndoBanner(
+    message: String,
+    onUndo: () -> Unit,
+    modifier: Modifier = Modifier,
+    shownAtMillis: Long? = null,
+    onDismiss: (() -> Unit)? = null,
+) {
+    AppFeedbackBanner(
+        message = message,
+        modifier = modifier,
+        onRetry = onUndo,
+        retryText = "撤销",
+        showCloseButton = false,
+        autoDismissDurationMillis = if (shownAtMillis == null) null else AppRemovalUndoMillis,
+        shownAtMillis = shownAtMillis,
+        onDismiss = onDismiss,
+    )
+}

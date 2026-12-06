@@ -9,8 +9,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AccessTime
-import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
@@ -33,13 +31,10 @@ import cn.pxyb.mycontrol.ui.components.dialog.AppDialogForm
 import cn.pxyb.mycontrol.ui.components.display.AppListCard
 import cn.pxyb.mycontrol.ui.components.filter.AppChoiceRow
 import cn.pxyb.mycontrol.ui.components.filter.AppFilterChip
-import cn.pxyb.mycontrol.ui.components.input.AppPickerField
 import cn.pxyb.mycontrol.ui.components.input.AppTextField
 import cn.pxyb.mycontrol.ui.components.interaction.AppSwipeAction
 import cn.pxyb.mycontrol.ui.components.interaction.AppSwipeActions
 import cn.pxyb.mycontrol.ui.components.layout.AppHeaderIconButton
-import cn.pxyb.mycontrol.ui.components.picker.AppDatePickerModal
-import cn.pxyb.mycontrol.ui.components.picker.AppTimePickerModal
 import cn.pxyb.mycontrol.ui.theme.ColorTokens
 import cn.pxyb.mycontrol.util.DateTimeUtils.formatLocalDateTime
 import cn.pxyb.mycontrol.util.DateTimeUtils.formatMinutesToTime
@@ -47,6 +42,8 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
+import cn.pxyb.mycontrol.ui.components.picker.AppDateField
+import cn.pxyb.mycontrol.ui.components.picker.AppTimeField
 
 @Composable
 internal fun TodoCard(task: TodoTask, onToggle: (String) -> Unit, onEdit: () -> Unit, onDelete: (String) -> Unit) {
@@ -110,8 +107,6 @@ internal fun TodoEditorDialog(
     // 没动过截止与提醒时，保存必须原样带回这条待办当前的字段，哪怕它在编辑期间被其他设备改过。
     var scheduleTouched by rememberSaveable(task?.id) { mutableStateOf(false) }
     var courseId by rememberSaveable(task?.id) { mutableStateOf(task?.courseRef?.id) }
-    var pickingDate by remember { mutableStateOf(false) }
-    var pickingTime by remember { mutableStateOf(false) }
     val selectedDueAt = todoDueAtMillis(dueDate, dueTime, zone)
     AppDialogForm(
         onConfirm = {
@@ -156,19 +151,27 @@ internal fun TodoEditorDialog(
                 dueDate = quickDates.firstOrNull { it.first == key }?.second?.toString()
                 scheduleTouched = true
             }
-            AppPickerField(
+            AppDateField(
                 label = "截止日期",
-                value = todoDueDateLabel(dueDate, today),
-                onClick = { pickingDate = true },
+                value = dueDate ?: today.toString(),
+                valueLabel = todoDueDateLabel(dueDate, today),
                 placeholder = "未设置",
-                icon = Icons.Outlined.CalendarMonth,
+                today = today,
+                daysCount = 366,
+                pastDaysCount = 0,
+                onValueChange = {
+                    dueDate = it
+                    scheduleTouched = true
+                },
             )
             if (dueDate != null) {
-                AppPickerField(
+                AppTimeField(
                     label = "截止时间",
                     value = dueTime,
-                    onClick = { pickingTime = true },
-                    icon = Icons.Outlined.AccessTime,
+                    onValueChange = {
+                        dueTime = it
+                        scheduleTouched = true
+                    },
                 )
                 AppChoiceRow(
                     title = "提醒",
@@ -199,31 +202,7 @@ internal fun TodoEditorDialog(
             }
         }
     }
-    if (pickingDate) {
-        AppDatePickerModal(
-            title = "截止日期",
-            currentDate = dueDate ?: today.toString(),
-            today = today,
-            daysCount = 366,
-            pastDaysCount = 0,
-            onDismiss = { pickingDate = false },
-            onConfirm = {
-                dueDate = it
-                scheduleTouched = true
-            },
-        )
-    }
-    if (pickingTime) {
-        AppTimePickerModal(
-            title = "截止时间",
-            currentTime = dueTime,
-            onDismiss = { pickingTime = false },
-            onConfirm = {
-                dueTime = it
-                scheduleTouched = true
-            },
-        )
-    }
+
 }
 
 private fun todoDueDateLabel(date: String?, today: LocalDate): String {

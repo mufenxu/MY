@@ -31,9 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.layout.Box
 import cn.pxyb.mycontrol.ui.components.layout.appPageContentPadding
 import androidx.compose.runtime.getValue
@@ -73,8 +71,9 @@ import cn.pxyb.mycontrol.ui.navigation.WorkspaceDestination
 import cn.pxyb.mycontrol.ui.theme.ColorTokens
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
+import cn.pxyb.mycontrol.ui.components.feedback.AppUndoBanner
+import cn.pxyb.mycontrol.ui.components.feedback.rememberAppPendingRemoval
 
-private const val TODO_DELETE_UNDO_WINDOW_MS = 5_000L
 
 private enum class WorkspaceSection { Today, Timetable, Todos }
 
@@ -103,26 +102,10 @@ fun TodayScreen(
     var editingTodoId by rememberSaveable { mutableStateOf<String?>(null) }
     val editingTodo = state.todoSnapshot.tasks.firstOrNull { it.id == editingTodoId }
     var addingTodo by rememberSaveable { mutableStateOf(false) }
-    // 删除先在界面上隐藏，5 秒内可撤销；超时或离开页面时才真正提交。
-    var pendingDeleteTodoId by remember { mutableStateOf<String?>(null) }
-    val pendingDeleteTodo = state.todoSnapshot.tasks.firstOrNull { it.id == pendingDeleteTodoId }
-    val visibleTodos = state.todoSnapshot.tasks.filterNot { it.id == pendingDeleteTodoId }
-    val currentOnDeleteTodo by rememberUpdatedState(onDeleteTodo)
-    LaunchedEffect(pendingDeleteTodoId) {
-        val id = pendingDeleteTodoId ?: return@LaunchedEffect
-        kotlinx.coroutines.delay(TODO_DELETE_UNDO_WINDOW_MS)
-        if (pendingDeleteTodoId == id) {
-            pendingDeleteTodoId = null
-            currentOnDeleteTodo(id)
-        }
-    }
-    DisposableEffect(Unit) {
-        onDispose { pendingDeleteTodoId?.let { currentOnDeleteTodo(it) } }
-    }
-    val queueTodoDelete: (String) -> Unit = { id ->
-        pendingDeleteTodoId?.takeIf { it != id }?.let { currentOnDeleteTodo(it) }
-        pendingDeleteTodoId = id
-    }
+    val pendingRemoval = rememberAppPendingRemoval()
+    val pendingDeleteTodo = state.todoSnapshot.tasks.firstOrNull { it.id == pendingRemoval.id }
+    val visibleTodos = state.todoSnapshot.tasks.filterNot { it.id == pendingRemoval.id }
+    val queueTodoDelete: (String) -> Unit = { pendingRemoval.stage(it, onDeleteTodo) }
     var confirmCalendarSync by remember { mutableStateOf(false) }
     var workspaceSection by rememberSaveable(initialSection) {
         mutableStateOf(when (initialSection) {
@@ -514,13 +497,9 @@ fun TodayScreen(
         }
     }
         pendingDeleteTodo?.let { task ->
-            AppFeedbackBanner(
+            AppUndoBanner(
                 message = "已删除「${task.title}」",
-                type = AppFeedbackType.Success,
-                onRetry = { pendingDeleteTodoId = null },
-                retryText = "撤销",
-                showCloseButton = false,
-                autoDismissDurationMillis = null,
+                onUndo = pendingRemoval::undo,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(appPageContentPadding(contentPadding, bottomSpacing = 12.dp, topPadding = 0.dp)),

@@ -51,7 +51,6 @@ import cn.pxyb.mycontrol.ui.components.dialog.AppDialog
 import cn.pxyb.mycontrol.ui.components.display.AppSectionHeader
 import cn.pxyb.mycontrol.ui.components.feedback.AppEmptyState
 import cn.pxyb.mycontrol.ui.components.feedback.AppSkeletonInlineRows
-import cn.pxyb.mycontrol.ui.components.feedback.AppSkeletonSeatGrid
 import cn.pxyb.mycontrol.ui.components.input.AppSelectField
 import cn.pxyb.mycontrol.ui.components.input.AppSelectOption
 import cn.pxyb.mycontrol.ui.components.layout.AppPanel
@@ -400,7 +399,7 @@ internal fun LibrarySeatWaitlistPanel(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 if (floorSeatsLoading) {
-                    AppSkeletonSeatGrid(columns = 5, rows = 2, cellHeight = 34.dp)
+                    LibrarySeatGridSkeleton(columns = 5, rows = 2, cellHeight = 34.dp)
                 } else {
                     Text(
                         text = "共 45 个座位 · 当前空闲 ${floorSeats.count { it.seat.isFree && it.seat.label.toIntOrNull() in 1..45 }} 个",

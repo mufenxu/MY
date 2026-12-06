@@ -104,6 +104,7 @@ fun <T> AppFilterBar(
     labelProvider: (T) -> String,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp),
+    itemKey: ((T) -> Any)? = null,
 ) {
     LazyRow(
         modifier = modifier.fillMaxWidth().selectableGroup(),
@@ -111,7 +112,7 @@ fun <T> AppFilterBar(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        items(items, key = { labelProvider(it) }) { item ->
+        items(items, key = itemKey) { item ->
             AppFilterChip(
                 label = labelProvider(item),
                 selected = item == selectedItem,

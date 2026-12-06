@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Shield
@@ -24,7 +23,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import cn.pxyb.mycontrol.data.TotpEnrollment
 import cn.pxyb.mycontrol.ui.components.button.AppDialogDangerButton
@@ -34,6 +32,7 @@ import cn.pxyb.mycontrol.ui.components.dialog.AppDialog
 import cn.pxyb.mycontrol.ui.components.dialog.AppConfirmDialog
 import cn.pxyb.mycontrol.ui.components.display.AppQrCode
 import cn.pxyb.mycontrol.ui.components.input.AppTextField
+import cn.pxyb.mycontrol.ui.components.input.AppVerificationCodeField
 
 @Composable
 internal fun TotpSetupDialog(
@@ -105,11 +104,10 @@ internal fun TotpSetupDialog(
                                 )
                             }
                         }
-                        AppTextField(
+                        AppVerificationCodeField(
                             value = code,
-                            onValueChange = { code = it.filter(Char::isDigit).take(6); localError = null },
+                            onValueChange = { code = it; localError = null },
                             label = "输入验证器中的 6 位动态码",
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             enabled = !busy,
                         )
                     }
@@ -237,11 +235,10 @@ internal fun TotpManageDialog(
                     isPassword = true,
                     enabled = !busy,
                 )
-                if (!reauthenticated) AppTextField(
+                if (!reauthenticated) AppVerificationCodeField(
                     value = totp,
-                    onValueChange = { totp = it.filter(Char::isDigit).take(6); localError = null },
+                    onValueChange = { totp = it; localError = null },
                     label = "6 位动态验证码",
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     enabled = !busy,
                 )
                 DialogError(localError ?: pendingAction?.let { state.actionErrors[if (it == "recovery") "recovery-codes" else "totp-disable"] })

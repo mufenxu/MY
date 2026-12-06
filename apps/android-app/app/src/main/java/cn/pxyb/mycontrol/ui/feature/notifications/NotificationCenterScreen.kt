@@ -40,8 +40,9 @@ import cn.pxyb.mycontrol.ui.components.layout.appPageContentPadding
 import cn.pxyb.mycontrol.ui.components.layout.useTwoPaneLayout
 import cn.pxyb.mycontrol.ui.components.layout.AppListDetailMinWidth
 import cn.pxyb.mycontrol.ui.theme.ColorTokens
-
-private const val UNDO_WINDOW_MS = 5_000L
+import cn.pxyb.mycontrol.ui.components.feedback.AppUndoBanner
+import cn.pxyb.mycontrol.ui.components.feedback.rememberAppPendingRemoval
+import cn.pxyb.mycontrol.ui.components.feedback.appListState
 
 private const val QUIET_START = "quiet-start"
 
@@ -70,7 +71,8 @@ fun NotificationCenterScreen(
     var query by rememberSaveable { mutableStateOf("") }
     var selectedAlertId by rememberSaveable { mutableStateOf<String?>(null) }
     var snoozeTargetId by rememberSaveable { mutableStateOf<String?>(null) }
-    var pendingArchiveId by remember { mutableStateOf<String?>(null) }
+    val pendingRemoval = rememberAppPendingRemoval()
+    val pendingArchiveId = pendingRemoval.id
     var archiveTarget by remember { mutableStateOf<AppAlertRecord?>(null) }
     var bulkConfirmation by remember { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
@@ -103,15 +105,6 @@ fun NotificationCenterScreen(
 
     LaunchedEffect(state.alerts, pendingArchiveId) {
         if (selectedAlertId != null && selectedAlert == null) selectedAlertId = null
-    }
-
-    LaunchedEffect(pendingArchiveId) {
-        val id = pendingArchiveId ?: return@LaunchedEffect
-        kotlinx.coroutines.delay(UNDO_WINDOW_MS)
-        if (pendingArchiveId == id) {
-            onArchive(id)
-            pendingArchiveId = null
-        }
     }
 
     fun queueArchive(id: String) {
@@ -177,12 +170,12 @@ fun NotificationCenterScreen(
                 )
             }
         }
-        if (isLoading) {
-            item(key = "skeleton", contentType = "skeleton") {
-                GlassShimmerList(itemCount = 5, itemHeight = 92.dp)
-            }
-        } else if (sections.isEmpty()) {
-            item(key = "empty", contentType = "empty") {
+        appListState(
+            key = "notifications",
+            initialLoading = isLoading,
+            empty = sections.isEmpty(),
+            loadingContent = { GlassShimmerList(itemCount = 5, itemHeight = 92.dp) },
+            emptyContent = {
                 AppEmptyState(
                     title = when {
                         query.isNotBlank() -> "没有匹配的通知"
@@ -198,8 +191,8 @@ fun NotificationCenterScreen(
                     },
                     icon = notificationEmptyIcon(filterTab, query),
                 )
-            }
-        } else {
+            },
+        ) {
             sections.forEach { section ->
                 item(key = "day-${section.key}", contentType = "day") {
                     NotificationDayHeader(label = section.label, count = section.alerts.size)
@@ -262,13 +255,9 @@ fun NotificationCenterScreen(
         }
 
         pendingAlert?.let { alert ->
-            AppFeedbackBanner(
+            AppUndoBanner(
                 message = "已归档「${alert.title}」",
-                type = AppFeedbackType.Success,
-                onRetry = { pendingArchiveId = null },
-                retryText = "撤销",
-                showCloseButton = false,
-                autoDismissDurationMillis = null,
+                onUndo = pendingRemoval::undo,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(appPageContentPadding(contentPadding, bottomSpacing = 12.dp, topPadding = 0.dp)),
@@ -304,8 +293,7 @@ fun NotificationCenterScreen(
             onDismiss = { archiveTarget = null },
             onConfirm = {
                 archiveTarget = null
-                pendingArchiveId?.takeIf { it != alert.id }?.let(onArchive)
-                pendingArchiveId = alert.id
+                pendingRemoval.stage(alert.id, onArchive)
             },
         )
     }

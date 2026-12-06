@@ -9,8 +9,6 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
@@ -29,13 +27,10 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import cn.pxyb.mycontrol.ui.components.button.AppDialogSecondaryButton
-import cn.pxyb.mycontrol.ui.components.dialog.AppDialog
-import cn.pxyb.mycontrol.ui.components.feedback.AppFeedbackBanner
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.delay
-import cn.pxyb.mycontrol.ui.components.feedback.AppLinearProgressIndicator
+import cn.pxyb.mycontrol.ui.components.dialog.AppWebVerificationDialog
 
 private const val CAPTCHA_ORIGIN = "https://captcha.chaoxing.com/"
 
@@ -74,75 +69,71 @@ internal fun ChaoxingCaptchaDialog(onDismiss: () -> Unit, onVerified: (String) -
             error = "学习通验证加载超时，请重试。"
         }
     }
-    AppDialog(
+    AppWebVerificationDialog(
         title = "学习通安全验证",
         subtitle = "完成验证后，将继续本次签到。",
-        onDismissRequest = dismiss,
-        footer = { AppDialogSecondaryButton("取消验证", dismiss, modifier = Modifier.fillMaxWidth()) },
+        onDismiss = dismiss,
+        error = error,
+        onRetry = { callbackActive.set(false); revision++ },
+        loading = loading,
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (loading) AppLinearProgressIndicator(modifier = Modifier.fillMaxWidth(), height = 6.dp)
-            key(revision) {
-                AndroidView(
-                    modifier = Modifier.fillMaxWidth().height(360.dp),
-                    factory = { context ->
-                        WebView(context).apply {
-                            setBackgroundColor(android.graphics.Color.TRANSPARENT)
-                            settings.javaScriptEnabled = true
-                            settings.domStorageEnabled = true
-                            settings.allowFileAccess = false
-                            settings.allowContentAccess = false
-                            settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                            settings.cacheMode = WebSettings.LOAD_NO_CACHE
-                            CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
-                            webViewClient = object : WebViewClient() {
-                                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                                    val uri = request.url
-                                    if (!request.isForMainFrame) return uri.scheme != "https" || uri.host != "captcha.chaoxing.com"
-                                    if (uri.scheme != "mycontrol-chaoxing" || uri.host != "captcha") return true
-                                    if (!callbackActive.get() || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return true
-                                    val source = Uri.parse(view.url.orEmpty())
-                                    if (source.scheme != "https" || source.authority != "captcha.chaoxing.com" || source.path != "/") return true
-                                    val values = Uri.Builder().scheme("https").authority("callback").encodedQuery(uri.encodedFragment).build()
-                                    if (values.getQueryParameter("state") != callbackState) return true
-                                    when (values.getQueryParameter("status")) {
-                                        "ready" -> { loading = false; error = null }
-                                        "error" -> { loading = false; error = "学习通验证加载失败，请重试。" }
-                                        "verified" -> {
-                                            val validate = values.getQueryParameter("validate").orEmpty()
-                                            if (validate.isNotBlank() && validate.length <= 8192 && callbackActive.compareAndSet(true, false)) {
-                                                verifiedCallback(validate)
-                                            }
+        key(revision) {
+            AndroidView(
+                modifier = Modifier.fillMaxWidth().height(360.dp),
+                factory = { context ->
+                    WebView(context).apply {
+                        setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        settings.allowFileAccess = false
+                        settings.allowContentAccess = false
+                        settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                        settings.cacheMode = WebSettings.LOAD_NO_CACHE
+                        CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
+                        webViewClient = object : WebViewClient() {
+                            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                                val uri = request.url
+                                if (!request.isForMainFrame) return uri.scheme != "https" || uri.host != "captcha.chaoxing.com"
+                                if (uri.scheme != "mycontrol-chaoxing" || uri.host != "captcha") return true
+                                if (!callbackActive.get() || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return true
+                                val source = Uri.parse(view.url.orEmpty())
+                                if (source.scheme != "https" || source.authority != "captcha.chaoxing.com" || source.path != "/") return true
+                                val values = Uri.Builder().scheme("https").authority("callback").encodedQuery(uri.encodedFragment).build()
+                                if (values.getQueryParameter("state") != callbackState) return true
+                                when (values.getQueryParameter("status")) {
+                                    "ready" -> { loading = false; error = null }
+                                    "error" -> { loading = false; error = "学习通验证加载失败，请重试。" }
+                                    "verified" -> {
+                                        val validate = values.getQueryParameter("validate").orEmpty()
+                                        if (validate.isNotBlank() && validate.length <= 8192 && callbackActive.compareAndSet(true, false)) {
+                                            verifiedCallback(validate)
                                         }
                                     }
-                                    return true
                                 }
+                                return true
+                            }
 
-                                override fun onReceivedError(view: WebView, request: WebResourceRequest, failure: WebResourceError) {
-                                    if (request.isForMainFrame && callbackActive.get()) {
-                                        loading = false
-                                        error = "学习通验证页面加载失败，请重试。"
-                                    }
-                                }
-
-                                override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
-                                    if (request.isForMainFrame && callbackActive.get()) {
-                                        loading = false
-                                        error = "学习通验证服务暂不可用，请重试。"
-                                    }
+                            override fun onReceivedError(view: WebView, request: WebResourceRequest, failure: WebResourceError) {
+                                if (request.isForMainFrame && callbackActive.get()) {
+                                    loading = false
+                                    error = "学习通验证页面加载失败，请重试。"
                                 }
                             }
-                            // Keep the official SDK on its own origin, separate from the MY web session.
-                            loadDataWithBaseURL(CAPTCHA_ORIGIN, captchaHtml(callbackState), "text/html", "utf-8", CAPTCHA_ORIGIN)
+
+                            override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+                                if (request.isForMainFrame && callbackActive.get()) {
+                                    loading = false
+                                    error = "学习通验证服务暂不可用，请重试。"
+                                }
+                            }
                         }
-                    },
-                    onReset = null,
-                    onRelease = { callbackActive.set(false); it.stopLoading(); it.destroy() },
-                )
-            }
-            error?.let { message ->
-                AppFeedbackBanner(message, error = true, onRetry = { callbackActive.set(false); revision++ }, autoDismissDurationMillis = null)
-            }
+                        // Keep the official SDK on its own origin, separate from the MY web session.
+                        loadDataWithBaseURL(CAPTCHA_ORIGIN, captchaHtml(callbackState), "text/html", "utf-8", CAPTCHA_ORIGIN)
+                    }
+                },
+                onReset = null,
+                onRelease = { callbackActive.set(false); it.stopLoading(); it.destroy() },
+            )
         }
     }
 }

@@ -7,11 +7,6 @@ import cn.pxyb.mycontrol.ui.components.layout.appContentWidth
 import cn.pxyb.mycontrol.ui.components.layout.appGridItems
 
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -35,8 +30,8 @@ import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,7 +42,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import cn.pxyb.mycontrol.BuildConfig
 import cn.pxyb.mycontrol.data.AndroidReleaseRecord
@@ -81,6 +75,9 @@ import java.time.ZoneId
 import kotlin.math.log10
 import kotlin.math.pow
 import cn.pxyb.mycontrol.ui.components.feedback.AppLinearProgressIndicator
+import cn.pxyb.mycontrol.ui.components.feedback.AppSkeletonBlock
+import cn.pxyb.mycontrol.ui.components.feedback.rememberSkeletonPulse
+import cn.pxyb.mycontrol.ui.components.feedback.appListState
 
 @Composable
 internal fun AndroidReleaseScreen(
@@ -118,81 +115,77 @@ internal fun AndroidReleaseScreen(
     ) {
         // 首次进入时状态仍为初始值，按“暂无数据且无错误”直接渲染骨架，避免闪现旧内容
         val catalogPending = state.catalog == null && state.error == null
-        if (state.loading || catalogPending) {
-            item(key = "android-release-loading", contentType = "loading") {
-                AndroidReleaseLoadingSkeleton()
+        val catalogError = state.error
+        val errorContent: (@Composable () -> Unit)? = catalogError?.let { message ->
+            {
+                AppErrorState(message = message, onRetry = onRefresh, retryLoading = state.refreshing)
             }
-            return@AppSubPage
         }
-
-        if (state.error != null && state.catalog == null) {
-            item(key = "android-release-error", contentType = "error") {
-                AppErrorState(
-                    message = state.error,
-                    onRetry = onRefresh,
-                    retryLoading = state.refreshing,
-                )
+        appListState(
+            key = "android-release-catalog",
+            initialLoading = state.loading || catalogPending,
+            empty = state.catalog == null,
+            errorContent = errorContent,
+            loadingContent = { AndroidReleaseLoadingSkeleton() },
+        ) {
+            item(key = "android-release-plan", contentType = "plan") {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                    Box(Modifier.widthIn(max = AppFormContentMaxWidth).fillMaxWidth()) {
+                        AndroidReleasePlanCard(
+                            state = state,
+                            canManage = canManage,
+                            onSaveDraft = onSaveDraft,
+                            onDispatchBuild = onDispatchBuild,
+                        )
+                    }
+                }
             }
-            return@AppSubPage
-        }
 
-        item(key = "android-release-plan", contentType = "plan") {
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-                Box(Modifier.widthIn(max = AppFormContentMaxWidth).fillMaxWidth()) {
-                    AndroidReleasePlanCard(
-                        state = state,
-                        canManage = canManage,
-                        onSaveDraft = onSaveDraft,
-                        onDispatchBuild = onDispatchBuild,
+            if (state.message != null || state.error != null) {
+                item(key = "android-release-feedback", contentType = "feedback") {
+                    AppFeedbackBanner(
+                        message = state.error ?: state.message.orEmpty(),
+                        error = state.error != null,
+                        shownAtMillis = messageShownAt,
                     )
                 }
             }
-        }
 
-        if (state.message != null || state.error != null) {
-            item(key = "android-release-feedback", contentType = "feedback") {
-                AppFeedbackBanner(
-                    message = state.error ?: state.message.orEmpty(),
-                    error = state.error != null,
-                    shownAtMillis = messageShownAt,
+            item(key = "android-release-list-title", contentType = "section-title") {
+                AndroidReleaseSectionTitle(
+                    title = "版本列表",
+                    detail = "仅展示最近 20 个版本的安装包",
                 )
             }
-        }
 
-        item(key = "android-release-list-title", contentType = "section-title") {
-            AndroidReleaseSectionTitle(
-                title = "版本列表",
-                detail = "仅展示最近 20 个版本的安装包",
-            )
-        }
-
-        if (state.releases.isEmpty()) {
-            item(key = "android-release-empty", contentType = "empty") {
-                AppEmptyState(
-                    title = "还没有可下载版本",
-                    detail = "发布完成后，安装包会出现在这里。",
-                    icon = Icons.Outlined.SystemUpdate,
-                )
-            }
-        } else {
-            appGridItems(
-                values = state.releases,
-                columns = columns,
-                itemKey = { it.id },
-                contentType = "android-release",
-            ) { record ->
-                val recordUpdate = appUpdate.takeIf { it.info?.versionCode == record.versionCode }
-                val downloadingUpdate = recordUpdate?.phase == AppUpdatePhase.Downloading
-                AndroidReleaseCard(
-                    record = record,
-                    appUpdate = recordUpdate,
-                    isLatest = state.catalog?.latest?.id == record.id,
-                    isDownloading = state.downloadingVersion == record.versionName || downloadingUpdate,
-                    anyDownloading = state.downloadingVersion != null || appUpdate.phase == AppUpdatePhase.Downloading,
-                    progress = if (downloadingUpdate) appUpdate.progress else state.downloadProgress,
-                    onDownload = { onDownload(record) },
-                    onInstallDownloaded = onInstallDownloaded,
-                )
+            if (state.releases.isEmpty()) {
+                item(key = "android-release-empty", contentType = "empty") {
+                    AppEmptyState(
+                        title = "还没有可下载版本",
+                        detail = "发布完成后，安装包会出现在这里。",
+                        icon = Icons.Outlined.SystemUpdate,
+                    )
+                }
+            } else {
+                appGridItems(
+                    values = state.releases,
+                    columns = columns,
+                    itemKey = { it.id },
+                    contentType = "android-release",
+                ) { record ->
+                    val recordUpdate = appUpdate.takeIf { it.info?.versionCode == record.versionCode }
+                    val downloadingUpdate = recordUpdate?.phase == AppUpdatePhase.Downloading
+                    AndroidReleaseCard(
+                        record = record,
+                        appUpdate = recordUpdate,
+                        isLatest = state.catalog?.latest?.id == record.id,
+                        isDownloading = state.downloadingVersion == record.versionName || downloadingUpdate,
+                        anyDownloading = state.downloadingVersion != null || appUpdate.phase == AppUpdatePhase.Downloading,
+                        progress = if (downloadingUpdate) appUpdate.progress else state.downloadProgress,
+                        onDownload = { onDownload(record) },
+                        onInstallDownloaded = onInstallDownloaded,
+                    )
+                }
             }
         }
     }
@@ -602,15 +595,12 @@ private fun AndroidReleaseSectionTitle(title: String, detail: String) {
 // 应用版本管理预加载骨架：按真实区块同构占位，叠加微光扫过与呼吸脉冲，数据到达后自然渲染
 @Composable
 private fun AndroidReleaseLoadingSkeleton() {
-    val transition = rememberInfiniteTransition(label = "android-release-loading")
-    val pulse by transition.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = MotionTokens.DurationMedium * 3, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "android-release-loading-pulse",
+    val pulse = rememberSkeletonPulse(
+        minAlpha = 0.35f,
+        maxAlpha = 1f,
+        durationMillis = MotionTokens.DurationMedium * 3,
+        easing = LinearEasing,
+        label = "android-release-loading",
     )
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -623,16 +613,16 @@ private fun AndroidReleaseLoadingSkeleton() {
             modifier = Modifier.padding(start = 4.dp),
         )
         ReleaseSkeletonCard {
-            ReleaseSkeletonBlock(Modifier.width(132.dp).height(16.dp), pulse, corner = 8.dp)
-            ReleaseSkeletonBlock(Modifier.width(212.dp).height(10.dp), pulse)
-            ReleaseSkeletonBlock(Modifier.fillMaxWidth().height(48.dp), pulse, corner = 24.dp)
-            ReleaseSkeletonBlock(Modifier.fillMaxWidth().height(96.dp), pulse, corner = 16.dp)
+            AppSkeletonBlock(pulse, Modifier.width(132.dp).height(16.dp), corner = 8.dp, shimmer = false, alphaMultiplier = 0.18f)
+            AppSkeletonBlock(pulse, Modifier.width(212.dp).height(10.dp), corner = 6.dp, shimmer = false, alphaMultiplier = 0.18f)
+            AppSkeletonBlock(pulse, Modifier.fillMaxWidth().height(48.dp), corner = 24.dp, shimmer = false, alphaMultiplier = 0.18f)
+            AppSkeletonBlock(pulse, Modifier.fillMaxWidth().height(96.dp), corner = 16.dp, shimmer = false, alphaMultiplier = 0.18f)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                ReleaseSkeletonBlock(Modifier.weight(1f).height(44.dp), pulse, corner = 22.dp)
-                ReleaseSkeletonBlock(Modifier.weight(1f).height(44.dp), pulse, corner = 22.dp)
+                AppSkeletonBlock(pulse, Modifier.weight(1f).height(44.dp), corner = 22.dp, shimmer = false, alphaMultiplier = 0.18f)
+                AppSkeletonBlock(pulse, Modifier.weight(1f).height(44.dp), corner = 22.dp, shimmer = false, alphaMultiplier = 0.18f)
             }
         }
         ReleaseSkeletonSectionTitle(pulse)
@@ -662,19 +652,6 @@ private fun ReleaseSkeletonCard(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun ReleaseSkeletonBlock(
-    modifier: Modifier,
-    pulse: Float,
-    corner: Dp = 6.dp,
-) {
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(corner))
-            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.18f * pulse)),
-    )
-}
-
-@Composable
 private fun ReleaseSkeletonSectionTitle(pulse: Float) {
     Row(
         modifier = Modifier.fillMaxWidth()
@@ -685,8 +662,8 @@ private fun ReleaseSkeletonSectionTitle(pulse: Float) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        ReleaseSkeletonBlock(Modifier.width(88.dp).height(16.dp), pulse, corner = 8.dp)
-        ReleaseSkeletonBlock(Modifier.width(120.dp).height(12.dp), pulse)
+        AppSkeletonBlock(pulse, Modifier.width(88.dp).height(16.dp), corner = 8.dp, shimmer = false, alphaMultiplier = 0.18f)
+        AppSkeletonBlock(pulse, Modifier.width(120.dp).height(12.dp), corner = 6.dp, shimmer = false, alphaMultiplier = 0.18f)
     }
 }
 
@@ -702,13 +679,13 @@ private fun ReleaseRowSkeletonCard(pulse: Float) {
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                ReleaseSkeletonBlock(Modifier.width(96.dp).height(15.dp), pulse)
-                ReleaseSkeletonBlock(Modifier.fillMaxWidth(0.72f).height(10.dp), pulse)
+                AppSkeletonBlock(pulse, Modifier.width(96.dp).height(15.dp), corner = 6.dp, shimmer = false, alphaMultiplier = 0.18f)
+                AppSkeletonBlock(pulse, Modifier.fillMaxWidth(0.72f).height(10.dp), corner = 6.dp, shimmer = false, alphaMultiplier = 0.18f)
             }
-            ReleaseSkeletonBlock(Modifier.width(56.dp).height(20.dp), pulse, corner = 10.dp)
+            AppSkeletonBlock(pulse, Modifier.width(56.dp).height(20.dp), corner = 10.dp, shimmer = false, alphaMultiplier = 0.18f)
         }
-        ReleaseSkeletonBlock(Modifier.fillMaxWidth(0.9f).height(11.dp), pulse)
-        ReleaseSkeletonBlock(Modifier.fillMaxWidth().height(44.dp), pulse, corner = 22.dp)
+        AppSkeletonBlock(pulse, Modifier.fillMaxWidth(0.9f).height(11.dp), corner = 6.dp, shimmer = false, alphaMultiplier = 0.18f)
+        AppSkeletonBlock(pulse, Modifier.fillMaxWidth().height(44.dp), corner = 22.dp, shimmer = false, alphaMultiplier = 0.18f)
     }
 }
 

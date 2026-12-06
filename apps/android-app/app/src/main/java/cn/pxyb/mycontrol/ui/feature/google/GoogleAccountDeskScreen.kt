@@ -59,7 +59,6 @@ import cn.pxyb.mycontrol.ui.components.dialog.AppConfirmDialog
 import cn.pxyb.mycontrol.ui.components.dialog.AppDialog
 import cn.pxyb.mycontrol.ui.components.feedback.AppEmptyState
 import cn.pxyb.mycontrol.ui.components.feedback.AppFeedbackBanner
-import cn.pxyb.mycontrol.ui.components.feedback.GlassShimmerList
 import cn.pxyb.mycontrol.ui.components.input.AppSearchBar
 import cn.pxyb.mycontrol.ui.components.layout.AppHeaderIconButton
 import cn.pxyb.mycontrol.ui.components.layout.AppAdaptivePanes
@@ -72,6 +71,7 @@ import cn.pxyb.mycontrol.ui.components.layout.appPageContentPadding
 import cn.pxyb.mycontrol.ui.components.layout.auroraBackdrop
 import cn.pxyb.mycontrol.ui.components.layout.useTwoPaneLayout
 import cn.pxyb.mycontrol.ui.theme.isAppInDarkTheme
+import cn.pxyb.mycontrol.ui.components.feedback.appListState
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -376,18 +376,19 @@ fun GoogleAccountDeskScreen(
                     }
                 }
 
-                if (state.loading && accounts.isEmpty()) {
-                    item(key = "google-accounts-loading") { GlassShimmerList() }
-                } else if (sortedAccounts.isEmpty()) {
-                    item {
+                appListState(
+                    key = "google-accounts",
+                    initialLoading = state.loading && accounts.isEmpty(),
+                    empty = sortedAccounts.isEmpty(),
+                    emptyContent = {
                         AppPanel {
                             AppEmptyState(
                                 if (accounts.isEmpty()) "还没有邮箱记录" else "没有匹配的邮箱",
                                 detail = if (accounts.isEmpty()) "点击右上角添加一个 Google 主邮箱。" else "换一个筛选条件或搜索关键词。",
                             )
                         }
-                    }
-                } else {
+                    },
+                ) {
                     items(sortedAccounts, key = { it.id }, contentType = { "google-account" }) { account ->
                         GoogleAccountRow(
                             account = account,

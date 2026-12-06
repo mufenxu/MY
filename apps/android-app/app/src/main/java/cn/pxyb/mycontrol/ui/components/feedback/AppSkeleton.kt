@@ -42,6 +42,7 @@ import cn.pxyb.mycontrol.ui.components.layout.glassCardColor
 import cn.pxyb.mycontrol.ui.components.layout.glassShimmer
 import cn.pxyb.mycontrol.ui.theme.BrandCyan
 import cn.pxyb.mycontrol.ui.theme.isAppInDarkTheme
+import androidx.compose.animation.core.Easing
 
 // ------------------------------------------------------------------------------------------------
 // 统一骨架屏与加载指示器组件（Loading & Skeleton Toolkit）
@@ -60,13 +61,14 @@ fun rememberSkeletonPulse(
     maxAlpha: Float = 0.86f,
     durationMillis: Int = 880,
     label: String = "app-skeleton-pulse",
+    easing: Easing = FastOutSlowInEasing,
 ): Float {
     val transition = rememberInfiniteTransition(label = label)
     val pulse by transition.animateFloat(
         initialValue = minAlpha,
         targetValue = maxAlpha,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = durationMillis, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = durationMillis, easing = easing),
             repeatMode = RepeatMode.Reverse,
         ),
         label = label,
@@ -81,12 +83,14 @@ fun AppSkeletonBlock(
     modifier: Modifier = Modifier,
     corner: Dp = 10.dp,
     shimmer: Boolean = true,
+    color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    alphaMultiplier: Float = 0.16f,
 ) {
     val dark = isAppInDarkTheme()
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(corner))
-            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.16f * pulse))
+            .background(color.copy(alpha = alphaMultiplier * pulse))
             .then(if (shimmer) Modifier.glassShimmer(dark) else Modifier),
     )
 }
@@ -210,42 +214,6 @@ fun AppSkeletonInlineRows(
                     lineWidths.forEach { fraction ->
                         AppSkeletonLine(pulse = pulse, widthFraction = fraction, shimmer = false)
                     }
-                }
-            }
-        }
-    }
-}
-
-/** 座位网格骨架：用于图书馆/研讨间座位图拉取中的同构占位。 */
-@Composable
-fun AppSkeletonSeatGrid(
-    modifier: Modifier = Modifier,
-    columns: Int = 6,
-    rows: Int = 2,
-    cellHeight: Dp = 34.dp,
-) {
-    val dark = isAppInDarkTheme()
-    val pulse = rememberSkeletonPulse()
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .glassShimmer(dark),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        repeat(rows) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                repeat(columns) {
-                    AppSkeletonBlock(
-                        pulse = pulse,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(cellHeight),
-                        corner = 10.dp,
-                        shimmer = false,
-                    )
                 }
             }
         }

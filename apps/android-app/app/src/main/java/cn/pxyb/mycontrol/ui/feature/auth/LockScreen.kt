@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cn.pxyb.mycontrol.ui.theme.ColorTokens
 import cn.pxyb.mycontrol.ui.components.dialog.AppConfirmDialog
+import cn.pxyb.mycontrol.ui.components.display.BrandMark
 
 @Composable
 internal fun LockScreen(onUnlock: () -> Unit, onUseLogin: () -> Unit, error: String?) {

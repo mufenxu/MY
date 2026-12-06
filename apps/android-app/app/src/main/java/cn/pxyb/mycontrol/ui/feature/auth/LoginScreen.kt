@@ -77,6 +77,8 @@ import cn.pxyb.mycontrol.ui.theme.AppCardShape
 import cn.pxyb.mycontrol.ui.theme.ColorTokens
 import cn.pxyb.mycontrol.ui.theme.isAppInDarkTheme
 import kotlin.math.roundToInt
+import cn.pxyb.mycontrol.ui.components.display.BrandMark
+import cn.pxyb.mycontrol.ui.components.input.verificationCodeDigits
 
 internal enum class SecondFactorMode { Totp, RecoveryCode }
 
@@ -154,6 +156,147 @@ internal fun LoginScreen(
     if (showRecovery) AccountRecoveryDialog(state, onDismiss = { showRecovery = false }, onRecover = onRecoverAccount)
     if (state.loginRecoveryCodes.isNotEmpty()) RecoveryCodesDialog(state.loginRecoveryCodes, onRecoveryCodesSaved, requireAcknowledgement = true)
 
+    val loginForm: @Composable () -> Unit = {
+        if (!state.message.isNullOrBlank()) {
+            AppFeedbackBanner(state.message, type = AppFeedbackType.Info, modifier = Modifier.padding(bottom = 14.dp))
+        }
+        if (!state.error.isNullOrBlank()) {
+            AppFeedbackBanner(state.error, error = true, modifier = Modifier.padding(bottom = 14.dp))
+        }
+
+        if (!state.secondFactorRequired) {
+            LoginTextField(
+                value = username,
+                onValueChange = { username = it },
+                label = "账号",
+                placeholder = "请输入您的账号",
+                icon = Icons.Outlined.Person,
+                enabled = !state.loginBusy,
+                autofillType = AutofillType.Username,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                testTag = "login-username",
+            )
+
+            Spacer(Modifier.height(14.dp))
+
+            LoginTextField(
+                value = password,
+                onValueChange = { password = it },
+                label = "密码",
+                placeholder = "请输入您的密码",
+                icon = Icons.Outlined.Lock,
+                enabled = !state.loginBusy,
+                autofillType = AutofillType.Password,
+                trailingIcon = {
+                    IconButton(
+                        onClick = { passwordVisible = !passwordVisible },
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(
+                            if (passwordVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                            contentDescription = if (passwordVisible) "隐藏密码" else "显示密码",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                },
+                visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { submit() }),
+                testTag = "login-password",
+            )
+
+            Spacer(Modifier.height(20.dp))
+
+            PrimaryLoginButton(
+                text = "登录",
+                onClick = submit,
+                enabled = !state.loginBusy && username.isNotBlank() && password.isNotBlank() && (!state.botChallengeRequired || state.botChallengeReady),
+                loading = state.loginBusy,
+            )
+
+            if (state.botChallengeRequired) {
+                Spacer(Modifier.height(12.dp))
+                AppSecondaryButton(
+                    text = if (state.botChallengeReady) "人机验证已完成，可继续登录" else "完成人机验证",
+                    onClick = { showBotChallenge = true },
+                    enabled = !state.loginBusy,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            Spacer(Modifier.height(24.dp))
+            LoginAlternativeMethods(
+                state = state,
+                onPasskeyLogin = {
+                    focusManager.clearFocus()
+                    onPasskeyLogin(username)
+                },
+                onRecoverAccount = { showRecovery = true },
+                onStartDeviceLogin = onStartDeviceLogin,
+                onCancelDeviceLogin = onCancelDeviceLogin,
+                onRetryLoginCapabilities = onRetryLoginCapabilities,
+            )
+        } else {
+            state.loginEnrollment?.let { LoginTotpEnrollment(it) }
+            if (state.recoveryCodeAllowed && state.loginEnrollment == null) {
+                SecondFactorSelector(
+                    selected = factorMode,
+                    onSelect = {
+                        factorMode = it
+                        factor = ""
+                    },
+                )
+                Spacer(Modifier.height(14.dp))
+            }
+            LoginTextField(
+                value = factor,
+                onValueChange = {
+                    factor = if (factorMode == SecondFactorMode.Totp) {
+                        it.verificationCodeDigits()
+                    } else {
+                        it.take(64)
+                    }
+                },
+                label = if (factorMode == SecondFactorMode.Totp) "动态验证码 (2FA)" else "恢复码",
+                placeholder = if (factorMode == SecondFactorMode.Totp) "请输入6位动态验证码" else "请输入一组恢复码",
+                icon = Icons.Outlined.Security,
+                enabled = !state.loginBusy,
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = if (factorMode == SecondFactorMode.Totp) KeyboardType.NumberPassword else KeyboardType.Password,
+                    imeAction = ImeAction.Done,
+                ),
+                keyboardActions = KeyboardActions(onDone = { submit() }),
+                testTag = "login-factor",
+            )
+
+            Spacer(Modifier.height(20.dp))
+
+            PrimaryLoginButton(
+                text = "验证并登录",
+                onClick = submit,
+                enabled = !state.loginBusy && (
+                    factorMode == SecondFactorMode.RecoveryCode && factor.isNotBlank()
+                        || factorMode == SecondFactorMode.Totp && factor.length == 6
+                    ),
+                loading = state.loginBusy,
+            )
+
+            Spacer(Modifier.height(10.dp))
+            AppSecondaryButton(
+                text = "返回账号登录",
+                icon = Icons.AutoMirrored.Outlined.ArrowBack,
+                onClick = {
+                    focusManager.clearFocus()
+                    factor = ""
+                    factorMode = SecondFactorMode.Totp
+                    onBackFromSecondFactor()
+                },
+                enabled = !state.loginBusy,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         LoginBackdrop()
 
@@ -212,144 +355,7 @@ internal fun LoginScreen(
                                     .verticalScroll(rememberScrollState())
                                     .padding(horizontal = 24.dp, vertical = 24.dp),
                             ) {
-                                if (!state.message.isNullOrBlank()) {
-                                    AppFeedbackBanner(state.message, type = AppFeedbackType.Info, modifier = Modifier.padding(bottom = 14.dp))
-                                }
-                                if (!state.error.isNullOrBlank()) {
-                                    AppFeedbackBanner(state.error, error = true, modifier = Modifier.padding(bottom = 14.dp))
-                                }
-
-                                if (!state.secondFactorRequired) {
-                                    LoginTextField(
-                                        value = username,
-                                        onValueChange = { username = it },
-                                        label = "账号",
-                                        placeholder = "请输入您的账号",
-                                        icon = Icons.Outlined.Person,
-                                        enabled = !state.loginBusy,
-                                        autofillType = AutofillType.Username,
-                                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                                        testTag = "login-username",
-                                    )
-
-                                    Spacer(Modifier.height(14.dp))
-
-                                    LoginTextField(
-                                        value = password,
-                                        onValueChange = { password = it },
-                                        label = "密码",
-                                        placeholder = "请输入您的密码",
-                                        icon = Icons.Outlined.Lock,
-                                        enabled = !state.loginBusy,
-                                        autofillType = AutofillType.Password,
-                                        trailingIcon = {
-                                            IconButton(
-                                                onClick = { passwordVisible = !passwordVisible },
-                                                modifier = Modifier.size(34.dp)
-                                            ) {
-                                                Icon(
-                                                    if (passwordVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                                                    contentDescription = if (passwordVisible) "隐藏密码" else "显示密码",
-                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    modifier = Modifier.size(18.dp)
-                                                )
-                                            }
-                                        },
-                                        visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-                                        keyboardActions = KeyboardActions(onDone = { submit() }),
-                                        testTag = "login-password",
-                                    )
-
-                                    Spacer(Modifier.height(20.dp))
-
-                                    PrimaryLoginButton(
-                                        text = "登录",
-                                        onClick = submit,
-                                        enabled = !state.loginBusy && username.isNotBlank() && password.isNotBlank() && (!state.botChallengeRequired || state.botChallengeReady),
-                                        loading = state.loginBusy,
-                                    )
-
-                                    if (state.botChallengeRequired) {
-                                        Spacer(Modifier.height(12.dp))
-                                        AppSecondaryButton(
-                                            text = if (state.botChallengeReady) "人机验证已完成，可继续登录" else "完成人机验证",
-                                            onClick = { showBotChallenge = true },
-                                            enabled = !state.loginBusy,
-                                            modifier = Modifier.fillMaxWidth(),
-                                        )
-                                    }
-                                    Spacer(Modifier.height(24.dp))
-                                    LoginAlternativeMethods(
-                                        state = state,
-                                        onPasskeyLogin = {
-                                            focusManager.clearFocus()
-                                            onPasskeyLogin(username)
-                                        },
-                                        onRecoverAccount = { showRecovery = true },
-                                        onStartDeviceLogin = onStartDeviceLogin,
-                                        onCancelDeviceLogin = onCancelDeviceLogin,
-                                        onRetryLoginCapabilities = onRetryLoginCapabilities,
-                                    )
-                                } else {
-                                    state.loginEnrollment?.let { LoginTotpEnrollment(it) }
-                                    if (state.recoveryCodeAllowed && state.loginEnrollment == null) {
-                                        SecondFactorSelector(
-                                            selected = factorMode,
-                                            onSelect = {
-                                                factorMode = it
-                                                factor = ""
-                                            },
-                                        )
-                                        Spacer(Modifier.height(14.dp))
-                                    }
-                                    LoginTextField(
-                                        value = factor,
-                                        onValueChange = {
-                                            factor = if (factorMode == SecondFactorMode.Totp) {
-                                                it.filter(Char::isDigit).take(6)
-                                            } else {
-                                                it.take(64)
-                                            }
-                                        },
-                                        label = if (factorMode == SecondFactorMode.Totp) "动态验证码 (2FA)" else "恢复码",
-                                        placeholder = if (factorMode == SecondFactorMode.Totp) "请输入6位动态验证码" else "请输入一组恢复码",
-                                        icon = Icons.Outlined.Security,
-                                        enabled = !state.loginBusy,
-                                        keyboardOptions = KeyboardOptions(
-                                            keyboardType = if (factorMode == SecondFactorMode.Totp) KeyboardType.NumberPassword else KeyboardType.Password,
-                                            imeAction = ImeAction.Done,
-                                        ),
-                                        keyboardActions = KeyboardActions(onDone = { submit() }),
-                                        testTag = "login-factor",
-                                    )
-
-                                    Spacer(Modifier.height(20.dp))
-
-                                    PrimaryLoginButton(
-                                        text = "验证并登录",
-                                        onClick = submit,
-                                        enabled = !state.loginBusy && (
-                                            factorMode == SecondFactorMode.RecoveryCode && factor.isNotBlank()
-                                                || factorMode == SecondFactorMode.Totp && factor.length == 6
-                                            ),
-                                        loading = state.loginBusy,
-                                    )
-
-                                    Spacer(Modifier.height(10.dp))
-                                    AppSecondaryButton(
-                                        text = "返回账号登录",
-                                        icon = Icons.AutoMirrored.Outlined.ArrowBack,
-                                        onClick = {
-                                            focusManager.clearFocus()
-                                            factor = ""
-                                            factorMode = SecondFactorMode.Totp
-                                            onBackFromSecondFactor()
-                                        },
-                                        enabled = !state.loginBusy,
-                                        modifier = Modifier.fillMaxWidth(),
-                                    )
-                                }
+                                loginForm()
                             }
                         }
                     }
@@ -378,144 +384,7 @@ internal fun LoginScreen(
                                     .fillMaxWidth()
                                     .padding(24.dp)
                             ) {
-                                if (!state.message.isNullOrBlank()) {
-                                    AppFeedbackBanner(state.message, type = AppFeedbackType.Info, modifier = Modifier.padding(bottom = 14.dp))
-                                }
-                                if (!state.error.isNullOrBlank()) {
-                                    AppFeedbackBanner(state.error, error = true, modifier = Modifier.padding(bottom = 14.dp))
-                                }
-
-                                if (!state.secondFactorRequired) {
-                                    LoginTextField(
-                                        value = username,
-                                        onValueChange = { username = it },
-                                        label = "账号",
-                                        placeholder = "请输入您的账号",
-                                        icon = Icons.Outlined.Person,
-                                        enabled = !state.loginBusy,
-                                        autofillType = AutofillType.Username,
-                                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                                        testTag = "login-username",
-                                    )
-
-                                    Spacer(Modifier.height(14.dp))
-
-                                    LoginTextField(
-                                        value = password,
-                                        onValueChange = { password = it },
-                                        label = "密码",
-                                        placeholder = "请输入您的密码",
-                                        icon = Icons.Outlined.Lock,
-                                        enabled = !state.loginBusy,
-                                        autofillType = AutofillType.Password,
-                                        trailingIcon = {
-                                            IconButton(
-                                                onClick = { passwordVisible = !passwordVisible },
-                                                modifier = Modifier.size(34.dp)
-                                            ) {
-                                                Icon(
-                                                    if (passwordVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                                                    contentDescription = if (passwordVisible) "隐藏密码" else "显示密码",
-                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    modifier = Modifier.size(18.dp)
-                                                )
-                                            }
-                                        },
-                                        visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-                                        keyboardActions = KeyboardActions(onDone = { submit() }),
-                                        testTag = "login-password",
-                                    )
-
-                                    Spacer(Modifier.height(20.dp))
-
-                                    PrimaryLoginButton(
-                                        text = "登录",
-                                        onClick = submit,
-                                        enabled = !state.loginBusy && username.isNotBlank() && password.isNotBlank() && (!state.botChallengeRequired || state.botChallengeReady),
-                                        loading = state.loginBusy,
-                                    )
-
-                                    if (state.botChallengeRequired) {
-                                        Spacer(Modifier.height(12.dp))
-                                        AppSecondaryButton(
-                                            text = if (state.botChallengeReady) "人机验证已完成，可继续登录" else "完成人机验证",
-                                            onClick = { showBotChallenge = true },
-                                            enabled = !state.loginBusy,
-                                            modifier = Modifier.fillMaxWidth(),
-                                        )
-                                    }
-                                    Spacer(Modifier.height(24.dp))
-                                    LoginAlternativeMethods(
-                                        state = state,
-                                        onPasskeyLogin = {
-                                            focusManager.clearFocus()
-                                            onPasskeyLogin(username)
-                                        },
-                                        onRecoverAccount = { showRecovery = true },
-                                        onStartDeviceLogin = onStartDeviceLogin,
-                                        onCancelDeviceLogin = onCancelDeviceLogin,
-                                        onRetryLoginCapabilities = onRetryLoginCapabilities,
-                                    )
-                                } else {
-                                    state.loginEnrollment?.let { LoginTotpEnrollment(it) }
-                                    if (state.recoveryCodeAllowed && state.loginEnrollment == null) {
-                                        SecondFactorSelector(
-                                            selected = factorMode,
-                                            onSelect = {
-                                                factorMode = it
-                                                factor = ""
-                                            },
-                                        )
-                                        Spacer(Modifier.height(14.dp))
-                                    }
-                                    LoginTextField(
-                                        value = factor,
-                                        onValueChange = {
-                                            factor = if (factorMode == SecondFactorMode.Totp) {
-                                                it.filter(Char::isDigit).take(6)
-                                            } else {
-                                                it.take(64)
-                                            }
-                                        },
-                                        label = if (factorMode == SecondFactorMode.Totp) "动态验证码 (2FA)" else "恢复码",
-                                        placeholder = if (factorMode == SecondFactorMode.Totp) "请输入6位动态验证码" else "请输入一组恢复码",
-                                        icon = Icons.Outlined.Security,
-                                        enabled = !state.loginBusy,
-                                        keyboardOptions = KeyboardOptions(
-                                            keyboardType = if (factorMode == SecondFactorMode.Totp) KeyboardType.NumberPassword else KeyboardType.Password,
-                                            imeAction = ImeAction.Done,
-                                        ),
-                                        keyboardActions = KeyboardActions(onDone = { submit() }),
-                                        testTag = "login-factor",
-                                    )
-
-                                    Spacer(Modifier.height(20.dp))
-
-                                    PrimaryLoginButton(
-                                        text = "验证并登录",
-                                        onClick = submit,
-                                        enabled = !state.loginBusy && (
-                                            factorMode == SecondFactorMode.RecoveryCode && factor.isNotBlank()
-                                                || factorMode == SecondFactorMode.Totp && factor.length == 6
-                                            ),
-                                        loading = state.loginBusy,
-                                    )
-
-                                    Spacer(Modifier.height(10.dp))
-                                    AppSecondaryButton(
-                                        text = "返回账号登录",
-                                        icon = Icons.AutoMirrored.Outlined.ArrowBack,
-                                        onClick = {
-                                            focusManager.clearFocus()
-                                            factor = ""
-                                            factorMode = SecondFactorMode.Totp
-                                            onBackFromSecondFactor()
-                                        },
-                                        enabled = !state.loginBusy,
-                                        modifier = Modifier.fillMaxWidth(),
-                                    )
-                                }
+                                loginForm()
                             }
                         }
                     }

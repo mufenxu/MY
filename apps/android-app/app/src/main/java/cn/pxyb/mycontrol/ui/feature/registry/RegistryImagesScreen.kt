@@ -82,6 +82,7 @@ import cn.pxyb.mycontrol.ui.theme.ColorTokens
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import cn.pxyb.mycontrol.ui.components.display.AppMetricCell
 
 private const val REGISTRY_AUTO_EXPAND_LIMIT = 8
 private const val REGISTRY_PAGE_SIZE = 60
@@ -332,9 +333,9 @@ private fun RegistrySummaryPanel(catalog: AcrImageCatalog, canManage: Boolean) {
             AppDivider(paddingStart = 0.dp, paddingEnd = 0.dp)
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                RegistryMetric("版本总数", catalog.tagCount.toString(), MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
-                RegistryMetric("可清理候选", catalog.candidateCount.toString(), MaterialTheme.colorScheme.primary, Modifier.weight(1f))
-                RegistryMetric("受保护", catalog.protectedTags.size.toString(), MaterialTheme.colorScheme.onSurfaceVariant, Modifier.weight(1f))
+                AppMetricCell("版本总数", catalog.tagCount.toString(), Modifier.weight(1f), valueColor = MaterialTheme.colorScheme.onSurface)
+                AppMetricCell("可清理候选", catalog.candidateCount.toString(), Modifier.weight(1f), valueColor = MaterialTheme.colorScheme.primary)
+                AppMetricCell("受保护", catalog.protectedTags.size.toString(), Modifier.weight(1f), valueColor = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
             val fetched = formatAcrTimestamp(catalog.fetchedAt)
@@ -348,14 +349,6 @@ private fun RegistrySummaryPanel(catalog: AcrImageCatalog, canManage: Boolean) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
             )
         }
-    }
-}
-
-@Composable
-private fun RegistryMetric(label: String, value: String, valueColor: Color, modifier: Modifier = Modifier) {
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(value, style = MaterialTheme.typography.titleLarge, color = valueColor, maxLines = 1)
-        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -699,12 +692,21 @@ private fun RegistryTagRow(
 
 @Composable
 private fun RegistryLoadMoreRow(shown: Int, remaining: Int, onClick: () -> Unit) {
-    AppActionRow(
-        title = "显示更多版本",
-        subtitle = "已显示 $shown 个，还有 $remaining 个候选",
-        icon = Icons.Outlined.ExpandMore,
-        onClick = onClick,
-    )
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            "已显示 $shown 个，还有 $remaining 个候选",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        AppSecondaryButton(
+            text = "显示更多版本",
+            icon = Icons.Outlined.ExpandMore,
+            onClick = onClick,
+            modifier = Modifier.fillMaxWidth(),
+            height = 36.dp,
+            compact = true,
+        )
+    }
 }
 
 @Composable

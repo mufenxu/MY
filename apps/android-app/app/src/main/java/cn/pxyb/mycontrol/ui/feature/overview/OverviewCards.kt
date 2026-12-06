@@ -60,6 +60,7 @@ import cn.pxyb.mycontrol.ui.theme.isAppInDarkTheme
 import java.util.Date
 import kotlinx.coroutines.delay
 import cn.pxyb.mycontrol.ui.components.feedback.AppCircularProgressIndicator
+import cn.pxyb.mycontrol.ui.components.feedback.AppUndoBanner
 
 @Composable
 internal fun HomeScheduleCard(
@@ -186,15 +187,12 @@ internal fun HomeScheduleCard(
             }
         }
         completedTodo?.let { (todo, completedAt) ->
-            AppFeedbackBanner(
+            AppUndoBanner(
                 message = "已完成「${todo.title}」",
-                onRetry = {
+                onUndo = {
                     onSetTodoCompleted(todo.id, false) {}
                     completedTodo = null
                 },
-                retryText = "撤销",
-                showCloseButton = false,
-                autoDismissDurationMillis = 5_000,
                 shownAtMillis = completedAt,
                 onDismiss = { completedTodo = null },
             )

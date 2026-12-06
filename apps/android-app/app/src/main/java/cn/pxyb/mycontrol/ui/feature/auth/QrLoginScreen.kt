@@ -2,14 +2,8 @@ package cn.pxyb.mycontrol.ui.feature.auth
 
 import cn.pxyb.mycontrol.ui.theme.MotionTokens
 import cn.pxyb.mycontrol.ui.theme.ColorTokens
-import android.Manifest
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.scaleIn
@@ -45,7 +39,6 @@ import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -65,7 +58,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
 import cn.pxyb.mycontrol.data.QrLoginTarget
 import cn.pxyb.mycontrol.ui.components.button.AppButton
 import cn.pxyb.mycontrol.ui.components.button.AppSecondaryButton
@@ -74,9 +66,8 @@ import cn.pxyb.mycontrol.ui.components.feedback.AppFeedbackBanner
 import cn.pxyb.mycontrol.ui.components.feedback.AppOrbitLoader
 import cn.pxyb.mycontrol.ui.components.layout.AppHeaderIconButton
 import cn.pxyb.mycontrol.ui.components.layout.AppPageBottomSpacing
-import cn.pxyb.mycontrol.ui.components.layout.LocalAdaptiveWindow
-import cn.pxyb.mycontrol.ui.scanner.QrCameraPreview
 import cn.pxyb.mycontrol.util.DateTimeUtils.formatPlatformTime
+import cn.pxyb.mycontrol.ui.scanner.QrScanner
 
 @Composable
 fun QrLoginScreen(
@@ -101,102 +92,13 @@ fun QrLoginScreen(
         )
         state.qrLoginError != null -> QrErrorScreen(state.qrLoginError, onRetry, onClose)
         state.qrLoginBusy -> QrLoadingScreen(onClose)
-        else -> QrScannerScreen(onCodeDetected, onClose)
-    }
-}
-
-@Composable
-private fun QrScannerScreen(onCodeDetected: (String) -> Unit, onClose: () -> Unit) {
-    val context = LocalContext.current
-    var cameraGranted by remember {
-        mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
-    }
-    var permissionRequested by remember { mutableStateOf(false) }
-    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        cameraGranted = it
-        permissionRequested = true
-    }
-    LaunchedEffect(Unit) {
-        if (!cameraGranted) permissionLauncher.launch(Manifest.permission.CAMERA)
-    }
-
-    BoxWithConstraints(modifier = Modifier.fillMaxSize().background(ColorTokens.ScannerBackground)) {
-        val frameSize = minOf(
-            if (LocalAdaptiveWindow.current.isTabletOrExpanded) 320.dp else 248.dp,
-            maxWidth - 48.dp,
-            maxHeight - 144.dp,
-        ).coerceAtLeast(0.dp)
-        if (cameraGranted) {
-            QrCameraPreview(onCodeDetected, Modifier.fillMaxSize())
-            Box(
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .size(frameSize)
-                    .border(2.dp, Color.White.copy(alpha = 0.9f), RoundedCornerShape(18.dp)),
-            )
-        } else {
-            Column(
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .widthIn(max = 480.dp)
-                    .padding(horizontal = 32.dp, vertical = 72.dp)
-                    .verticalScroll(rememberScrollState())
-                    .padding(vertical = AppPageBottomSpacing),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Icon(Icons.Outlined.CenterFocusWeak, contentDescription = null, tint = Color.White, modifier = Modifier.size(42.dp))
-                Text("需要相机权限", color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 16.dp))
-                Text(
-                    if (permissionRequested) "相机权限未开启，请重新授权或前往系统设置。" else "授权后即可扫描功能二维码",
-                    color = Color.White.copy(alpha = 0.72f),
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(top = 6.dp),
-                )
-                AppButton(
-                    text = if (permissionRequested) "再次授权" else "授权相机",
-                    icon = Icons.Outlined.CenterFocusWeak,
-                    onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) },
-                    modifier = Modifier.padding(top = 20.dp),
-                )
-                if (permissionRequested) {
-                    AppSecondaryButton(
-                        text = "打开系统设置",
-                        onClick = {
-                            context.startActivity(
-                                Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                                    data = Uri.parse("package:${context.packageName}")
-                                },
-                            )
-                        },
-                        modifier = Modifier.padding(top = 10.dp),
-                    )
-                }
-            }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Surface(color = Color.Black.copy(alpha = 0.46f), shape = CircleShape) {
-                IconButton(onClick = onClose) {
-                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回", tint = Color.White)
-                }
-            }
-            Text("扫描功能二维码", color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 12.dp))
-        }
-
-        Surface(
-            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
-            color = Color.Black.copy(alpha = 0.58f),
-        ) {
-            Text(
-                "将网页登录、验证器或饮水机二维码放入取景框",
-                color = Color.White,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.navigationBarsPadding().padding(horizontal = 20.dp, vertical = 24.dp),
-            )
-        }
+        else -> QrScanner(
+            title = "扫描功能二维码",
+            instructions = "将网页登录、验证器或饮水机二维码放入取景框",
+            permissionHint = "授权后即可扫描功能二维码",
+            onCodeDetected = onCodeDetected,
+            onClose = onClose,
+        )
     }
 }
 

@@ -27,12 +27,17 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -40,12 +45,18 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imeAnimationSource
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -57,9 +68,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.FileProvider
@@ -75,12 +93,13 @@ import cn.pxyb.mycontrol.data.PlatformWebCookie
 import cn.pxyb.mycontrol.data.SessionStore
 import cn.pxyb.mycontrol.data.WebSessionStore
 import cn.pxyb.mycontrol.ui.components.button.AppButton
-import cn.pxyb.mycontrol.ui.components.button.AppDialogSecondaryButton
 import cn.pxyb.mycontrol.ui.components.button.AppSecondaryButton
-import cn.pxyb.mycontrol.ui.components.dialog.AppDialog
-import cn.pxyb.mycontrol.ui.components.feedback.AppFeedbackBanner
-import cn.pxyb.mycontrol.ui.components.feedback.AppErrorState
+import cn.pxyb.mycontrol.ui.components.display.AppIconTile
+import cn.pxyb.mycontrol.ui.components.feedback.AppLinearProgressIndicator
+import cn.pxyb.mycontrol.ui.components.feedback.AppTypingDots
+import cn.pxyb.mycontrol.ui.components.layout.AppPanel
 import cn.pxyb.mycontrol.ui.theme.MYControlTheme
+import cn.pxyb.mycontrol.ui.theme.MotionTokens
 import cn.pxyb.mycontrol.ui.theme.isAppInDarkTheme
 import cn.pxyb.mycontrol.util.authenticateDevice
 import java.io.File
@@ -91,12 +110,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import cn.pxyb.mycontrol.ui.components.feedback.AppLinearProgressIndicator
+import cn.pxyb.mycontrol.ui.components.dialog.AppWebVerificationDialog
 
 private val webIoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -107,60 +127,59 @@ internal fun LoginBotChallengeDialog(onDismiss: () -> Unit, onVerified: (String)
     var revision by remember { mutableStateOf(0) }
     var error by remember { mutableStateOf<String?>(null) }
     val verifiedCallback by rememberUpdatedState(onVerified)
-    AppDialog(
+    AppWebVerificationDialog(
         title = "人机验证",
         subtitle = "完成验证后将返回登录页面。",
-        onDismissRequest = onDismiss,
-        footer = { AppDialogSecondaryButton(text = "返回登录", onClick = onDismiss, modifier = Modifier.fillMaxWidth()) },
+        onDismiss = onDismiss,
+        error = error,
+        onRetry = { error = null; revision++ },
+        dismissLabel = "返回登录",
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            key(revision) {
-                val callbackState = remember { UUID.randomUUID().toString() }
-                AndroidView(
-                    modifier = Modifier.fillMaxWidth().height(360.dp),
-                    factory = { context ->
-                        WebView(context).apply {
-                            settings.javaScriptEnabled = true
-                            settings.domStorageEnabled = true
-                            settings.allowFileAccess = false
-                            settings.allowContentAccess = false
-                            settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                            settings.cacheMode = WebSettings.LOAD_NO_CACHE
-                            CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
-                            webViewClient = object : WebViewClient() {
-                                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                                    val uri = request.url
-                                    if (!request.isForMainFrame) return uri.scheme != "https" || uri.host != "challenges.cloudflare.com"
-                                    if (uri.scheme == "mycontrol-auth" && uri.host == "challenge") {
-                                        val source = Uri.parse(view.url.orEmpty())
-                                        val values = Uri.Builder().scheme("https").authority("callback").encodedQuery(uri.encodedFragment).build()
-                                        val token = values.getQueryParameter("token").orEmpty()
-                                        if (source.scheme == origin.scheme && source.authority == origin.authority && source.path == "/console"
-                                            && values.getQueryParameter("state") == callbackState && token.length in 1..4096) {
-                                            verifiedCallback(token)
-                                        }
-                                        return true
+        key(revision) {
+            val callbackState = remember { UUID.randomUUID().toString() }
+            AndroidView(
+                modifier = Modifier.fillMaxWidth().height(360.dp),
+                factory = { context ->
+                    WebView(context).apply {
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        settings.allowFileAccess = false
+                        settings.allowContentAccess = false
+                        settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                        settings.cacheMode = WebSettings.LOAD_NO_CACHE
+                        CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
+                        webViewClient = object : WebViewClient() {
+                            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                                val uri = request.url
+                                if (!request.isForMainFrame) return uri.scheme != "https" || uri.host != "challenges.cloudflare.com"
+                                if (uri.scheme == "mycontrol-auth" && uri.host == "challenge") {
+                                    val source = Uri.parse(view.url.orEmpty())
+                                    val values = Uri.Builder().scheme("https").authority("callback").encodedQuery(uri.encodedFragment).build()
+                                    val token = values.getQueryParameter("token").orEmpty()
+                                    if (source.scheme == origin.scheme && source.authority == origin.authority && source.path == "/console"
+                                        && values.getQueryParameter("state") == callbackState && token.length in 1..4096) {
+                                        verifiedCallback(token)
                                     }
-                                    return uri.scheme != origin.scheme || uri.authority != origin.authority || uri.path != "/console"
-                                        || uri.getQueryParameter("nativeChallenge") != callbackState
+                                    return true
                                 }
-
-                                override fun onReceivedError(view: WebView, request: WebResourceRequest, failure: android.webkit.WebResourceError) {
-                                    if (request.isForMainFrame) error = "验证页面加载失败，请重试。"
-                                }
-
-                                override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: android.webkit.WebResourceResponse) {
-                                    if (request.isForMainFrame) error = "验证服务暂不可用，请重试。"
-                                }
+                                return uri.scheme != origin.scheme || uri.authority != origin.authority || uri.path != "/console"
+                                    || uri.getQueryParameter("nativeChallenge") != callbackState
                             }
-                            loadUrl("${BuildConfig.PLATFORM_BASE_URL.trimEnd('/')}/console?nativeChallenge=$callbackState")
+
+                            override fun onReceivedError(view: WebView, request: WebResourceRequest, failure: android.webkit.WebResourceError) {
+                                if (request.isForMainFrame) error = "验证页面加载失败，请重试。"
+                            }
+
+                            override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: android.webkit.WebResourceResponse) {
+                                if (request.isForMainFrame) error = "验证服务暂不可用，请重试。"
+                            }
                         }
-                    },
-                    onReset = null,
-                    onRelease = { it.stopLoading(); it.destroy() },
-                )
-            }
-            error?.let { message -> AppFeedbackBanner(message, error = true, onRetry = { error = null; revision++ }) }
+                        loadUrl("${BuildConfig.PLATFORM_BASE_URL.trimEnd('/')}/console?nativeChallenge=$callbackState")
+                    }
+                },
+                onReset = null,
+                onRelease = { it.stopLoading(); it.destroy() },
+            )
         }
     }
 }
@@ -533,6 +552,8 @@ private fun PlatformWebScreen(
     var webView by remember { mutableStateOf<WebView?>(null) }
     var pageLoading by remember { mutableStateOf(true) }
     var loadProgress by remember { mutableFloatStateOf(0f) }
+    var firstPageReady by remember { mutableStateOf(false) }
+    var showNavigationProgress by remember { mutableStateOf(false) }
     var restoredInitialHash by remember { mutableStateOf(false) }
     var pageError by remember { mutableStateOf<String?>(null) }
     var retryUrl by remember { mutableStateOf<String?>(null) }
@@ -542,6 +563,12 @@ private fun PlatformWebScreen(
     val density = LocalDensity.current
     val pageScope = rememberCoroutineScope()
     var loginFooterHeight by remember { mutableStateOf(0.dp) }
+    val waitingForFirstFrame = !firstPageReady && pageError == null
+    val openingOffset by animateDpAsState(
+        targetValue = if (waitingForFirstFrame) 14.dp else 0.dp,
+        animationSpec = MotionTokens.standardTween(),
+        label = "web-page-opening-offset",
+    )
 
     BackHandler {
         if (webView?.canGoBack() == true) {
@@ -565,7 +592,11 @@ private fun PlatformWebScreen(
         ) {
             // 1. 原生全屏沉浸 WebView 容器
             AndroidView(
-                modifier = Modifier.fillMaxSize().padding(bottom = if (onConfirmLogin != null) loginFooterHeight else 0.dp),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(bottom = if (onConfirmLogin != null) loginFooterHeight else 0.dp)
+                    .clipToBounds()
+                    .graphicsLayer { translationY = openingOffset.toPx() },
                 update = { view ->
                     if (view.settings.textZoom != webTextZoom) view.settings.textZoom = webTextZoom
                 },
@@ -618,13 +649,23 @@ private fun PlatformWebScreen(
                         webDownloadSupport.attachTo(this, trustedDownloadUrl)
 
                         webViewClient = object : WebViewClient() {
+                            private var navigationId = 0L
+                            private var firstFrameRequestId = -1L
+
                             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                                 webDownloadSupport.closeMessagePort()
                                 super.onPageStarted(view, url, favicon)
+                                navigationId++
+                                showNavigationProgress = firstPageReady
                                 pageLoading = true
                                 loadProgress = 0f
                                 pageError = null
                                 retryUrl = null
+                            }
+
+                            override fun onPageCommitVisible(view: WebView?, url: String?) {
+                                super.onPageCommitVisible(view, url)
+                                waitForFirstFrame(view, url)
                             }
 
                             override fun onPageFinished(view: WebView?, url: String?) {
@@ -646,6 +687,22 @@ private fun PlatformWebScreen(
                                     )
                                 }
                                 pageLoading = false
+                                waitForFirstFrame(view, url)
+                            }
+
+                            private fun waitForFirstFrame(view: WebView?, url: String?) {
+                                if (view == null || firstPageReady || pageError != null || firstFrameRequestId == navigationId) return
+                                // 等待原链接的片段路由恢复，避免在中间页播放首屏动效。
+                                if (shouldRestoreInitialHash(initialUrl, url, restoredInitialHash)) return
+
+                                firstFrameRequestId = navigationId
+                                view.postVisualStateCallback(navigationId, object : WebView.VisualStateCallback() {
+                                    override fun onComplete(requestId: Long) {
+                                        if (requestId == navigationId && pageError == null) {
+                                            firstPageReady = true
+                                        }
+                                    }
+                                })
                             }
 
                             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
@@ -665,7 +722,7 @@ private fun PlatformWebScreen(
                                 pageLoading = false
                                 retryUrl = request.url.toString().takeIf { request.method.equals("GET", ignoreCase = true) }
                                 pageError = if (retryUrl == null) "网页操作未完成，请返回应用确认结果，避免重复提交。"
-                                    else "网页暂时无法打开，请检查网络后重新加载。"
+                                    else "请检查网络后重试。"
                             }
 
                             override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: android.webkit.WebResourceResponse) {
@@ -719,6 +776,47 @@ private fun PlatformWebScreen(
                 },
             )
 
+            AnimatedVisibility(
+                visible = waitingForFirstFrame,
+                enter = EnterTransition.None,
+                exit = fadeOut(MotionTokens.standardTween()),
+            ) {
+                var showIndicator by remember { mutableStateOf(false) }
+                LaunchedEffect(waitingForFirstFrame, pageLoading) {
+                    if (waitingForFirstFrame) {
+                        showIndicator = false
+                        if (pageLoading) {
+                            delay(MotionTokens.DurationMedium.toLong())
+                            showIndicator = true
+                        }
+                    }
+                }
+                Box(
+                    modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (showIndicator) {
+                        Column(
+                            modifier = Modifier.semantics {
+                                contentDescription = "正在打开网页"
+                                liveRegion = LiveRegionMode.Polite
+                            },
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            AppIconTile(
+                                icon = Icons.Outlined.Language,
+                                tint = MaterialTheme.colorScheme.primary,
+                                background = MaterialTheme.colorScheme.primaryContainer,
+                                modifier = Modifier.size(52.dp),
+                                shape = MaterialTheme.shapes.large,
+                            )
+                            AppTypingDots(dotSize = 4.dp)
+                        }
+                    }
+                }
+            }
+
             if (onConfirmLogin != null) {
                 Surface(
                     modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
@@ -732,28 +830,63 @@ private fun PlatformWebScreen(
                 }
             }
 
-            // 2. 极简悬浮微加载条（仅在页面加载时显示，0 高度占用）
             pageError?.let { message ->
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.Center,
-                        horizontalAlignment = Alignment.CenterHorizontally,
+                    Box(
+                        modifier = Modifier.fillMaxSize().padding(16.dp),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        AppErrorState(
-                            title = "网页加载失败", message = message,
-                            retryText = if (retryUrl != null) "重新加载" else "返回应用",
-                            onRetry = {
-                                val target = retryUrl
-                                if (target == null) onFinish() else webView?.loadUrl(target)
-                            },
-                        )
-                        if (retryUrl != null) AppSecondaryButton("返回应用", onClick = onFinish)
+                        AppPanel(Modifier.widthIn(max = 360.dp)) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    AppIconTile(
+                                        icon = Icons.Outlined.Language,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        background = MaterialTheme.colorScheme.primaryContainer,
+                                    )
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Text(
+                                            text = "网页加载失败",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                        Text(
+                                            text = message,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                                FlowRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    if (retryUrl != null) {
+                                        AppSecondaryButton("返回应用", onClick = onFinish, height = 40.dp)
+                                        AppButton(
+                                            text = "重新加载",
+                                            onClick = { retryUrl?.let { webView?.loadUrl(it) } },
+                                            icon = Icons.Outlined.Refresh,
+                                            height = 40.dp,
+                                        )
+                                    } else {
+                                        AppButton("返回应用", onClick = onFinish, height = 40.dp)
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
             AnimatedVisibility(
-                visible = pageError == null && pageLoading,
+                visible = showNavigationProgress && pageError == null && pageLoading,
                 enter = fadeIn(),
                 exit = fadeOut(),
                 modifier = Modifier.align(Alignment.TopCenter),

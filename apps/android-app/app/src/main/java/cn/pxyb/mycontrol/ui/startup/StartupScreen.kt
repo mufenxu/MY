@@ -12,7 +12,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import cn.pxyb.mycontrol.ui.components.feedback.AppOrbitLoader
-import cn.pxyb.mycontrol.ui.feature.auth.BrandMark
+import cn.pxyb.mycontrol.ui.components.display.BrandMark
 
 @Composable
 internal fun FullScreenLoading() {

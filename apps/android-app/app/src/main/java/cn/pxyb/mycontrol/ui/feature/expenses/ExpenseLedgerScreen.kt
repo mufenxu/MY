@@ -85,11 +85,11 @@ import cn.pxyb.mycontrol.ui.components.layout.AppInsetPanel
 import cn.pxyb.mycontrol.ui.components.layout.AppPanel
 import cn.pxyb.mycontrol.ui.components.layout.AppSubPage
 import cn.pxyb.mycontrol.ui.components.layout.adaptiveGridColumnCount
-import cn.pxyb.mycontrol.ui.components.picker.AppDatePickerModal
 import cn.pxyb.mycontrol.ui.theme.ColorTokens
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.temporal.ChronoUnit
+import cn.pxyb.mycontrol.ui.components.picker.AppDateField
 
 private enum class ExpenseView(val label: String) {
   Details("明细"),
@@ -590,7 +590,6 @@ private fun ExpenseEditor(
   onRegisterReturn: (ExpenseEntry, ExpenseKind) -> Unit,
   onTrackReceivable: ((ExpenseEntry) -> Unit)?,
 ) {
-  var pickingDate by remember { mutableStateOf(false) }
   var submitted by remember { mutableStateOf(false) }
   var replaceAmountOnDigit by remember { mutableStateOf(draft.amount.isNotBlank()) }
   var showCalculationError by remember { mutableStateOf(false) }
@@ -783,8 +782,19 @@ private fun ExpenseEditor(
         Text("这笔早于期初日期，只计入历史流水。", style = MaterialTheme.typography.bodySmall)
       }
       Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        AppSecondaryButton(if (date == today) "今天" else draft.date, { pickingDate = true },
-          modifier = Modifier.weight(1f), enabled = enabled, icon = Icons.Outlined.CalendarMonth)
+        AppDateField(
+          label = "日期",
+          value = draft.date,
+          valueLabel = if (date == today) "今天" else draft.date,
+          pickerTitle = "选择日期",
+          onValueChange = { onChange(draft.copy(date = it)) },
+          modifier = Modifier.weight(1f),
+          enabled = enabled,
+          today = today,
+          daysCount = 1,
+          pastDaysCount = ChronoUnit.DAYS.between(date ?: today, today).coerceIn(90L, 3650L).toInt(),
+          compact = true,
+        )
         AppSecondaryButton(if (showOptions) "收起选项" else "更多选项", { showOptions = !showOptions },
           modifier = Modifier.weight(1f), enabled = enabled)
       }
@@ -827,16 +837,6 @@ private fun ExpenseEditor(
         }
       }
     }
-  }
-  if (pickingDate) {
-    AppDatePickerModal(
-      currentDate = draft.date,
-      onDismiss = { pickingDate = false },
-      onConfirm = { onChange(draft.copy(date = it)) },
-      today = today,
-      daysCount = 1,
-      pastDaysCount = ChronoUnit.DAYS.between(date ?: today, today).coerceIn(90L, 3650L).toInt(),
-    )
   }
 }
 
