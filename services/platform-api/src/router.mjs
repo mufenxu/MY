@@ -651,23 +651,52 @@ export function createPlatformRouter({
       writeJsonError(res, 400, '缺少对话内容。', 'MISSING_MESSAGES');
       return;
     }
+    if (res.destroyed) return;
+    const stream = body.stream === true;
+    const disconnected = new AbortController();
+    const onClose = () => disconnected.abort();
+    res.once('close', onClose);
+    const event = (type, value) => {
+      if (res.destroyed) return;
+      if (!res.headersSent) {
+        res.writeHead(200, {
+          'Content-Type': 'text/event-stream; charset=utf-8',
+          'Cache-Control': 'no-store, no-transform',
+          'X-Accel-Buffering': 'no',
+        });
+      }
+      res.write(`event: ${type}\ndata: ${JSON.stringify(value)}\n\n`);
+    };
     try {
       const result = await runAssistantChat({
         config,
         messages,
         context: normalizeContextText(body.context),
+        signal: disconnected.signal,
+        onDelta: stream ? (text) => event('delta', { text }) : undefined,
       });
+      if (res.destroyed) return;
+      if (stream) {
+        event('result', result);
+        res.end();
+        return;
+      }
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify(result));
     } catch (error) {
+      if (res.destroyed) return;
       const status = Number.isInteger(error?.status) ? error.status : 502;
-      const code = typeof error?.code === 'string' ? error.code : 'AI_UPSTREAM_ERROR';
-      writeJsonError(
-        res,
-        status,
-        error?.message || 'AI 助手暂时不可用，请稍后再试。',
-        code,
-      );
+      const knownError = typeof error?.code === 'string' && error.code.startsWith('AI_');
+      const code = knownError ? error.code : 'AI_UPSTREAM_ERROR';
+      const message = knownError ? error.message : 'AI 助手暂时不可用，请稍后再试。';
+      if (res.headersSent) {
+        event('error', { status, code, message });
+        res.end();
+      } else {
+        writeJsonError(res, status, message, code);
+      }
+    } finally {
+      res.off('close', onClose);
     }
   }
 

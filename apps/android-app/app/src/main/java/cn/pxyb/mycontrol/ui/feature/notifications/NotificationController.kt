@@ -68,7 +68,27 @@ class NotificationController(
         if (record?.origin == "remote") launch { request { api.markAppNotificationRead(id) } }
     }
 
-    fun markAllRead() {
+    fun markAllRead(onResult: ((String?) -> Unit)? = null) {
+        if (onResult != null) {
+            launch {
+                try {
+                    val unread = appState.value.alerts.filterNot(AppAlertRecord::read)
+                    api.markAllAppNotificationsRead()
+                    val ids = unread.mapTo(mutableSetOf(), AppAlertRecord::id)
+                    val alerts = appState.value.alerts.map { if (it.id in ids) it.copy(read = true) else it }
+                    withStore { writeAlerts(alerts) }
+                    appState.update { state ->
+                        state.copy(alerts = state.alerts.map { if (it.id in ids) it.copy(read = true) else it })
+                    }
+                    onResult(null)
+                } catch (error: Exception) {
+                    if (error is kotlinx.coroutines.CancellationException) throw error
+                    onResult("通知标记失败，请重试。")
+                    throw error
+                }
+            }
+            return
+        }
         val hasUnreadRemote = appState.value.alerts.any { it.origin == "remote" && !it.read }
         updateAlerts { alerts -> alerts.map { it.copy(read = true) } }
         if (hasUnreadRemote) launch { request { api.markAllAppNotificationsRead() } }

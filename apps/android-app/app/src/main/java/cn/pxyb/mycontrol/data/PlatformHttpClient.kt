@@ -150,6 +150,7 @@ internal class PlatformHttpClient(
         cookieOverride: String? = null,
         deviceKeyAlias: String? = null,
         sessionGuard: SessionRequest? = null,
+        onAssistantDelta: ((String) -> Unit)? = null,
     ): PlatformResponse {
         try { RuntimeSecurity.requireSafeEnvironment() } catch (error: ApiException) {
             sessionStore.clear()
@@ -208,7 +209,7 @@ internal class PlatformHttpClient(
         val proofAlias = deviceKeyAlias ?: if (authenticated) session?.credentials?.deviceKeyAlias else pendingRegistration?.alias
         val request = Request.Builder()
             .url(url)
-            .header("Accept", "application/json")
+            .header("Accept", if (onAssistantDelta == null) "application/json" else "text/event-stream, application/json")
             .header("User-Agent", "MY-Control-Android/${BuildConfig.VERSION_NAME}")
             .header("X-Platform-Device-Id", sessionStore.readOrCreateDeviceId())
         session?.let { request.tag(SessionRequest::class.java, it) }
@@ -260,9 +261,18 @@ internal class PlatformHttpClient(
                             try {
                                 val result = response.use {
                                     if (!continuation.isActive) return
-                                    val raw = response.body?.string().orEmpty()
+                                    val streaming = onAssistantDelta != null && response.isSuccessful &&
+                                        response.header("Content-Type")?.startsWith("text/event-stream") == true
+                                    val raw = if (streaming) "" else response.body?.string().orEmpty()
                                     val (json, array) = if (response.isSuccessful) {
-                                        if (response.code in setOf(204, 205) && raw.isBlank()) JSONObject() to JSONArray()
+                                        if (streaming) {
+                                            val onDelta = requireNotNull(onAssistantDelta)
+                                            readAssistantEvents(response) { text ->
+                                                sessionStore.withRequestSession(session) {
+                                                    if (continuation.isActive) onDelta(text)
+                                                }
+                                            } to JSONArray()
+                                        } else if (response.code in setOf(204, 205) && raw.isBlank()) JSONObject() to JSONArray()
                                         else decodePlatformJson(raw)
                                     } else {
                                         runCatching { decodePlatformJson(raw) }.getOrElse { JSONObject() to JSONArray() }
@@ -303,6 +313,39 @@ internal class PlatformHttpClient(
                 continuation.cancel(error)
             }
         }
+    }
+
+    private fun readAssistantEvents(response: Response, onDelta: (String) -> Unit): JSONObject {
+        val source = response.body?.source()
+        var type = ""
+        val data = StringBuilder()
+        while (source != null) {
+            val line = source.readUtf8Line() ?: break
+            when {
+                line.startsWith("event:") -> type = line.substringAfter(':').trim()
+                line.startsWith("data:") -> {
+                    if (data.isNotEmpty()) data.append('\n')
+                    data.append(line.substringAfter(':').trimStart())
+                }
+                line.isEmpty() -> {
+                    if (data.isNotEmpty()) {
+                        val payload = decodePlatformJson(data.toString()).first
+                        when (type) {
+                            "delta" -> onDelta(payload.optString("text"))
+                            "result" -> return payload
+                            "error" -> throw ApiException(
+                                payload.optString("message", "AI 助手响应中断，请重试。"),
+                                payload.optInt("status", 502),
+                                payload.optString("code", "AI_UPSTREAM_ERROR"),
+                            )
+                        }
+                    }
+                    type = ""
+                    data.clear()
+                }
+            }
+        }
+        throw ApiException("AI 助手响应中断，请重试。", 502, "AI_UPSTREAM_ERROR")
     }
 
     private class RequestBatch(val session: SessionRequest, val allowCache: Boolean, val cacheOnly: Boolean = false) :

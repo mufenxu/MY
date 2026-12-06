@@ -22,7 +22,6 @@ import cn.pxyb.mycontrol.data.AndroidReleaseRecord
 import cn.pxyb.mycontrol.data.ApiException
 import cn.pxyb.mycontrol.data.AppAlertRecord
 import cn.pxyb.mycontrol.data.AppNotificationAction
-import cn.pxyb.mycontrol.data.AssistantActionItem
 import cn.pxyb.mycontrol.data.AssistantChatTurn
 import cn.pxyb.mycontrol.data.AssistantPreferences
 import cn.pxyb.mycontrol.data.AutomationCondition
@@ -54,6 +53,10 @@ import cn.pxyb.mycontrol.data.newTodoTask
 import cn.pxyb.mycontrol.ui.feature.account.AccountSecurityStateHolder
 import cn.pxyb.mycontrol.ui.feature.account.toAccountManagementUiState
 import cn.pxyb.mycontrol.ui.feature.assistant.AssistantChatMessageUi
+import cn.pxyb.mycontrol.ui.feature.assistant.AssistantActionStatus
+import cn.pxyb.mycontrol.ui.feature.assistant.AssistantActionUi
+import cn.pxyb.mycontrol.ui.feature.assistant.AssistantMessageLimit
+import cn.pxyb.mycontrol.ui.feature.assistant.AssistantTodoTitleLimit
 import cn.pxyb.mycontrol.ui.feature.assistant.AssistantChatUiState
 import cn.pxyb.mycontrol.ui.feature.assistant.buildAssistantChatContext
 import cn.pxyb.mycontrol.ui.feature.auth.toEntryUiState
@@ -88,6 +91,7 @@ import cn.pxyb.mycontrol.ui.feature.search.GlobalSearchItem
 import cn.pxyb.mycontrol.ui.feature.search.SearchDestination
 import cn.pxyb.mycontrol.ui.feature.search.toGlobalSearchUiState
 import cn.pxyb.mycontrol.ui.feature.todos.TodoController
+import cn.pxyb.mycontrol.ui.feature.todos.TodoSaveStatus
 import cn.pxyb.mycontrol.ui.feature.tools.RelayFeedback
 import cn.pxyb.mycontrol.ui.feature.tools.RelayFeedbackStateHolder
 import cn.pxyb.mycontrol.ui.feature.tools.toToolsUiState
@@ -107,6 +111,7 @@ import cn.pxyb.mycontrol.widget.CourseWidgetProvider
 import cn.pxyb.mycontrol.widget.MyControlWidgetProvider
 import java.io.File
 import java.io.IOException
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -133,6 +138,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 enum class QrScanDestination { Login, Authenticator, WaterValve, Unsupported }
 
+private val AssistantFollowUp = Regex("""(?:那)?(?:今天|明天|现在)?(?:呢|在哪(?:里|儿)?|几点|是什么|还有吗|具体呢)""")
 // debounce 仍是 FlowPreview API，集中在这里声明一次，避免每个调用点各自标注。
 @OptIn(FlowPreview::class)
 class AppViewModel(
@@ -258,6 +264,7 @@ class AppViewModel(
     private val searchTargetMutable = MutableStateFlow<GlobalSearchItem?>(null)
     val searchTarget = searchTargetMutable.asStateFlow()
     private val assistantChatMutable = MutableStateFlow(AssistantChatUiState())
+    private var assistantReplyJob: Job? = null
     val assistantChatState: StateFlow<AssistantChatUiState> = assistantChatMutable.asStateFlow()
     val todayState = deriveState(campusData.state) { state, campus -> state.toTodayUiState(campus) }
     val agenda = cn.pxyb.mycontrol.ui.feature.agenda.AgendaStateHolder(viewModelScope, api.campus, ::forceReauthentication, requestSchoolLogin)
@@ -416,6 +423,21 @@ class AppViewModel(
     }
 
     init {
+        viewModelScope.launch {
+            mutableState.map { it.pendingTodoMutations }.distinctUntilChanged().collect { pending ->
+                if (pending == 0 && mutableState.value.user != null && !mutableState.value.locked) {
+                    assistantChatMutable.update { chat ->
+                        chat.copy(messages = chat.messages.map { message ->
+                            if (message.actions.none { it.status == AssistantActionStatus.PendingSync }) message
+                            else message.copy(actions = message.actions.map {
+                                if (it.status == AssistantActionStatus.PendingSync) it.withTodoStatus(TodoSaveStatus.Synced)
+                                else it
+                            })
+                        })
+                    }
+                }
+            }
+        }
         viewModelScope.launch {
             combine(mutableState, campusData.state) { current, campus ->
                 // 课前提醒的提前量也在键里：改了设置要立刻按新时间重排，调度器自己会读落盘的值。
@@ -996,7 +1018,8 @@ class AppViewModel(
         mediaDownload.cancelPending()
         operationalEffectsJob?.cancel()
         operationalEffectsJob = null
-        assistantChatMutable.update { it.copy(sending = false) }
+        assistantReplyJob = null
+        assistantChatMutable.update { it.copy(requestId = null, partialReply = "", canRetry = false) }
         mutableState.update { it.copy(qrLoginBusy = false) }
     }
 
@@ -1332,78 +1355,161 @@ class AppViewModel(
 
     fun sendAssistantMessage(text: String) {
         val trimmed = text.trim()
-        if (trimmed.isEmpty() || assistantChatMutable.value.sending) return
+        val chat = assistantChatMutable.value
+        if (trimmed.isEmpty() || trimmed.length > AssistantMessageLimit || chat.sending) return
+        val messages = if (chat.partialReply.isBlank()) chat.messages else chat.messages +
+            AssistantChatMessageUi(role = "assistant", content = chat.partialReply, includeInModel = false)
+        requestAssistantReply(messages + AssistantChatMessageUi(role = "user", content = trimmed))
+    }
+
+    fun retryAssistantMessage() {
+        val chat = assistantChatMutable.value
+        if (!chat.sending && chat.canRetry) requestAssistantReply(chat.messages)
+    }
+
+    fun stopAssistantReply() {
+        val chat = assistantChatMutable.value
+        if (!chat.sending) return
+        assistantChatMutable.value = chat.copy(requestId = null, canRetry = true)
+        assistantReplyJob?.cancel()
+    }
+
+    fun newAssistantConversation() {
+        assistantReplyJob?.cancel()
+        assistantChatMutable.value = AssistantChatUiState()
+    }
+
+    private fun requestAssistantReply(messages: List<AssistantChatMessageUi>) {
         val current = mutableState.value
         if (current.user == null || current.locked || current.busyAction == "logout") {
             assistantChatMutable.update { it.copy(error = "请先登录后再使用 AI 助手。") }
             return
         }
-        val userTurn = AssistantChatMessageUi(role = "user", content = trimmed)
-        val history = (assistantChatMutable.value.messages + userTurn).takeLast(12)
-        assistantChatMutable.update { it.copy(messages = history, sending = true, error = null) }
-        accountRequestScope.launch {
+        val question = messages.lastOrNull { it.role == "user" }?.content ?: return
+        val relatedQuestion = if (AssistantFollowUp.matches(question.trimEnd('？', '?', '。'))) {
+            messages.asReversed().filter { it.role == "user" }.getOrNull(1)?.content
+        } else null
+        val requestId = UUID.randomUUID().toString()
+        assistantChatMutable.update {
+            it.copy(messages = messages, requestId = requestId, partialReply = "", canRetry = false, error = null)
+        }
+        fun updateRequest(transform: (AssistantChatUiState) -> AssistantChatUiState) {
+            assistantChatMutable.update { chat -> if (chat.requestId == requestId) transform(chat) else chat }
+        }
+        assistantReplyJob = accountRequestScope.launch {
             try {
-                val context = buildAssistantChatContext(current, campusData.state.value)
-                val turns = history.map { AssistantChatTurn(role = it.role, content = it.content) }
-                val reply = api.withRequestMetadata(allowCache = false) { api.assistantChat(turns, context) }.value
-                assistantChatMutable.update { state ->
-                    state.copy(
-                        messages = state.messages + AssistantChatMessageUi(
-                            role = "assistant",
-                            content = reply.reply,
-                            suggestions = reply.suggestions,
-                            actions = reply.actions,
-                        ),
-                        error = null,
+                val context = buildAssistantChatContext(question, current, campusData.state.value, relatedQuestion = relatedQuestion)
+                val message = if (context.directReply != null) {
+                    AssistantChatMessageUi(
+                        role = "assistant",
+                        content = context.directReply,
+                        sources = context.sources,
+                        includeInModel = false,
+                    )
+                } else {
+                    val turns = messages.filter(AssistantChatMessageUi::includeInModel).takeLast(12)
+                        .map { AssistantChatTurn(role = it.role, content = it.content) }
+                    val reply = api.withRequestMetadata(allowCache = false) {
+                        api.assistantChat(turns, context.data) { delta ->
+                            updateRequest { state -> state.copy(partialReply = state.partialReply + delta) }
+                        }
+                    }.value
+                    AssistantChatMessageUi(
+                        role = "assistant",
+                        content = reply.reply,
+                        suggestions = reply.suggestions.filterNot { suggestion ->
+                            context.sources.any { it.destination == suggestion.destination }
+                        },
+                        actions = reply.actions.distinct().map { AssistantActionUi(it) },
+                        sources = context.sources,
                     )
                 }
-            } catch (error: Throwable) {
+                updateRequest {
+                    it.copy(messages = it.messages + message, requestId = null, partialReply = "")
+                }
+            } catch (error: Exception) {
                 handleFeatureRequestFailure(error, ::forceReauthentication)
-                assistantChatMutable.update { it.copy(error = mapAssistantError(error)) }
-            } finally {
-                if (isActive) assistantChatMutable.update { it.copy(sending = false) }
+                updateRequest { it.copy(requestId = null, canRetry = true, error = mapAssistantError(error)) }
             }
         }
     }
 
-    fun performAssistantAction(action: AssistantActionItem): String {
+    fun assistantTodoTargets(title: String): List<TodoTask> = mutableState.value.todoSnapshot.tasks
+        .filter { it.title.trim() == title.trim() }
+
+    fun performAssistantAction(actionId: String, title: String?, targetId: String?) {
         val current = mutableState.value
-        val result = when (action.type) {
+        val chat = assistantChatMutable.value
+        if (current.user == null || current.user.role == "viewer" || current.locked || current.busyAction == "logout") return
+        val proposal = chat.messages.asSequence().flatMap { it.actions.asSequence() }.find { it.id == actionId } ?: return
+        if (proposal.status != AssistantActionStatus.Ready && proposal.status != AssistantActionStatus.Failed) return
+        val editedTitle = title?.trim()
+        val target = when (proposal.action.type) {
             "create_todo" -> {
-                val title = action.title.trim()
-                if (title.isEmpty()) {
-                    "待办标题为空，无法创建。"
-                } else {
-                    saveTodo(newTodoTask(title))
-                    "已创建待办「$title」。"
-                }
+                if (editedTitle.isNullOrBlank() || editedTitle.length > AssistantTodoTitleLimit) return
+                null
             }
-            "complete_todo" -> {
-                val title = action.title.trim()
-                val task = current.todoSnapshot.tasks.firstOrNull { it.title.trim() == title }
-                when {
-                    task == null -> "未找到匹配的待办「$title」。"
-                    task.completed -> "待办「$title」已完成。"
-                    else -> {
-                        toggleTodo(task.id)
-                        "已将待办「$title」标记为完成。"
-                    }
-                }
-            }
-            "mark_alerts_read" -> {
-                markAllAlertsRead()
-                "已将通知全部标为已读。"
-            }
-            else -> ""
+            "complete_todo" -> assistantTodoTargets(proposal.action.title).find { it.id == targetId }
+            "mark_alerts_read" -> null
+            else -> return
         }
-        if (result.isNotEmpty()) {
-            assistantChatMutable.update { state ->
-                state.copy(
-                    messages = state.messages + AssistantChatMessageUi(role = "assistant", content = result),
-                )
+        fun updateAction(status: AssistantActionStatus, result: String) =
+            updateAssistantAction(chat.conversationId, actionId) { it.copy(
+                status = status, result = result, editedTitle = editedTitle, targetId = targetId,
+            ) }
+        if (proposal.action.type == "complete_todo" && target == null) {
+            updateAction(AssistantActionStatus.Failed, "待办已不存在，请重新选择。")
+            return
+        }
+        if (target?.completed == true) {
+            updateAction(AssistantActionStatus.Done, "这项待办已经完成。")
+            return
+        }
+        updateAction(AssistantActionStatus.Running, "正在执行…")
+        val onTodoResult: (TodoSaveStatus) -> Unit = { result ->
+            updateAssistantAction(chat.conversationId, actionId) { it.withTodoStatus(result) }
+        }
+        when (proposal.action.type) {
+            "create_todo" -> todos.save(newTodoTask(requireNotNull(editedTitle)).copy(id = actionId), onTodoResult)
+            "complete_todo" -> todos.setCompleted(requireNotNull(target).id, true, onResult = onTodoResult)
+            "mark_alerts_read" -> notifications.markAllRead { failure ->
+                if (failure == null) updateAction(AssistantActionStatus.Done, "已将通知标为已读。")
+                else updateAction(AssistantActionStatus.Failed, failure)
             }
         }
-        return result
+    }
+
+    fun retryAssistantTodoSync(actionId: String) {
+        val chat = assistantChatMutable.value
+        if (chat.messages.none { message ->
+                message.actions.any { it.id == actionId && it.status == AssistantActionStatus.PendingSync }
+            }) return
+        todos.retryPending { status ->
+            updateAssistantAction(chat.conversationId, actionId) { it.withTodoStatus(status) }
+        }
+    }
+
+    private fun updateAssistantAction(
+        conversationId: String,
+        actionId: String,
+        transform: (AssistantActionUi) -> AssistantActionUi,
+    ) {
+        assistantChatMutable.update { state ->
+            if (state.conversationId != conversationId) state else state.copy(
+                messages = state.messages.map { message ->
+                    if (message.actions.none { it.id == actionId }) message else message.copy(
+                        actions = message.actions.map { if (it.id == actionId) transform(it) else it },
+                    )
+                },
+            )
+        }
+    }
+
+    private fun AssistantActionUi.withTodoStatus(status: TodoSaveStatus): AssistantActionUi = when (status) {
+        TodoSaveStatus.Saved -> copy(status = AssistantActionStatus.Saved, result = "已保存到本机，正在同步…")
+        TodoSaveStatus.Synced -> copy(status = AssistantActionStatus.Done, result = "待办已同步。")
+        TodoSaveStatus.PendingSync -> copy(status = AssistantActionStatus.PendingSync, result = "已保存到本机，等待待办同步。")
+        TodoSaveStatus.Failed -> copy(status = AssistantActionStatus.Failed, result = "待办保存失败，请重试。")
     }
 
     private fun mapAssistantError(error: Throwable): String = when {
@@ -1411,6 +1517,7 @@ class AppViewModel(
         error is ApiException && error.code == "AI_NOT_CONFIGURED" -> "AI 助手服务未配置，请联系管理员。"
         error is ApiException && error.code == "PLATFORM_SESSION_REQUIRED" -> "登录会话已失效，请重新登录。"
         error is ApiException -> error.message ?: "请求失败，请稍后再试。"
+        error is IOException -> error.message ?: "网络异常，请稍后再试。"
         else -> "网络异常，请稍后再试。"
     }
 

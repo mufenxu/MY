@@ -299,6 +299,7 @@ class PlatformApi(
     suspend fun assistantChat(
         messages: List<AssistantChatTurn>,
         context: JSONObject,
+        onDelta: (String) -> Unit,
     ): AssistantChatReply = withContext(Dispatchers.IO) {
         val messageArray = JSONArray()
         messages.forEach { turn ->
@@ -311,7 +312,8 @@ class PlatformApi(
         val body = JSONObject()
             .put("messages", messageArray)
             .put("context", context)
-        val json = execute("/api/assistant/chat", "POST", body, timeoutSeconds = 60).json
+            .put("stream", true)
+        val json = http.execute("/api/assistant/chat", "POST", body, timeoutSeconds = 60, onAssistantDelta = onDelta).json
         val suggestionArray = json.optJSONArray("suggestions")
         val suggestions = buildList {
             if (suggestionArray != null) {

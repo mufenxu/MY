@@ -558,7 +558,9 @@ internal fun AuthenticatedShell(
                         onOpenMediaDownload = { navigateToSubScreen(AppRoute.MediaDownload) },
                         onOpenExpenseLedger = { navigateToSubScreen(AppRoute.ExpenseLedger) },
                         onOpenTodo = { task -> viewModel.openGlobalSearchResult(todoSearchItem(task)) },
-                        onSetTodoCompleted = viewModel.todos::setCompleted,
+                        onSetTodoCompleted = { id, completed, onSaved ->
+                            viewModel.todos.setCompleted(id, completed, afterLocalSave = onSaved)
+                        },
                         onUpdateQuickActions = viewModel::updateHomeQuickActions,
                         requestExternalApplicationLaunch = viewModel::createExternalApplicationLaunch,
                     )
@@ -769,6 +771,11 @@ internal fun AuthenticatedShell(
                         onOpenOperations = { navigateToTab(MainTab.Operations) },
                         onSelectTab = navigateToTab,
                         onSend = viewModel::sendAssistantMessage,
+                        onStop = viewModel::stopAssistantReply,
+                        onRetry = viewModel::retryAssistantMessage,
+                        onRetryTodoSync = viewModel::retryAssistantTodoSync,
+                        onNewConversation = viewModel::newAssistantConversation,
+                        onFindTodos = viewModel::assistantTodoTargets,
                         onExecuteAction = viewModel::performAssistantAction,
                     )
                 }

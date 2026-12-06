@@ -19,8 +19,7 @@ import org.junit.Test
 
 /**
  * 助手上下文是「助手知不知道自己该知道什么」的唯一来源，字段漏了就是一次答非所问。
- * 这里锁住四件事：空状态不乱塞字段、课表/待办/事件按约定格式拼串、未读口径与角标一致、
- * 备份健康度必须带上。
+ * 校验问题只携带相应的业务数据，且缺失与空列表语义保持一致。
  */
 class AssistantChatContextTest {
     private val today = LocalDate.of(2026, 11, 2)
@@ -28,11 +27,11 @@ class AssistantChatContextTest {
 
     @Test
     fun `empty state only carries the envelope`() {
-        val context = buildAssistantChatContext(AppUiState(), CampusDataUiState(), today, nowMillis)
+        val context = buildAssistantChatContext("你好", AppUiState(), CampusDataUiState(), today, nowMillis).data
 
         assertEquals("2026-11-02", context.getString("date"))
         assertEquals(nowMillis, context.getLong("generatedAt"))
-        assertEquals(0, context.getInt("unreadAlertCount"))
+        assertFalse(context.has("unreadAlertCount"))
         assertFalse(context.has("pendingTodos"))
         assertFalse(context.has("timetable"))
         assertFalse(context.has("incidents"))
@@ -50,19 +49,21 @@ class AssistantChatContextTest {
         )
         val campus = CampusDataUiState(
             timetable = CampusTimetable(
+                currentCalendarText = "第2教学周",
                 courses = listOf(
                     course("高等数学", "10:00-11:40", dayName = "周一", location = "教三 201"),
                     course("大学物理", "14:00-15:40", dayName = "周一", location = "教一 105"),
+                    course("不在本周的课", "08:00-09:40", dayName = "周一", location = "教一 101").copy(weeks = listOf(3)),
                 ),
             ),
         )
 
-        val context = buildAssistantChatContext(state, campus, today, nowMillis)
+        val context = buildAssistantChatContext("今天的课表和运维事件", state, campus, today, nowMillis).data
+        val courses = context.getJSONObject("timetable").getJSONArray("courses")
 
-        assertEquals(
-            "周一 10:00-11:40 高等数学 @ 教三 201；周一 14:00-15:40 大学物理 @ 教一 105",
-            context.getString("timetable"),
-        )
+        assertEquals(2, courses.length())
+        assertEquals("2026-11-02 · 第 2 周 · 10:00-11:40 · 高等数学 · 教三 201", courses.getString(0))
+        assertEquals("2026-11-02 · 第 2 周 · 14:00-15:40 · 大学物理 · 教一 105", courses.getString(1))
         // 已解决的问题不该进上下文，否则助手会把历史问题当成当前故障。
         assertEquals("critical 数据库连接异常；warning 证书 30 天后到期", context.getString("incidents"))
     }
@@ -78,8 +79,11 @@ class AssistantChatContextTest {
             ),
         )
 
-        val context = buildAssistantChatContext(state, CampusDataUiState(), today, nowMillis)
+        val reply = buildAssistantChatContext("汇总未读告警", state, CampusDataUiState(), today, nowMillis)
+        val context = reply.data
 
+        assertEquals("当前有 2 条未读通知（不含稍后提醒）。", reply.directReply)
+        assertEquals("notifications", reply.sources.single().destination)
         assertEquals(2, context.getInt("unreadAlertCount"))
         assertEquals("备份延迟；磁盘接近上限", context.getString("recentAlerts"))
     }
@@ -89,8 +93,11 @@ class AssistantChatContextTest {
         val tasks = (1..10).map { TodoTask("todo-$it", "待办 $it") } + TodoTask("todo-done", "已完成", completed = true)
         val state = AppUiState(todoSnapshot = TodoSnapshot(tasks))
 
-        val context = buildAssistantChatContext(state, CampusDataUiState(), today, nowMillis)
+        val reply = buildAssistantChatContext("还有哪些待办？", state, CampusDataUiState(), today, nowMillis)
+        val context = reply.data
 
+        assertEquals("有 10 项未完成待办。", reply.directReply)
+        assertEquals("todos", reply.sources.single().destination)
         // 计数要覆盖全部未完成项，明细只带 8 条，避免把 prompt 撑爆。
         assertEquals(10, context.getInt("pendingTodoCount"))
         val detail = context.getString("pendingTodos")
@@ -121,7 +128,7 @@ class AssistantChatContextTest {
             ),
         )
 
-        val context = buildAssistantChatContext(state, campus, today, nowMillis)
+        val context = buildAssistantChatContext("备份和资源到期情况", state, campus, today, nowMillis).data
 
         assertEquals("3.5", context.getString("backupAgeHours"))
         assertEquals("healthy", context.getString("backupRpoState"))
@@ -146,7 +153,7 @@ class AssistantChatContextTest {
             ),
         )
 
-        val context: JSONObject = buildAssistantChatContext(state, CampusDataUiState(), today, nowMillis)
+        val context: JSONObject = buildAssistantChatContext("备份状态", state, CampusDataUiState(), today, nowMillis).data
 
         assertEquals("未知", context.getString("backupAgeHours"))
     }
