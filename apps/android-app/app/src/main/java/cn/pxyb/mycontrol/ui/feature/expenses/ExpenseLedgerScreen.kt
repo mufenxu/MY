@@ -796,16 +796,16 @@ private fun ExpenseEditor(
           label = "项目标签（选填）", placeholder = "例如：旅行，待报销", enabled = enabled)
         AppTextField(draft.date, { onChange(draft.copy(date = it.take(10))) },
           label = "手动输入日期", placeholder = "YYYY-MM-DD", enabled = enabled)
-        if (isStaged) AppSecondaryButton("丢弃草稿", onDiscardDraft, enabled = enabled)
+        if (isStaged) AppSecondaryButton("丢弃草稿", onDiscardDraft, enabled = enabled, height = 36.dp, compact = true)
       }
       draft.original?.let { record ->
         if (record.kind == ExpenseKind.Spending) {
           AppSecondaryButton("再记一笔", onClick = { onRepeat(record) },
-            enabled = enabled, modifier = Modifier.fillMaxWidth())
+            enabled = enabled, modifier = Modifier.fillMaxWidth(), height = 40.dp)
         }
         if (record.kind == ExpenseKind.Spending && onTrackReceivable != null) {
           AppSecondaryButton("管理待收款", onClick = { onTrackReceivable(record) },
-            enabled = enabled, modifier = Modifier.fillMaxWidth())
+            enabled = enabled, modifier = Modifier.fillMaxWidth(), height = 40.dp)
         }
         Row(
           Modifier.fillMaxWidth(),
@@ -815,7 +815,7 @@ private fun ExpenseEditor(
           if (record.kind == ExpenseKind.Spending && (returnRemaining ?: 0) > 0) {
             AppSecondaryButton(
               "登记退款或报销", onClick = { onRegisterReturn(record, ExpenseKind.Refund) },
-              enabled = enabled, modifier = Modifier.weight(1f),
+              enabled = enabled, modifier = Modifier.weight(1f), height = 40.dp,
             )
           }
           AppHeaderIconButton(

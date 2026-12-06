@@ -230,6 +230,8 @@ fun AssistantScreen(
                                 onClick = { onSend(command) },
                                 enabled = !state.sending,
                                 modifier = Modifier.fillMaxWidth(),
+                                height = 36.dp,
+                                compact = true,
                             )
                         }
                     }
@@ -409,6 +411,8 @@ private fun QuickCommandRow(onCommand: (String) -> Unit, enabled: Boolean) {
                 text = command,
                 onClick = { onCommand(command) },
                 enabled = enabled,
+                height = 36.dp,
+                compact = true,
             )
         }
     }
@@ -506,7 +510,7 @@ private fun AssistantSourceCard(source: AssistantSourceUi, onOpen: () -> Unit) {
             if (source.detail.isNotBlank()) {
                 SelectionContainer { Text(source.detail, style = MaterialTheme.typography.bodyMedium) }
             }
-            AppSecondaryButton(text = "打开" + source.title, onClick = onOpen)
+            AppSecondaryButton(text = "打开" + source.title, onClick = onOpen, height = 36.dp, compact = true)
         }
     }
 }
@@ -520,7 +524,7 @@ private fun AssistantActionCard(
 ) {
     val label = assistantActionLabel(action.action.copy(title = action.editedTitle ?: action.action.title))
     if (action.status == AssistantActionStatus.Ready) {
-        AppSecondaryButton(text = label, onClick = onClick)
+        AppSecondaryButton(text = label, onClick = onClick, height = 36.dp, compact = true)
         return
     }
     AppPanel(modifier = Modifier.fillMaxWidth()) {
@@ -535,14 +539,16 @@ private fun AssistantActionCard(
                 )
             }
             when (action.status) {
-                AssistantActionStatus.Failed -> AppSecondaryButton(text = "重试", onClick = onClick)
+                AssistantActionStatus.Failed -> AppSecondaryButton(text = "重试", onClick = onClick, height = 36.dp, compact = true)
                 AssistantActionStatus.PendingSync ->
-                    AppSecondaryButton(text = "重试同步", onClick = onRetryTodoSync)
+                    AppSecondaryButton(text = "重试同步", onClick = onRetryTodoSync, height = 36.dp, compact = true)
                 AssistantActionStatus.Done -> {
                     val notification = action.action.type == "mark_alerts_read"
                     AppSecondaryButton(
                         text = if (notification) "打开通知中心" else "打开待办",
                         onClick = { onOpen(if (notification) "notifications" else "todos") },
+                        height = 36.dp,
+                        compact = true,
                     )
                 }
                 else -> Unit
@@ -560,7 +566,7 @@ private fun assistantActionLabel(action: AssistantActionItem): String = when (ac
 
 @Composable
 private fun SuggestionChip(suggestion: AssistantSuggestion, onClick: () -> Unit) {
-    AppSecondaryButton(text = suggestion.title, onClick = onClick)
+    AppSecondaryButton(text = suggestion.title, onClick = onClick, height = 36.dp, compact = true)
 }
 
 @Composable

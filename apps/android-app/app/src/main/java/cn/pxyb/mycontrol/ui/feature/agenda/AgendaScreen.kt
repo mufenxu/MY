@@ -43,9 +43,9 @@ internal fun LazyListScope.agendaItems(
     val dateControls: @Composable () -> Unit = {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                AppSecondaryButton(text = "前一天", onClick = { onDateChange(date.minusDays(1)) }, modifier = Modifier.weight(1f))
-                AppSecondaryButton(text = "今天", onClick = { onDateChange(LocalDate.now()) }, modifier = Modifier.weight(1f))
-                AppSecondaryButton(text = "后一天", onClick = { onDateChange(date.plusDays(1)) }, modifier = Modifier.weight(1f))
+                AppSecondaryButton(text = "前一天", onClick = { onDateChange(date.minusDays(1)) }, modifier = Modifier.weight(1f), height = 36.dp, compact = true)
+                AppSecondaryButton(text = "今天", onClick = { onDateChange(LocalDate.now()) }, modifier = Modifier.weight(1f), height = 36.dp, compact = true)
+                AppSecondaryButton(text = "后一天", onClick = { onDateChange(date.plusDays(1)) }, modifier = Modifier.weight(1f), height = 36.dp, compact = true)
             }
             AppSectionHeader(
                 title = "${date.monthValue}月${date.dayOfMonth}日 · ${listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")[date.dayOfWeek.value - 1]}",

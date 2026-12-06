@@ -282,6 +282,7 @@ private fun NotificationDetailPane(
                     onClick = { onMarkUnread(alert.id) },
                     modifier = Modifier.fillMaxWidth(),
                     icon = Icons.Outlined.Restore,
+                    height = 40.dp,
                 )
             } else {
                 Row(
@@ -293,12 +294,14 @@ private fun NotificationDetailPane(
                         onClick = { if (alert.read) onMarkUnread(alert.id) else onMarkRead(alert.id) },
                         modifier = Modifier.weight(1f),
                         icon = if (alert.read) Icons.Outlined.MarkEmailUnread else Icons.Outlined.MarkEmailRead,
+                        height = 40.dp,
                     )
                     AppSecondaryButton(
                         text = "稍后提醒",
                         onClick = { onSnooze(alert.id) },
                         modifier = Modifier.weight(1f),
                         icon = Icons.Outlined.AccessTime,
+                        height = 40.dp,
                     )
                 }
             }
@@ -308,6 +311,7 @@ private fun NotificationDetailPane(
                 onClick = { onArchive(alert.id) },
                 modifier = Modifier.fillMaxWidth(),
                 icon = Icons.Outlined.Archive,
+                height = 40.dp,
             )
         }
     }

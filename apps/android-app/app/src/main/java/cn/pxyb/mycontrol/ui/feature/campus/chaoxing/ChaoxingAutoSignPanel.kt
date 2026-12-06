@@ -95,7 +95,7 @@ internal fun ChaoxingAutoSignPanel(
                         }
                     }
                     AppSecondaryButton("添加签到时刻", onRequestAddTime, icon = Icons.Outlined.Add,
-                        modifier = Modifier.fillMaxWidth(), enabled = !busy && autoSign.times.size < AUTO_SIGN_TIME_LIMIT)
+                        modifier = Modifier.fillMaxWidth(), enabled = !busy && autoSign.times.size < AUTO_SIGN_TIME_LIMIT, height = 40.dp)
                     if (autoSign.times.size >= AUTO_SIGN_TIME_LIMIT) {
                         Text("最多可设置 $AUTO_SIGN_TIME_LIMIT 个签到时刻。", style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -148,6 +148,7 @@ internal fun ChaoxingAutoSignPanel(
                         modifier = Modifier.fillMaxWidth(),
                         enabled = !busy,
                         loading = state.operation == "auto-sign-location",
+                        height = 40.dp,
                     )
                 }
 
@@ -160,7 +161,7 @@ internal fun ChaoxingAutoSignPanel(
                     }
                     AppSecondaryButton("立即执行一次", { confirmation = "run" }, icon = Icons.Outlined.PlayArrow,
                         modifier = Modifier.fillMaxWidth(), enabled = !busy && autoSign.enabled,
-                        loading = state.operation == "auto-sign-run")
+                        loading = state.operation == "auto-sign-run", height = 40.dp)
                     Text("在设定的时刻检查所选课程里最新的未签到活动，用保存的位置调用帮你签服务；失败会通过企业微信与通知中心提醒。",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }

@@ -99,11 +99,11 @@ fun UnicomScreen(
                         Text(if (state.queriedAt > 0) "更新于 ${formatLocalDateTime(state.queriedAt)}" else "已连接联通账号",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         AppButton("刷新账户余量", onRefresh, loading = state.busy && state.operation == "refresh", enabled = !state.busy, modifier = Modifier.fillMaxWidth())
-                        AppSecondaryButton("查询套餐与余量明细", onLoadDetails, loading = state.busy && state.operation == "details", enabled = !state.busy, modifier = Modifier.fillMaxWidth())
-                        AppSecondaryButton("查询 N选1与电子券", onLoadCoupons, loading = state.busy && state.operation == "coupons", enabled = !state.busy, modifier = Modifier.fillMaxWidth())
-                        AppSecondaryButton("查询新疆活动记录", onLoadXinjiangActivities, loading = state.busy && state.operation == "activities", enabled = !state.busy, modifier = Modifier.fillMaxWidth())
-                        AppSecondaryButton("登录其他号码", { switching = true }, enabled = !state.busy, modifier = Modifier.fillMaxWidth())
-                        AppSecondaryButton("退出联通账号", onDisconnect, enabled = !state.busy, modifier = Modifier.fillMaxWidth())
+                    AppSecondaryButton("查询套餐与余量明细", onLoadDetails, loading = state.busy && state.operation == "details", enabled = !state.busy, modifier = Modifier.fillMaxWidth(), height = 40.dp)
+                    AppSecondaryButton("查询 N选1与电子券", onLoadCoupons, loading = state.busy && state.operation == "coupons", enabled = !state.busy, modifier = Modifier.fillMaxWidth(), height = 40.dp)
+                    AppSecondaryButton("查询新疆活动记录", onLoadXinjiangActivities, loading = state.busy && state.operation == "activities", enabled = !state.busy, modifier = Modifier.fillMaxWidth(), height = 40.dp)
+                    AppSecondaryButton("登录其他号码", { switching = true }, enabled = !state.busy, modifier = Modifier.fillMaxWidth(), height = 40.dp)
+                    AppSecondaryButton("退出联通账号", onDisconnect, enabled = !state.busy, modifier = Modifier.fillMaxWidth(), height = 40.dp)
                     }
                 }
             }
@@ -173,12 +173,12 @@ fun UnicomScreen(
                             Text(coupon.name, style = MaterialTheme.typography.titleMedium)
                             coupon.description?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                             AppDetailRow("状态", coupon.status)
-                            AppSecondaryButton("查看券码与有效期", { onViewCoupon(coupon.id) }, enabled = !state.busy, modifier = Modifier.fillMaxWidth())
+                            AppSecondaryButton("查看券码与有效期", { onViewCoupon(coupon.id) }, enabled = !state.busy, height = 36.dp, compact = true)
                         }
                     }
                 } }
                 if (coupons.hasMore) item {
-                    AppSecondaryButton("加载更多卡券", onLoadMoreCoupons, loading = state.busy && state.operation == "moreCoupons", enabled = !state.busy, modifier = Modifier.fillMaxWidth())
+                    AppSecondaryButton("加载更多卡券", onLoadMoreCoupons, loading = state.busy && state.operation == "moreCoupons", enabled = !state.busy, modifier = Modifier.fillMaxWidth(), height = 36.dp, compact = true)
                 }
             }
         }

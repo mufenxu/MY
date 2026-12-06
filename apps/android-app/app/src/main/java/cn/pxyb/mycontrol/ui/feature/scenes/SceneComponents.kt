@@ -95,6 +95,7 @@ internal fun SceneCard(
                     onClick = { pendingAction = "nfc" },
                     enabled = enabled && !busy,
                     modifier = Modifier.weight(1f),
+                    height = 40.dp,
                 )
                 AppSecondaryButton(
                     text = if (quickScene) "当前磁贴" else "设为磁贴",
@@ -102,6 +103,7 @@ internal fun SceneCard(
                     onClick = onSetQuickScene,
                     enabled = enabled && !busy,
                     modifier = Modifier.weight(1f),
+                    height = 40.dp,
                 )
             }
         }

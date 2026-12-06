@@ -229,6 +229,7 @@ internal fun LibrarySeatWaitlistPanel(
                     else "修改指定座位（已选 ${selectedSeatLabels.size} 个）",
                     onClick = { openSeatDialog() },
                     modifier = Modifier.fillMaxWidth(),
+                    height = 40.dp,
                 )
             } else {
                 Row(

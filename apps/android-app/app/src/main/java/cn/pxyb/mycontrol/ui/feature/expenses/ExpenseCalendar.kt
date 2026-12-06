@@ -165,7 +165,7 @@ internal fun ExpenseCalendarMonthTotal(cents: Long, enabled: Boolean, onOpenDeta
         Text("当月净支出", style = MaterialTheme.typography.labelMedium, color = colors.onPrimaryContainer)
         Text("¥${formatExpenseAmount(cents)}", style = MaterialTheme.typography.titleLarge, color = colors.onPrimaryContainer)
       }
-      AppSecondaryButton("月度明细", onOpenDetails, enabled = enabled)
+      AppSecondaryButton("月度明细", onOpenDetails, enabled = enabled, height = 36.dp, compact = true)
     }
   }
 }

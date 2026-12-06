@@ -48,14 +48,14 @@ fun ScreenshotTodoScreen(state: ScreenshotUiState, contentPadding: PaddingValues
                     actionText = "选择截图", onAction = { picker.launch(arrayOf("image/*")) })
             }
         } else item {
-            AppSecondaryButton(text = "重新选择截图", onClick = { picker.launch(arrayOf("image/*")) }, enabled = !state.loading)
+            AppSecondaryButton(text = "重新选择截图", onClick = { picker.launch(arrayOf("image/*")) }, enabled = !state.loading, height = 36.dp, compact = true)
         }
         state.error?.let { item { AppFeedbackBanner(it, true) } }
         if (state.loading) item { AppSkeletonList() }
         if (state.savedTaskId != null) item { AppPanel {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("待办与本机原图已保存，联网后会同步待办。")
-            AppButton(text = "查看待办", onClick = onOpenTodos)
+                Text("待办与本机原图已保存，联网后会同步待办。")
+                AppButton(text = "查看待办", onClick = onOpenTodos, height = 40.dp)
         }
         } }
         if (state.text.isNotBlank()) {

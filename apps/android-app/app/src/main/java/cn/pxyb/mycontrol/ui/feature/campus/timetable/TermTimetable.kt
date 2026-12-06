@@ -224,9 +224,10 @@ internal fun TermTimetable(
                                 Text("${course.dayName} ${course.sectionText}", style = MaterialTheme.typography.bodyMedium)
                                 CourseDetailContent(course, selectedWeek)
                                 AppSecondaryButton(
-                                    text = "清除选择",
-                                    onClick = { selectedCourseId = null },
-                                    modifier = Modifier.fillMaxWidth(),
+                    text = "清除选择",
+                    onClick = { selectedCourseId = null },
+                    modifier = Modifier.fillMaxWidth(),
+                    height = 40.dp,
                                 )
                             }
                         }

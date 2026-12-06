@@ -88,7 +88,7 @@ fun StudyScreen(state: StudyUiState, courses: List<CampusCourse>, todos: List<To
             Text(row.subject, style = MaterialTheme.typography.titleMedium)
             Text("${Instant.ofEpochMilli(row.start).atZone(zone).format(DateTimeFormatter.ofPattern("MM-dd HH:mm"))} · ${row.duration / 60_000} 分钟")
             if (row.note.isNotBlank()) Text(row.note)
-            AppSecondaryButton(text = "继续学习", onClick = { subject = row.subject; taskId = row.taskId; onStart(row.subject, row.taskId) }, enabled = state.running == null && !state.loading)
+            AppSecondaryButton(text = "继续学习", onClick = { subject = row.subject; taskId = row.taskId; onStart(row.subject, row.taskId) }, enabled = state.running == null && !state.loading, height = 36.dp, compact = true)
         }
         } }
     }

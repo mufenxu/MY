@@ -286,6 +286,7 @@ fun ProfileScreen(
                                 icon = Icons.AutoMirrored.Outlined.OpenInNew,
                                 onClick = { onOpenReleases(state.appUpdate.info?.releaseUrl) },
                                 modifier = Modifier.fillMaxWidth(),
+                                height = 40.dp,
                             )
                         }
 
@@ -293,6 +294,7 @@ fun ProfileScreen(
                             text = "关闭",
                             onClick = { showUpdateDialog = false },
                             modifier = Modifier.fillMaxWidth(),
+                            height = 40.dp,
                         )
                     }
                 }

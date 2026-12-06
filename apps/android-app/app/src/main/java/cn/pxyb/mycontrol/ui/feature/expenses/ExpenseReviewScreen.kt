@@ -151,7 +151,7 @@ internal fun ExpenseReviewScreen(
               if (fromText.isNotBlank() || throughText.isNotBlank()) 1 else 0
             val filterLabel = if (filtersOpen) "收起筛选" else if (active > 0) "筛选 · 已选 $active 项" else "筛选"
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-              AppSecondaryButton(filterLabel, { filtersOpen = !filtersOpen }, Modifier.weight(1f))
+              AppSecondaryButton(filterLabel, { filtersOpen = !filtersOpen }, Modifier.weight(1f), height = 36.dp, compact = true)
               if (active > 0) {
                 AppSecondaryButton("清除筛选", {
                   tag = null
@@ -160,7 +160,7 @@ internal fun ExpenseReviewScreen(
                   kind = null
                   fromText = ""
                   throughText = ""
-                }, Modifier.weight(1f))
+                }, Modifier.weight(1f), height = 36.dp, compact = true)
               }
             }
             if (filtersOpen) {
@@ -314,7 +314,7 @@ private fun ExpenseReceivableForm(
       if (existing != null) {
         Text("已收 ¥${formatExpenseAmount(alreadyPaid)} · 剩余 ¥${formatExpenseAmount((existing.expectedCents - alreadyPaid).coerceAtLeast(0L))}")
         if (remaining > 0L) {
-          AppSecondaryButton("登记一笔到账", enabled = !state.busy, modifier = Modifier.fillMaxWidth(),
+          AppSecondaryButton("登记一笔到账", enabled = !state.busy, modifier = Modifier.fillMaxWidth(), height = 40.dp,
             onClick = { onReceive(remaining) })
         }
       }
@@ -323,7 +323,7 @@ private fun ExpenseReceivableForm(
         ledger.saveReceivable(ExpenseReceivable(expense.backupId, kind, requireNotNull(cents), note.trim()), onClose)
       }
       if (existing != null) {
-        AppSecondaryButton("移除待收标记", { removing = true }, Modifier.fillMaxWidth(), enabled = !state.busy)
+        AppSecondaryButton("移除待收标记", { removing = true }, Modifier.fillMaxWidth(), enabled = !state.busy, height = 40.dp)
       }
     }
   }

@@ -222,7 +222,7 @@ internal fun ExpenseBillEditor(
         onSave(ExpenseEntry(requireNotNull(paidOn), requireNotNull(cents), preset.categoryId,
           note.trim().ifBlank { preset.name }, paymentMethod = preset.paymentMethod, sourceKey = bill.key, accountId = accountId))
       }
-      AppSecondaryButton("跳过本期", onClick = onSkip, enabled = !busy, modifier = Modifier.fillMaxWidth())
+      AppSecondaryButton("跳过本期", onClick = onSkip, enabled = !busy, modifier = Modifier.fillMaxWidth(), height = 40.dp)
     }
   }
 }

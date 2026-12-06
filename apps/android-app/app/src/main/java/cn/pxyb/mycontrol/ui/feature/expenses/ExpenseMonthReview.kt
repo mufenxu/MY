@@ -121,9 +121,9 @@ private fun ExpenseBalanceCheckForm(
       ExpenseEditorButtons(onClose, state.busy, actual != null && date != null) {
         ledger.saveBalanceCheck(ExpenseBalanceCheck(account.id, requireNotNull(date), requireNotNull(actual)), onClose)
       }
-      AppSecondaryButton("查看流水", onOpenAccount, Modifier.fillMaxWidth(), enabled = !state.busy)
+      AppSecondaryButton("查看流水", onOpenAccount, Modifier.fillMaxWidth(), enabled = !state.busy, height = 40.dp)
       if (!account.archived && check != null && date == check.date && actual == check.actualCents && difference != 0L) {
-        AppSecondaryButton("按已核对余额调账", { adjusting = true }, Modifier.fillMaxWidth(), enabled = !state.busy)
+        AppSecondaryButton("按已核对余额调账", { adjusting = true }, Modifier.fillMaxWidth(), enabled = !state.busy, height = 40.dp)
       }
     }
   }

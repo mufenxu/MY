@@ -140,7 +140,7 @@ internal fun ExpenseCreditBillForm(
           paymentIds = chosen.mapTo(LinkedHashSet(), ExpenseEntry::backupId)), onClose)
       }
       if (existing) {
-        AppSecondaryButton("删除账单", { deleting = true }, Modifier.fillMaxWidth(), enabled = !state.busy)
+        AppSecondaryButton("删除账单", { deleting = true }, Modifier.fillMaxWidth(), enabled = !state.busy, height = 40.dp)
       }
     }
   }

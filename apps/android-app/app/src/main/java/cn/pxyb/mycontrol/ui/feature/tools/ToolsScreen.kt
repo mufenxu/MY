@@ -856,6 +856,8 @@ private fun ModernSceneRow(
             onClick = onRun,
             enabled = canOperate && enabled,
             loading = busy,
+            height = 36.dp,
+            compact = true,
         )
     }
 }

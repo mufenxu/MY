@@ -80,31 +80,31 @@ fun AuthenticatorCloudPanel(
         if (state.lastSyncedAt > 0) Text("最近确认同步：${formatter.format(Date(state.lastSyncedAt))}", style = MaterialTheme.typography.labelMedium)
         if (state.cloudEnabled) {
           Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            AppButton(if (state.needsReauthentication) "验证并同步" else "立即同步", onSync, enabled = !state.busy, modifier = Modifier.weight(1f))
-            AppSecondaryButton(if (managementOpen) "收起管理" else "备份管理", { managementOpen = !managementOpen }, enabled = !state.busy, modifier = Modifier.weight(1f))
+            AppButton(if (state.needsReauthentication) "验证并同步" else "立即同步", onSync, enabled = !state.busy, modifier = Modifier.weight(1f), height = 40.dp)
+            AppSecondaryButton(if (managementOpen) "收起管理" else "备份管理", { managementOpen = !managementOpen }, enabled = !state.busy, modifier = Modifier.weight(1f), height = 40.dp)
           }
         } else {
           Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (!state.cloudExists) AppButton("启用备份", { begin("enable") }, enabled = !state.busy, modifier = Modifier.weight(1f))
-            AppSecondaryButton("从云端恢复", { dialog = "restore" }, enabled = !state.busy, modifier = Modifier.weight(1f))
+            if (!state.cloudExists) AppButton("启用备份", { begin("enable") }, enabled = !state.busy, modifier = Modifier.weight(1f), height = 40.dp)
+            AppSecondaryButton("从云端恢复", { dialog = "restore" }, enabled = !state.busy, modifier = Modifier.weight(1f), height = 40.dp)
           }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-          AppSecondaryButton("文件恢复", { importLauncher.launch(arrayOf("application/json", "application/octet-stream")) }, enabled = !state.busy, modifier = Modifier.weight(1f))
-          AppSecondaryButton("账号安全", onOpenSecurity, enabled = !state.busy, modifier = Modifier.weight(1f))
+          AppSecondaryButton("文件恢复", { importLauncher.launch(arrayOf("application/json", "application/octet-stream")) }, enabled = !state.busy, modifier = Modifier.weight(1f), height = 40.dp)
+          AppSecondaryButton("账号安全", onOpenSecurity, enabled = !state.busy, modifier = Modifier.weight(1f), height = 40.dp)
         }
         if (state.cloudEnabled && managementOpen) {
-            AppSecondaryButton("导出加密文件", { exportLauncher.launch("MY-authenticator-backup.json") }, enabled = !state.busy, modifier = Modifier.fillMaxWidth())
-            AppSecondaryButton("历史备份", { historyOpen = !historyOpen }, enabled = !state.busy && state.history.isNotEmpty(), modifier = Modifier.fillMaxWidth())
+            AppSecondaryButton("导出加密文件", { exportLauncher.launch("MY-authenticator-backup.json") }, enabled = !state.busy, modifier = Modifier.fillMaxWidth(), height = 40.dp)
+            AppSecondaryButton("历史备份", { historyOpen = !historyOpen }, enabled = !state.busy && state.history.isNotEmpty(), modifier = Modifier.fillMaxWidth(), height = 40.dp)
             if (historyOpen) {
               Text("最近 30 天，最多 40 个版本。恢复只补回缺失条目，不覆盖当前条目。", style = MaterialTheme.typography.bodySmall)
               state.history.forEach { item ->
-                AppSecondaryButton("版本 ${item.revision} · ${formatter.format(Date(item.updatedAt))}", { historySelection = item }, enabled = !state.busy, modifier = Modifier.fillMaxWidth())
+                AppSecondaryButton("版本 ${item.revision} · ${formatter.format(Date(item.updatedAt))}", { historySelection = item }, enabled = !state.busy, modifier = Modifier.fillMaxWidth(), height = 36.dp, compact = true)
               }
             }
-            AppSecondaryButton("更换恢复密钥并撤销其他设备", { begin("rotate") }, enabled = !state.busy, modifier = Modifier.fillMaxWidth())
-            AppSecondaryButton("使用恢复密钥重新授权", { dialog = "restore" }, enabled = !state.busy, modifier = Modifier.fillMaxWidth())
-            AppDangerButton("删除云端备份", { dialog = "delete" }, enabled = !state.busy, modifier = Modifier.fillMaxWidth())
+            AppSecondaryButton("更换恢复密钥并撤销其他设备", { begin("rotate") }, enabled = !state.busy, modifier = Modifier.fillMaxWidth(), height = 40.dp)
+            AppSecondaryButton("使用恢复密钥重新授权", { dialog = "restore" }, enabled = !state.busy, modifier = Modifier.fillMaxWidth(), height = 40.dp)
+            AppDangerButton("删除云端备份", { dialog = "delete" }, enabled = !state.busy, modifier = Modifier.fillMaxWidth(), height = 40.dp)
         }
       }
       Text("端到端加密 · 服务器只保存密文。请独立保管恢复密钥，以便换机恢复。",

@@ -2,6 +2,7 @@ package cn.pxyb.mycontrol.ui
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -272,6 +273,7 @@ class PlatformWebActivity : ComponentActivity() {
                             PickupIdentityCodeScreen(
                                 onBack = ::goBackOrFinish,
                                 onRefresh = { webViewInstance?.loadUrl(it.entryUrl) },
+                                onOpenPinduoduo = ::openPinduoduoIdentityCode,
                                 webContent = webContent,
                             )
                         } else {
@@ -488,6 +490,16 @@ class PlatformWebActivity : ComponentActivity() {
         if (view?.canGoBack() == true) view.goBack() else finish()
     }
 
+    private fun openPinduoduoIdentityCode() {
+        val link = Uri.parse("pinduoduo://com.xunmeng.pinduoduo/mdkd/package?tab=ID_CODE")
+        val intent = Intent(Intent.ACTION_VIEW, link).setPackage("com.xunmeng.pinduoduo")
+        try {
+            startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(this, "请安装或更新拼多多 App 后再打开身份码。", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
         if (event.flags and (android.view.MotionEvent.FLAG_WINDOW_IS_OBSCURED or android.view.MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED) != 0) return true
         return super.dispatchTouchEvent(event)
@@ -655,15 +667,26 @@ private fun PlatformWebScreen(
                         if (pickupProvider == null) webDownloadSupport.attachTo(this, trustedDownloadUrl)
 
                         webViewClient = object : WebViewClient() {
+                            private var sawPinduoduoLogin = false
+                            private var restoredPinduoduoEntry = false
+
                             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                                 if (pickupProvider == null) webDownloadSupport.closeMessagePort()
                                 super.onPageStarted(view, url, favicon)
-                                if (pickupProvider != null && (url == null || !pickupProvider.allowsNavigation(Uri.parse(url)))) {
-                                    view?.stopLoading()
-                                    pageLoading = false
-                                    pageError = "取件网页跳转到了未受支持的地址。"
-                                    retryUrl = initialUrl
-                                    return
+                                if (pickupProvider != null) {
+                                    val page = url?.let(Uri::parse)
+                                    if (page == null || !pickupProvider.allowsNavigation(page)) {
+                                        view?.stopLoading()
+                                        pageLoading = false
+                                        pageError = "取件网页跳转到了未受支持的地址。"
+                                        retryUrl = initialUrl
+                                        return
+                                    }
+                                    if (pickupProvider == PickupIdentityProvider.Pinduoduo &&
+                                        page.host == "m.pinduoduo.net" && page.path == "/login.html"
+                                    ) {
+                                        sawPinduoduoLogin = true
+                                    }
                                 }
                                 pageLoading = true
                                 loadProgress = 0f
@@ -676,6 +699,18 @@ private fun PlatformWebScreen(
                                 if (pageError != null) {
                                     pageLoading = false
                                     return
+                                }
+                                if (pickupProvider == PickupIdentityProvider.Pinduoduo &&
+                                    sawPinduoduoLogin && !restoredPinduoduoEntry &&
+                                    view != null && url != null && view.url == url
+                                ) {
+                                    val page = Uri.parse(url)
+                                    if (page.host == "m.pinduoduo.net" && page.path == "/index.html") {
+                                        // 官方验证有时返回首页。只补一次跳转，避免与登录页反复互跳。
+                                        restoredPinduoduoEntry = true
+                                        view.loadUrl(initialUrl)
+                                        return
+                                    }
                                 }
                                 if (pickupProvider == null) view?.let(webDownloadSupport::connectImageDownloadPort)
                                 if (shouldRestoreInitialHash(initialUrl, url, restoredInitialHash)) {

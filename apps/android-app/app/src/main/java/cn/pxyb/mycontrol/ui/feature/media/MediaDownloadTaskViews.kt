@@ -113,9 +113,9 @@ internal fun MediaTaskCard(task: MediaDownloadTask, onCancel: () -> Unit, onRetr
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
           verticalAlignment = Alignment.CenterVertically) {
           if (task.state == "failed") AppInlineDangerButton(text = "删除记录", icon = Icons.Outlined.DeleteOutline, onClick = onDelete)
-          if (task.active) AppSecondaryButton(text = "取消下载", onClick = onCancel)
-          else if (task.completed) AppSecondaryButton(text = "查看文件", icon = Icons.Outlined.FolderOpen, onClick = onOpen)
-          else if (task.source.isNotBlank()) AppSecondaryButton(text = "重新解析", onClick = onRetry)
+          if (task.active) AppSecondaryButton(text = "取消下载", onClick = onCancel, height = 36.dp, compact = true)
+          else if (task.completed) AppSecondaryButton(text = "查看文件", icon = Icons.Outlined.FolderOpen, onClick = onOpen, height = 36.dp, compact = true)
+          else if (task.source.isNotBlank()) AppSecondaryButton(text = "重新解析", onClick = onRetry, height = 36.dp, compact = true)
         }
       }
     }

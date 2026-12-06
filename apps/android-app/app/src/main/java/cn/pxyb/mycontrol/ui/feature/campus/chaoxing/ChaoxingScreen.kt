@@ -264,9 +264,9 @@ fun ChaoxingScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     AppSecondaryButton("重新登录", { loginLauncher.launch(PlatformWebActivity.createChaoxingLoginIntent(context)) },
-                                        enabled = !state.busy, modifier = Modifier.weight(1f))
+                                        enabled = !state.busy, modifier = Modifier.weight(1f), height = 40.dp)
                                     AppDangerButton("断开学习通", { confirmDisconnect = true },
-                                        enabled = !state.busy, modifier = Modifier.weight(1f))
+                                        enabled = !state.busy, modifier = Modifier.weight(1f), height = 40.dp)
                                 }
                             }
                         }
@@ -465,7 +465,7 @@ fun ChaoxingScreen(
                     AppSecondaryButton(if (state.location == null) "获取当前位置" else "重新定位", {
                         if (ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) onLocate(context)
                         else permissions.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
-                    }, modifier = Modifier.fillMaxWidth(), enabled = !state.busy, loading = state.operation == "locate")
+                    }, modifier = Modifier.fillMaxWidth(), enabled = !state.busy, loading = state.operation == "locate", height = 40.dp)
                     Text("确认签到时，会将本次位置和账号资料发送至帮你签服务（lovegcu.xyz），并消耗该服务的可用次数。",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }

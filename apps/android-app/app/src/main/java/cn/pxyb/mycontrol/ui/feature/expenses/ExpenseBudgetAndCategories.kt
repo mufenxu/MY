@@ -176,7 +176,7 @@ internal fun ExpenseCategoryEditor(
                 existing.copy(archived = !existing.archived))
             }, onDismiss)
           },
-          enabled = !busy, modifier = Modifier.fillMaxWidth(),
+          enabled = !busy, modifier = Modifier.fillMaxWidth(), height = 40.dp,
         )
       }
     }

@@ -192,12 +192,12 @@ internal fun ExpenseAccountDetailsScreen(
             if (!account.archived) {
               Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (accounts.any { !it.archived && it.id != account.id }) {
-                  AppSecondaryButton("转账", enabled = !state.busy, modifier = Modifier.weight(1f), onClick = {
+                  AppSecondaryButton("转账", enabled = !state.busy, modifier = Modifier.weight(1f), height = 40.dp, onClick = {
                     ledger.clearFeedback()
                     draft = ExpenseDraft(kind = ExpenseKind.Transfer, accountId = account.id)
                   })
                 }
-                AppSecondaryButton("余额调整", enabled = !state.busy, modifier = Modifier.weight(1f), onClick = {
+                AppSecondaryButton("余额调整", enabled = !state.busy, modifier = Modifier.weight(1f), height = 40.dp, onClick = {
                   ledger.clearFeedback()
                   adjusting = true
                 })
@@ -307,9 +307,9 @@ private fun UnlinkedExpensesScreen(
               Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val allSelected = chosen.isNotEmpty() && chosen.size == filteredIds.size
                 AppSecondaryButton(if (allSelected) "取消全选" else "全选筛选结果",
-                  modifier = Modifier.weight(1f), enabled = !state.busy && filtered.isNotEmpty(),
+                  modifier = Modifier.weight(1f), enabled = !state.busy && filtered.isNotEmpty(), height = 36.dp, compact = true,
                   onClick = { selected = if (allSelected) emptySet() else filteredIds })
-                AppButton("关联 ${chosen.size} 笔", modifier = Modifier.weight(1f), loading = state.busy,
+                AppButton("关联 ${chosen.size} 笔", modifier = Modifier.weight(1f), loading = state.busy, height = 36.dp, compact = true,
                   enabled = target != null && chosen.isNotEmpty(), onClick = {
                     target?.let { ledger.assignUnlinked(chosen, it.id) { selected = emptySet() } }
                   })
@@ -375,7 +375,7 @@ private fun ExpenseAccountForm(
       }
       if (account != null) {
         AppSecondaryButton(if (account.archived) "恢复使用" else "归档账户",
-          enabled = !state.busy, modifier = Modifier.fillMaxWidth(), onClick = {
+          enabled = !state.busy, modifier = Modifier.fillMaxWidth(), height = 40.dp, onClick = {
             ledger.saveAccount(account.copy(archived = !account.archived), close)
           })
       }

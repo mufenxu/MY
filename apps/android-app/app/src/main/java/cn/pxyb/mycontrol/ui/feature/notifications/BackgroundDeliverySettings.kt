@@ -90,7 +90,7 @@ internal fun BackgroundDeliverySettings(username: String?, courseReminderMinutes
                 Text("下一条计划提醒 · $nextReminder", style = MaterialTheme.typography.bodySmall)
                 Text("最近一次后台同步 · $lastSync", style = MaterialTheme.typography.bodySmall)
             }
-            AppSecondaryButton("发送本机测试通知", enabled = !testInProgress, onClick = {
+            AppSecondaryButton("发送本机测试通知", enabled = !testInProgress, height = 40.dp, onClick = {
                 testInProgress = true
                 message = null
                 scope.launch {
@@ -102,12 +102,12 @@ internal fun BackgroundDeliverySettings(username: String?, courseReminderMinutes
             })
             if (Build.MANUFACTURER.equals("xiaomi", true) || Build.MANUFACTURER.equals("redmi", true)) {
                 Text("小米手机：允许自启动，将省电策略设为“无限制”，并可在最近任务中锁定应用。强行停止应用后需手动打开才能恢复后台任务。")
-                AppSecondaryButton("打开自启动设置", onClick = {
+                AppSecondaryButton("打开自启动设置", height = 40.dp, onClick = {
                     open(Intent().setComponent(ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity")))
                 })
             }
-            AppSecondaryButton("查看电池优化设置", onClick = { open(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) })
-            AppSecondaryButton("打开应用系统设置", onClick = { open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))) })
+            AppSecondaryButton("查看电池优化设置", height = 40.dp, onClick = { open(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) })
+            AppSecondaryButton("打开应用系统设置", height = 40.dp, onClick = { open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))) })
             message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
     }

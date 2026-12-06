@@ -111,7 +111,7 @@ fun GradesScreen(state: GradesUiState, official: CampusGpa?, contentPadding: Pad
             AppButton(modifier = Modifier.fillMaxWidth(), text = "保存成绩", onClick = { credit?.let { onSave(listOf(GradeRecord(term.trim(), course.trim(), it, score.trim(), point, earned))) } },
                 enabled = state.loaded && term.isNotBlank() && course.isNotBlank() && credit != null && (points.isBlank() || point != null), loading = state.loading)
             Text("同学期同名课程会更新原记录；重修请在课程名中区分。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            AppSecondaryButton(text = if (importing) "读取中…" else "导入 CSV 成绩单", onClick = { launcher.launch(arrayOf("text/*", "application/csv", "application/vnd.ms-excel")) }, enabled = !importing && state.loaded)
+            AppSecondaryButton(text = if (importing) "读取中…" else "导入 CSV 成绩单", onClick = { launcher.launch(arrayOf("text/*", "application/csv", "application/vnd.ms-excel")) }, enabled = !importing && state.loaded, height = 40.dp)
             Text("UTF-8 CSV 表头：学期,课程,学分,成绩,绩点,已获学分\n已获学分填“是”或“否”；导入后先预览，再确认保存。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         } },
@@ -131,11 +131,11 @@ fun GradesScreen(state: GradesUiState, official: CampusGpa?, contentPadding: Pad
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(row.course, style = MaterialTheme.typography.titleMedium)
                 Text("${row.credits} 学分 · 成绩 ${row.score.ifBlank { "未填" }} · 绩点 ${row.points ?: "未填"}")
-                AppSecondaryButton(text = "载入编辑表单", onClick = { term = row.term; course = row.course; credits = row.credits.toString(); score = row.score; points = row.points?.toString().orEmpty(); earned = row.earned })
+                AppSecondaryButton(text = "载入编辑表单", onClick = { term = row.term; course = row.course; credits = row.credits.toString(); score = row.score; points = row.points?.toString().orEmpty(); earned = row.earned }, height = 40.dp)
                 if (removing == row.key) {
-                    AppDangerButton(text = "确认删除这条成绩", onClick = { onRemove(row.key); removing = null })
-                    AppSecondaryButton(text = "取消", onClick = { removing = null })
-                } else AppSecondaryButton(text = "删除", onClick = { removing = row.key })
+                    AppDangerButton(text = "确认删除这条成绩", onClick = { onRemove(row.key); removing = null }, height = 40.dp)
+                    AppSecondaryButton(text = "取消", onClick = { removing = null }, height = 40.dp)
+                } else AppSecondaryButton(text = "删除", onClick = { removing = row.key }, height = 40.dp)
             }
         } }
         }

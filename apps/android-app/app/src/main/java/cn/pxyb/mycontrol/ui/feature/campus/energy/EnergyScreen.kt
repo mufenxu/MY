@@ -31,9 +31,9 @@ fun EnergyScreen(state: EnergyUiState, contentPadding: PaddingValues, onBack: ()
     AppSubPage("电费账单与提醒", onBack, contentPadding, subtitle = "官方账单与本机积累的每日用量", refreshing = state.loading, onRefresh = { onLoad(state.month) }) {
         state.error?.let { item { AppFeedbackBanner(it, true, onRetry = { onLoad(state.month) }) } }
         item { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            AppSecondaryButton(text = "上月", onClick = { onLoad(YearMonth.parse(state.month).minusMonths(1).toString()) }, enabled = !state.loading)
+            AppSecondaryButton(text = "上月", onClick = { onLoad(YearMonth.parse(state.month).minusMonths(1).toString()) }, enabled = !state.loading, height = 36.dp, compact = true)
             Text(state.month, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-            AppSecondaryButton(text = "下月", onClick = { onLoad(YearMonth.parse(state.month).plusMonths(1).toString()) }, enabled = !state.loading && YearMonth.parse(state.month) < YearMonth.now())
+            AppSecondaryButton(text = "下月", onClick = { onLoad(YearMonth.parse(state.month).plusMonths(1).toString()) }, enabled = !state.loading && YearMonth.parse(state.month) < YearMonth.now(), height = 36.dp, compact = true)
         } }
         if (state.loading && !state.loaded) item { AppSkeletonList() }
         item {

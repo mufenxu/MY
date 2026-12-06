@@ -186,21 +186,21 @@ internal fun rememberSeatReservationItems(
                     "暂无历史预约记录", "历史预约与过去使用的座位会显示在这里", recordCard)
                 if (historyHasMore) item(key = "seat-history-more", contentType = "action") {
                     AppSecondaryButton("加载更多历史预约", onClick = onLoadMoreHistory,
-                        loading = historyLoading, enabled = !historyLoading, modifier = Modifier.fillMaxWidth())
+                        loading = historyLoading, enabled = !historyLoading, modifier = Modifier.fillMaxWidth(), height = 36.dp, compact = true)
                 }
             }
             SeatRecordTab.Breach -> {
                 seatBreachItems(breaches, breachesLoading && breaches.records.isEmpty())
                 if (breachesHasMore) item(key = "seat-breach-more", contentType = "action") {
                     AppSecondaryButton("加载更多违约记录", onClick = onLoadMoreBreaches,
-                        loading = breachesLoading, enabled = !breachesLoading, modifier = Modifier.fillMaxWidth())
+                        loading = breachesLoading, enabled = !breachesLoading, modifier = Modifier.fillMaxWidth(), height = 36.dp, compact = true)
                 }
             }
             SeatRecordTab.DoorLog -> seatDoorLogItems(doorLogs, doorLogsLoading)
         }
         item(key = "seat-record-footer", contentType = "action") {
             AppSecondaryButton(text = "返回查询座位", icon = Icons.Outlined.Search,
-                onClick = onGoToBookSeat, modifier = Modifier.fillMaxWidth())
+                onClick = onGoToBookSeat, modifier = Modifier.fillMaxWidth(), height = 40.dp)
         }
     }
 }

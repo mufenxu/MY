@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -55,6 +56,7 @@ internal enum class PickupIdentityProvider(
 internal fun PickupIdentityCodeScreen(
     onBack: () -> Unit,
     onRefresh: (PickupIdentityProvider) -> Unit,
+    onOpenPinduoduo: () -> Unit,
     webContent: @Composable (PickupIdentityProvider) -> Unit,
 ) {
     var provider by rememberSaveable { mutableStateOf(PickupIdentityProvider.Taobao) }
@@ -66,6 +68,9 @@ internal fun PickupIdentityCodeScreen(
             .navigationBarsPadding()
             .windowInsetsPadding(WindowInsets.imeAnimationSource),
         actions = {
+            if (provider == PickupIdentityProvider.Pinduoduo) {
+                AppHeaderIconButton(Icons.AutoMirrored.Outlined.OpenInNew, "在拼多多 App 打开", onClick = onOpenPinduoduo)
+            }
             AppHeaderIconButton(Icons.Outlined.Refresh, "刷新取件身份码", onClick = { onRefresh(provider) })
         },
         body = { topContentPadding ->

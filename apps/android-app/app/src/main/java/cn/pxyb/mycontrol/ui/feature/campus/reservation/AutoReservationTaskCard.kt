@@ -337,6 +337,8 @@ internal fun AutoTaskCard(
                 AppSecondaryButton(
                     text = if (attemptsExpanded) "收起执行明细" else "查看执行明细（${task.lastAttempts.size} 次）",
                     onClick = { attemptsExpanded = !attemptsExpanded },
+                    height = 36.dp,
+                    compact = true,
                 )
                 if (attemptsExpanded) {
                     AppInsetPanel {

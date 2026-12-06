@@ -429,6 +429,8 @@ internal fun AutoReservationEditDialog(
                     text = "刷新房间目录",
                     onClick = onLoadSpaces,
                     enabled = !spacesLoading,
+                    height = 36.dp,
+                    compact = true,
                 )
             }
 
@@ -471,6 +473,7 @@ internal fun AutoReservationEditDialog(
                         )
                     },
                     modifier = Modifier.fillMaxWidth(),
+                    height = 40.dp,
                 )
             }
 
