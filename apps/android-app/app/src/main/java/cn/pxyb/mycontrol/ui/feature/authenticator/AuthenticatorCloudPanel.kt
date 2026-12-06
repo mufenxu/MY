@@ -78,7 +78,8 @@ fun AuthenticatorCloudPanel(
         } else if (!state.cloudExists) {
           AppButton("启用备份", { begin("enable") }, enabled = !state.busy, modifier = Modifier.fillMaxWidth(), height = 40.dp)
         }
-        if (state.cloudEnabled && managementOpen) {
+        val showManagement = state.cloudEnabled && managementOpen
+        if (showManagement) {
             AppSecondaryButton("导出加密文件", { exportLauncher.launch("MY-authenticator-backup.json") }, enabled = !state.busy, modifier = Modifier.fillMaxWidth(), height = 40.dp)
             AppSecondaryButton("历史备份", { historyOpen = !historyOpen }, enabled = !state.busy && state.history.isNotEmpty(), modifier = Modifier.fillMaxWidth(), height = 40.dp)
             if (historyOpen) {
@@ -88,7 +89,9 @@ fun AuthenticatorCloudPanel(
               }
             }
             AppSecondaryButton("更换恢复密钥并撤销其他设备", { begin("rotate") }, enabled = !state.busy, modifier = Modifier.fillMaxWidth(), height = 40.dp)
-            AppDangerButton("删除云端备份", { dialog = "delete" }, enabled = !state.busy, modifier = Modifier.fillMaxWidth(), height = 40.dp)
+        }
+        if (showManagement || (state.cloudExists && !state.cloudEnabled)) {
+          AppDangerButton("删除云端备份", { dialog = "delete" }, enabled = !state.busy, modifier = Modifier.fillMaxWidth(), height = 40.dp)
         }
       }
       Text("端到端加密 · 服务器只保存密文。请独立保管恢复密钥，以便换机恢复。",

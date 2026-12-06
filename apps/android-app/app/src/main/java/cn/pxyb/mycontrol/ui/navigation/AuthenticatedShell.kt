@@ -1,5 +1,6 @@
 package cn.pxyb.mycontrol.ui.navigation
 
+import android.os.Build
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -338,6 +339,11 @@ internal fun AuthenticatedShell(
     val bottomDockVisible = bottomDockAllowed && !keyboardVisible
     var bottomDockHeightPx by remember { mutableIntStateOf(0) }
     val bottomDockHeight = with(LocalDensity.current) { bottomDockHeightPx.toDp() }
+    val navigationBackdrop = if (!useRail && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        rememberNavigationBackdrop()
+    } else {
+        null
+    }
     val shellFocus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -435,11 +441,12 @@ internal fun AuthenticatedShell(
                 val contentBottom = if (bottomDockAllowed) {
                     maxOf(shellInsets.contentBottom, padding.calculateBottomPadding() + bottomDockHeight)
                 } else shellInsets.contentBottom
+                // 顶部留白跟随页面内容，滚动视口可以延伸到透明状态栏后方。
                 // 键盘逐步覆盖底栏留白，避免先撤掉整块占位、再缩小视口造成反向跳动。
-                val contentPadding = remember(contentBottom, imeInsets) {
+                val contentPadding = remember(shellInsets.navigationTop, contentBottom, imeInsets) {
                     WindowInsets(bottom = contentBottom)
                         .exclude(imeInsets)
-                        .union(WindowInsets(bottom = AppPageBottomSpacing))
+                        .union(WindowInsets(top = shellInsets.navigationTop, bottom = AppPageBottomSpacing))
                 }.asPaddingValues()
                 ProvideAppContentLayout(
                     contentMaxWidth = contentMaxWidthForRoute(currentRoute),
@@ -447,11 +454,9 @@ internal fun AuthenticatedShell(
                         .widthIn(max = contentMaxWidthForRoute(currentRoute))
                         .fillMaxSize()
                         .align(Alignment.TopCenter)
-                        .padding(top = shellInsets.navigationTop)
                         .padding(horizontal = if (isTablet) AppPageHorizontalPadding else 0.dp)
                         .consumeWindowInsets(PaddingValues(
                             start = shellInsets.navigationStart,
-                            top = shellInsets.navigationTop,
                             end = shellInsets.navigationEnd,
                         )),
                 ) {
@@ -478,7 +483,13 @@ internal fun AuthenticatedShell(
                     navController = navController,
                     startDestination = initialRoute,
                     // 键盘只改变页面的测量空间，避免逐帧更新外层共享尺寸并重组导航内容。
-                    modifier = Modifier.fillMaxSize().imePadding(),
+                    modifier = Modifier.fillMaxSize().imePadding().then(
+                        if (bottomDockVisible && navigationBackdrop != null) {
+                            Modifier.recordNavigationBackdrop(navigationBackdrop)
+                        } else {
+                            Modifier
+                        },
+                    ),
                 enterTransition = {
                     if (parentTabForSubScreen(initialState.destination.route, null) == null &&
                         parentTabForSubScreen(targetState.destination.route, null) == null
@@ -832,6 +843,7 @@ internal fun AuthenticatedShell(
                 AppBottomNavigation(
                     selected = primaryTabForRoute(currentRoute) ?: state.selectedTab,
                     onSelect = navigateToTab,
+                    backdrop = navigationBackdrop,
                     modifier = Modifier.onSizeChanged { bottomDockHeightPx = it.height },
                     assistant = if (state.assistantButtonVisible && !state.assistantOpen && !settingsOpen) ({
                         AssistantDockButton(expanded = isTablet, onOpen = viewModel::openAssistant)

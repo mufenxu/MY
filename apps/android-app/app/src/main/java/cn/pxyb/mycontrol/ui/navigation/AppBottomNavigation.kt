@@ -1,31 +1,48 @@
 package cn.pxyb.mycontrol.ui.navigation
 
+import android.os.Build
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cn.pxyb.mycontrol.ui.components.interaction.pressFeedback
@@ -34,12 +51,13 @@ import cn.pxyb.mycontrol.ui.theme.AppHaptics
 import cn.pxyb.mycontrol.ui.theme.ColorTokens
 import cn.pxyb.mycontrol.ui.theme.MotionTokens
 import cn.pxyb.mycontrol.ui.theme.isAppInDarkTheme
+import kotlin.math.roundToInt
 
-// 紧凑胶囊底栏：54dp 高（项 48dp 保住触控热区）+ 实色表面，选中用浅主色胶囊而非整格实心块。
+// 紧凑浮动底栏：54dp 高，项 48dp 保住触控热区。
 // 宽度按「可用空间均分」算，助手位恒定预留：开关助手时胶囊宽度一个 dp 都不变，只改居中位置。
 // 手机不再设上界（360dp 屏 = 4×65 + 6 = 266dp），只有平板给项宽封顶 104dp（422dp）。
-private val NavBarShape = RoundedCornerShape(27.dp)
-private val NavItemShape = RoundedCornerShape(24.dp)
+private val NavBarShape = RoundedCornerShape(50)
+private val NavItemShape = RoundedCornerShape(50)
 private val NavBarInnerPadding = 3.dp
 private val NavItemMinHeight = 48.dp
 private val NavItemWidthExpanded = 104.dp
@@ -60,6 +78,7 @@ internal fun AppBottomNavigation(
     onSelect: (MainTab) -> Unit,
     modifier: Modifier = Modifier,
     assistant: (@Composable () -> Unit)? = null,
+    backdrop: NavigationBackdrop? = null,
 ) {
     val expanded = LocalAdaptiveWindow.current.isTabletOrExpanded
     BoxWithConstraints(
@@ -88,6 +107,7 @@ internal fun AppBottomNavigation(
                 expanded = expanded,
                 onSelect = onSelect,
                 itemWidth = itemWidth,
+                backdrop = backdrop,
             )
             assistant?.invoke()
         }
@@ -100,10 +120,73 @@ private fun NavigationBarSurface(
     expanded: Boolean,
     onSelect: (MainTab) -> Unit,
     itemWidth: Dp,
+    backdrop: NavigationBackdrop?,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
     val dark = isAppInDarkTheme()
+    val useGlass = backdrop != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val rim = if (useGlass) {
+        Brush.linearGradient(
+            0f to Color.White.copy(alpha = if (dark) 0.38f else 0.95f),
+            0.45f to colors.outlineVariant.copy(alpha = if (dark) 0.42f else 0.60f),
+            1f to Color.White.copy(alpha = if (dark) 0.32f else 0.82f),
+        )
+    } else {
+        SolidColor(if (dark) Color.White.copy(alpha = 0.09f) else colors.outlineVariant.copy(alpha = 0.75f))
+    }
+    val indicatorFill = if (useGlass) {
+        Brush.verticalGradient(
+            listOf(
+                colors.primaryContainer.copy(alpha = if (dark) 0.64f else 0.48f),
+                colors.primaryContainer.copy(alpha = if (dark) 0.47f else 0.76f),
+            ),
+        )
+    } else {
+        SolidColor(colors.primaryContainer)
+    }
+    val selectedIndex = appNavigationTabs.indexOfFirst { it.tab == selected }.coerceAtLeast(0)
+    val itemWidthPx = with(LocalDensity.current) { itemWidth.roundToPx() }
+    val direction = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1f else -1f
+    val haptics = LocalHapticFeedback.current
+    val selectTab by rememberUpdatedState(onSelect)
+    val interactions = remember { appNavigationTabs.map { MutableInteractionSource() } }
+    val pressed by key(selectedIndex) { interactions[selectedIndex].collectIsPressedAsState() }
+    var dragIndex by remember(selectedIndex, itemWidthPx, direction) { mutableFloatStateOf(Float.NaN) }
+    val dragging = !dragIndex.isNaN()
+    val indicatorIndex by animateFloatAsState(
+        targetValue = if (dragging) dragIndex else selectedIndex.toFloat(),
+        animationSpec = if (dragging) snap() else MotionTokens.navigationTween(),
+        label = "nav-indicator-index",
+    )
+    val lifted = useGlass && (pressed || dragging)
+    val lift by animateFloatAsState(
+        targetValue = if (lifted) 1f else 0f,
+        animationSpec = if (lifted) MotionTokens.pressTween() else MotionTokens.BouncySpring,
+        label = "nav-indicator-lift",
+    )
+    val dragGesture = if (useGlass && itemWidthPx > 0) {
+        Modifier.pointerInput(selectedIndex, itemWidthPx, direction, haptics) {
+            detectHorizontalDragGestures(
+                onDragStart = { dragIndex = selectedIndex.toFloat() },
+                onHorizontalDrag = { _, amount ->
+                    dragIndex = (dragIndex + direction * amount / itemWidthPx)
+                        .coerceIn(0f, appNavigationTabs.lastIndex.toFloat())
+                },
+                onDragEnd = {
+                    val targetIndex = dragIndex.roundToInt()
+                    dragIndex = Float.NaN
+                    if (targetIndex != selectedIndex) {
+                        AppHaptics.tick(haptics)
+                        selectTab(appNavigationTabs[targetIndex].tab)
+                    }
+                },
+                onDragCancel = { dragIndex = Float.NaN },
+            )
+        }
+    } else {
+        Modifier
+    }
     Box(
         modifier = modifier
             .width(itemWidth * appNavigationTabs.size + NavBarInnerPadding * 2)
@@ -122,31 +205,57 @@ private fun NavigationBarSurface(
                 },
             )
             .clip(NavBarShape)
-            .background(colors.surface)
-            .border(
-                width = NavHairlineWidth,
-                color = if (dark) Color.White.copy(alpha = 0.09f) else colors.outlineVariant.copy(alpha = 0.75f),
-                shape = NavBarShape,
-            )
-            .padding(NavBarInnerPadding),
+            .then(if (useGlass) Modifier else Modifier.background(colors.surface))
+            .border(NavHairlineWidth, rim, NavBarShape),
     ) {
-        val indicatorOffset by animateDpAsState(
-            targetValue = itemWidth * appNavigationTabs.indexOfFirst { it.tab == selected }.coerceAtLeast(0),
-            animationSpec = MotionTokens.navigationTween(), label = "nav-indicator-offset",
-        )
-        Box(Modifier.matchParentSize()) {
-            Box(
-                Modifier
-                    .offset(x = indicatorOffset)
-                    .width(itemWidth)
-                    .fillMaxHeight()
-                    .clip(NavItemShape)
-                    .background(colors.primaryContainer),
+        if (backdrop != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            BottomNavigationGlass(
+                backdrop = backdrop,
+                surface = colors.surface,
+                background = colors.background,
+                dark = dark,
+                modifier = Modifier.matchParentSize(),
             )
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            appNavigationTabs.forEach { item ->
-                BottomNavigationItem(item, selected == item.tab, expanded, itemWidth) { onSelect(item.tab) }
+        Box(Modifier.padding(NavBarInnerPadding)) {
+            Box(Modifier.matchParentSize()) {
+                Box(
+                    Modifier
+                        .offset {
+                            val index = if (dragIndex.isNaN()) indicatorIndex else dragIndex
+                            IntOffset((itemWidthPx * index).roundToInt(), 0)
+                        }
+                        .width(itemWidth)
+                        .fillMaxHeight()
+                        .graphicsLayer {
+                            scaleX = 1f + 0.06f * lift
+                            scaleY = 1f + 0.04f * lift
+                        }
+                        .background(indicatorFill, NavItemShape)
+                        .then(
+                            if (useGlass) {
+                                Modifier.border(NavHairlineWidth, Color.White.copy(alpha = if (dark) 0.20f else 0.64f), NavItemShape)
+                            } else {
+                                Modifier
+                            },
+                        ),
+                )
+            }
+            Row(
+                modifier = Modifier.selectableGroup(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                appNavigationTabs.forEachIndexed { index, item ->
+                    val isSelected = selected == item.tab
+                    BottomNavigationItem(
+                        item = item,
+                        selected = isSelected,
+                        expanded = expanded,
+                        itemWidth = itemWidth,
+                        interaction = interactions[index],
+                        modifier = if (isSelected) dragGesture else Modifier,
+                    ) { onSelect(item.tab) }
+                }
             }
         }
     }
@@ -158,17 +267,18 @@ private fun BottomNavigationItem(
     selected: Boolean,
     expanded: Boolean,
     itemWidth: Dp,
+    interaction: MutableInteractionSource,
+    modifier: Modifier,
     onClick: () -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
-    val interaction = remember { MutableInteractionSource() }
     val colors = MaterialTheme.colorScheme
     // 选中项是浅主色胶囊，前景用主色即保证对比度，不再是白字压深色实心块。
     val foreground by animateColorAsState(
         if (selected) colors.primary else colors.onSurfaceVariant,
         tween(MotionTokens.DurationShort), label = "nav-foreground",
     )
-    val itemModifier = Modifier.width(itemWidth).heightIn(min = NavItemMinHeight)
+    val itemModifier = modifier.width(itemWidth).heightIn(min = NavItemMinHeight)
             .pressFeedback(interaction)
             .clip(NavItemShape)
             .selectable(selected = selected, role = Role.Tab,
