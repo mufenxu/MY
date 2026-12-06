@@ -2,7 +2,6 @@ package cn.pxyb.mycontrol.ui
 
 import android.annotation.SuppressLint
 import android.app.Activity
-import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -81,8 +80,6 @@ import cn.pxyb.mycontrol.ui.components.button.AppSecondaryButton
 import cn.pxyb.mycontrol.ui.components.dialog.AppDialog
 import cn.pxyb.mycontrol.ui.components.feedback.AppFeedbackBanner
 import cn.pxyb.mycontrol.ui.components.feedback.AppErrorState
-import cn.pxyb.mycontrol.ui.feature.pickup.PickupIdentityCodeScreen
-import cn.pxyb.mycontrol.ui.feature.pickup.PickupIdentityProvider
 import cn.pxyb.mycontrol.ui.theme.MYControlTheme
 import cn.pxyb.mycontrol.ui.theme.isAppInDarkTheme
 import cn.pxyb.mycontrol.util.authenticateDevice
@@ -170,7 +167,6 @@ internal fun LoginBotChallengeDialog(onDismiss: () -> Unit, onVerified: (String)
 
 class PlatformWebActivity : ComponentActivity() {
 
-    private val showingPickupCodes by lazy { intent.getBooleanExtra(EXTRA_PICKUP_CODES, false) }
     private var webViewInstance: WebView? = null
     private val sessionStore by lazy { SessionStore(this) }
     private var webOwner: String? = null
@@ -246,39 +242,21 @@ class PlatformWebActivity : ComponentActivity() {
             MYControlTheme(darkTheme = dark) {
                 Box(Modifier.fillMaxSize()) {
                     if (webPrepared) {
-                        val webContent: @Composable (PickupIdentityProvider?) -> Unit = { provider ->
-                            key(provider) {
-                                PlatformWebScreen(
-                                    initialUrl = provider?.entryUrl ?: initialUrl,
-                                    initialTitle = initialTitle,
-                                    trustedDownloadUrl = trustedDownloadUrl,
-                                    initialCookies = initialCookies,
-                                    autoLogin = autoLogin,
-                                    webDownloadSupport = webDownloadSupport,
-                                    pickupProvider = provider,
-                                    onFinish = ::finish,
-                                    onWebViewCreated = {
-                                        webViewInstance = it
-                                        it.visibility = if (webUnlocked) View.VISIBLE else View.INVISIBLE
-                                    },
-                                    onPickupWebViewReleased = ::releaseWebView,
-                                    onShowFileChooser = ::showFileChooser,
-                                    onConfirmLogin = if (
-                                        intent.getBooleanExtra(EXTRA_CHAOXING_LOGIN, false) && initialUrl == "https://i.chaoxing.com"
-                                    ) ::completeChaoxingLogin else null,
-                                )
-                            }
-                        }
-                        if (showingPickupCodes) {
-                            PickupIdentityCodeScreen(
-                                onBack = ::goBackOrFinish,
-                                onRefresh = { webViewInstance?.loadUrl(it.entryUrl) },
-                                onOpenPinduoduo = ::openPinduoduoIdentityCode,
-                                webContent = webContent,
-                            )
-                        } else {
-                            webContent(null)
-                        }
+                        PlatformWebScreen(
+                            initialUrl = initialUrl,
+                            initialTitle = initialTitle,
+                            trustedDownloadUrl = trustedDownloadUrl,
+                            initialCookies = initialCookies,
+                            autoLogin = autoLogin,
+                            webDownloadSupport = webDownloadSupport,
+                            onFinish = { finish() },
+                            onWebViewCreated = {
+                                webViewInstance = it
+                                it.visibility = if (webUnlocked) View.VISIBLE else View.INVISIBLE
+                            },
+                            onShowFileChooser = ::showFileChooser,
+                            onConfirmLogin = if (intent.getBooleanExtra(EXTRA_CHAOXING_LOGIN, false) && initialUrl == "https://i.chaoxing.com") ::completeChaoxingLogin else null,
+                        )
                     }
                     if (!webUnlocked) {
                         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -462,7 +440,13 @@ class PlatformWebActivity : ComponentActivity() {
         if (::webDownloadSupport.isInitialized) webDownloadSupport.close()
         filePathCallback?.onReceiveValue(null)
         filePathCallback = null
-        if (!showingPickupCodes) webViewInstance?.let(::releaseWebView)
+        webViewInstance?.let { wv ->
+            (wv.parent as? ViewGroup)?.removeView(wv)
+            wv.stopLoading()
+            wv.clearHistory()
+            wv.destroy()
+        }
+        webViewInstance = null
         val uploadsDirectory = uploadCacheDirectory
         val pendingWork = lifecycleScope.coroutineContext[Job]
         webIoScope.launch {
@@ -477,29 +461,6 @@ class PlatformWebActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    private fun releaseWebView(view: WebView) {
-        if (webViewInstance === view) webViewInstance = null
-        (view.parent as? ViewGroup)?.removeView(view)
-        view.stopLoading()
-        view.clearHistory()
-        view.destroy()
-    }
-
-    private fun goBackOrFinish() {
-        val view = webViewInstance
-        if (view?.canGoBack() == true) view.goBack() else finish()
-    }
-
-    private fun openPinduoduoIdentityCode() {
-        val link = Uri.parse("pinduoduo://com.xunmeng.pinduoduo/mdkd/package?tab=ID_CODE")
-        val intent = Intent(Intent.ACTION_VIEW, link).setPackage("com.xunmeng.pinduoduo")
-        try {
-            startActivity(intent)
-        } catch (_: ActivityNotFoundException) {
-            Toast.makeText(this, "请安装或更新拼多多 App 后再打开身份码。", Toast.LENGTH_SHORT).show()
-        }
-    }
-
     override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
         if (event.flags and (android.view.MotionEvent.FLAG_WINDOW_IS_OBSCURED or android.view.MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED) != 0) return true
         return super.dispatchTouchEvent(event)
@@ -510,7 +471,6 @@ class PlatformWebActivity : ComponentActivity() {
         const val EXTRA_TITLE = "extra_title"
         const val RESULT_CHAOXING_SESSION = "chaoxing_login_session"
         private const val EXTRA_CHAOXING_LOGIN = "chaoxing_login"
-        private const val EXTRA_PICKUP_CODES = "extra_pickup_codes"
         private const val EXTRA_TRUSTED_DOWNLOAD_URL = "extra_trusted_download_url"
         private const val EXTRA_INITIAL_COOKIE_URLS = "extra_initial_cookie_urls"
         private const val EXTRA_INITIAL_COOKIE_VALUES = "extra_initial_cookie_values"
@@ -523,9 +483,6 @@ class PlatformWebActivity : ComponentActivity() {
 
         fun createChaoxingLoginIntent(context: Context): Intent =
             createIntent(context, "https://i.chaoxing.com", "连接学习通").putExtra(EXTRA_CHAOXING_LOGIN, true)
-
-        internal fun createPickupCodeIntent(context: Context): Intent =
-            Intent(context, PlatformWebActivity::class.java).putExtra(EXTRA_PICKUP_CODES, true)
 
         fun createIntent(
             context: Context,
@@ -565,10 +522,8 @@ private fun PlatformWebScreen(
     initialCookies: List<PlatformWebCookie>,
     autoLogin: ExternalApplicationAutoLogin?,
     webDownloadSupport: PlatformWebDownloadSupport,
-    pickupProvider: PickupIdentityProvider?,
     onFinish: () -> Unit,
     onWebViewCreated: (WebView) -> Unit,
-    onPickupWebViewReleased: (WebView) -> Unit,
     onShowFileChooser: (
         ValueCallback<Array<Uri>>?,
         WebChromeClient.FileChooserParams,
@@ -588,7 +543,7 @@ private fun PlatformWebScreen(
     val pageScope = rememberCoroutineScope()
     var loginFooterHeight by remember { mutableStateOf(0.dp) }
 
-    BackHandler(enabled = pickupProvider == null) {
+    BackHandler {
         if (webView?.canGoBack() == true) {
             webView?.goBack()
         } else {
@@ -596,25 +551,21 @@ private fun PlatformWebScreen(
         }
     }
 
-    val webInsets = if (pickupProvider == null) {
-        // 动画期间保持网页视口高度，结束后更新，避免后台逐帧重排。
-        Modifier.statusBarsPadding()
-            .navigationBarsPadding()
-            .windowInsetsPadding(WindowInsets.imeAnimationSource)
-    } else {
-        Modifier
-    }
     Surface(
         modifier = Modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background,
     ) {
         Box(
-            modifier = Modifier.fillMaxSize().then(webInsets),
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                // 动画期间保持网页视口高度，结束后更新，避免后台逐帧重排。
+                .windowInsetsPadding(WindowInsets.imeAnimationSource),
         ) {
             // 1. 原生全屏沉浸 WebView 容器
             AndroidView(
                 modifier = Modifier.fillMaxSize().padding(bottom = if (onConfirmLogin != null) loginFooterHeight else 0.dp),
-                onRelease = { if (pickupProvider != null) onPickupWebViewReleased(it) },
                 update = { view ->
                     if (view.settings.textZoom != webTextZoom) view.settings.textZoom = webTextZoom
                 },
@@ -664,30 +615,12 @@ private fun PlatformWebScreen(
                             WebView.setWebContentsDebuggingEnabled(true)
                         }
 
-                        if (pickupProvider == null) webDownloadSupport.attachTo(this, trustedDownloadUrl)
+                        webDownloadSupport.attachTo(this, trustedDownloadUrl)
 
                         webViewClient = object : WebViewClient() {
-                            private var sawPinduoduoLogin = false
-                            private var restoredPinduoduoEntry = false
-
                             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                                if (pickupProvider == null) webDownloadSupport.closeMessagePort()
+                                webDownloadSupport.closeMessagePort()
                                 super.onPageStarted(view, url, favicon)
-                                if (pickupProvider != null) {
-                                    val page = url?.let(Uri::parse)
-                                    if (page == null || !pickupProvider.allowsNavigation(page)) {
-                                        view?.stopLoading()
-                                        pageLoading = false
-                                        pageError = "取件网页跳转到了未受支持的地址。"
-                                        retryUrl = initialUrl
-                                        return
-                                    }
-                                    if (pickupProvider == PickupIdentityProvider.Pinduoduo &&
-                                        page.host == "m.pinduoduo.net" && page.path == "/login.html"
-                                    ) {
-                                        sawPinduoduoLogin = true
-                                    }
-                                }
                                 pageLoading = true
                                 loadProgress = 0f
                                 pageError = null
@@ -700,25 +633,13 @@ private fun PlatformWebScreen(
                                     pageLoading = false
                                     return
                                 }
-                                if (pickupProvider == PickupIdentityProvider.Pinduoduo &&
-                                    sawPinduoduoLogin && !restoredPinduoduoEntry &&
-                                    view != null && url != null && view.url == url
-                                ) {
-                                    val page = Uri.parse(url)
-                                    if (page.host == "m.pinduoduo.net" && page.path == "/index.html") {
-                                        // 官方验证有时返回首页。只补一次跳转，避免与登录页反复互跳。
-                                        restoredPinduoduoEntry = true
-                                        view.loadUrl(initialUrl)
-                                        return
-                                    }
-                                }
-                                if (pickupProvider == null) view?.let(webDownloadSupport::connectImageDownloadPort)
+                                view?.let(webDownloadSupport::connectImageDownloadPort)
                                 if (shouldRestoreInitialHash(initialUrl, url, restoredInitialHash)) {
                                     restoredInitialHash = true
                                     view?.loadUrl(initialUrl)
                                     return
                                 }
-                                if (pickupProvider == null && autoLogin != null && isAutoLoginPage(url, autoLogin.loginUrl, autoLogin.allowInsecure)) {
+                                if (autoLogin != null && isAutoLoginPage(url, autoLogin.loginUrl, autoLogin.allowInsecure)) {
                                     view?.evaluateJavascript(
                                         buildAutoLoginScript(autoLogin),
                                         null,
@@ -730,10 +651,6 @@ private fun PlatformWebScreen(
                             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                                 val uri = request?.url ?: return false
                                 val scheme = uri.scheme?.lowercase() ?: return false
-                                if (pickupProvider != null) {
-                                    return scheme != "https" ||
-                                        (request.isForMainFrame && !pickupProvider.allowsNavigation(uri))
-                                }
                                 if (scheme == "http" || scheme == "https") {
                                     return false // 在当前 WebView 内部直接加载
                                 }
@@ -766,7 +683,6 @@ private fun PlatformWebScreen(
                                 filePathCallback: ValueCallback<Array<Uri>>?,
                                 fileChooserParams: WebChromeClient.FileChooserParams?,
                             ): Boolean {
-                                if (pickupProvider != null) return false
                                 val params = fileChooserParams ?: return false
                                 return onShowFileChooser(filePathCallback, params)
                             }

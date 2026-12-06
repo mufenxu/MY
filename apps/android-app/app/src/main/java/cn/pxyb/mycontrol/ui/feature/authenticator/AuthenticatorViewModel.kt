@@ -1,6 +1,7 @@
 package cn.pxyb.mycontrol.ui.feature.authenticator
 
 import android.app.Application
+import android.security.keystore.UserNotAuthenticatedException
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import cn.pxyb.mycontrol.AppSessionLifecycle
@@ -29,6 +30,7 @@ data class AuthenticatorUiState(
   val pending: Boolean = false,
   val devices: Int = 0,
   val needsReauthentication: Boolean = false,
+  val cloudRecoveryRequired: Boolean = false,
   val history: List<VaultHistory> = emptyList(),
 )
 
@@ -65,18 +67,23 @@ class AuthenticatorViewModel(application: Application) : AndroidViewModel(applic
     generation++
     if (processing) job?.cancel()
     mutableState.value.entries.forEach { it.secret.fill(0) }
-    mutableState.update { it.copy(locked = true, entries = emptyList(), message = null, error = null) }
+    mutableState.update { it.copy(locked = true, entries = emptyList(), message = null, error = null, cloudRecoveryRequired = false) }
   }
   fun leave() { visible = false; lock(); job?.cancel() }
   fun newRecoveryCode(): String {
     val key = AuthenticatorVault.randomKey()
     return try { AuthenticatorVault.recoveryCode(key) } finally { key.fill(0) }
   }
-  fun addFromUri(uri: String, authorize: suspend () -> Boolean) = add(authorize) { Authenticator.parseOtpAuthUri(uri) }
+  fun addFromUri(uri: String, authorize: suspend () -> Boolean) =
+    add(authorize, reuseUnlock = true) { Authenticator.parseOtpAuthUri(uri) }
   fun addManual(issuer: String, account: String, secret: String, authorize: suspend () -> Boolean) = add(authorize) {
     Authenticator.createEntry(issuer = issuer, account = account, secret = Authenticator.decodeBase32(secret))
   }
-  private fun add(authorize: suspend () -> Boolean, parse: () -> AuthenticatorEntry) = perform(authorize) { store, owner, entries ->
+  private fun add(
+    authorize: suspend () -> Boolean,
+    reuseUnlock: Boolean = false,
+    parse: () -> AuthenticatorEntry,
+  ) = perform(authorize, reuseUnlock = reuseUnlock) { store, owner, entries ->
     val entry = parse()
     if (entries.any { it.issuer.equals(entry.issuer, true) && it.account.equals(entry.account, true) && it.secret.contentEquals(entry.secret) }) {
       entry.secret.fill(0); error("该验证器条目已存在。")
@@ -114,7 +121,27 @@ class AuthenticatorViewModel(application: Application) : AndroidViewModel(applic
       sync(store, owner, entries, cloud)
     } finally { master.fill(0); recovery.fill(0) }
   }
-  fun restore(code: String, authorize: suspend () -> Boolean, passkey: suspend (String) -> String) = perform(authorize, passkey) { store, owner, entries ->
+  fun restoreFromCloud(authorize: suspend () -> Boolean) = perform(authorize, reuseUnlock = true) { store, owner, entries ->
+    val cloud = store.readCloud()
+    val remote = requireNotNull(api.authenticatorVault().optJSONObject("vault")) { "账号尚无云端备份。" }
+    if (cloud == null || cloud.getString("vaultId") != remote.getString("vaultId") ||
+      cloud.getInt("keyVersion") != remote.getInt("keyVersion")) {
+      mutableState.update { it.copy(cloudExists = true, cloudRecoveryRequired = true) }
+      entries
+    } else {
+      val restored = sync(store, owner, entries, cloud, remote)
+      mutableState.update { if (it.pending) it else it.copy(message = "已从云端恢复。") }
+      restored
+    }
+  }
+  fun dismissCloudRecovery() {
+    mutableState.update { it.copy(cloudRecoveryRequired = false) }
+  }
+  fun restoreWithRecoveryKey(
+    code: String,
+    authorize: suspend () -> Boolean,
+    passkey: suspend (String) -> String,
+  ) = perform(authorize, passkey, reuseUnlock = true) { store, owner, entries ->
     val remote = requireNotNull(api.authenticatorVault().optJSONObject("vault")) { "账号尚无云端备份。" }
     val recovery = AuthenticatorVault.recoveryKey(code)
     val master = try { AuthenticatorVault.unwrap(recovery, owner, remote) } finally { recovery.fill(0) }
@@ -133,7 +160,7 @@ class AuthenticatorViewModel(application: Application) : AndroidViewModel(applic
       } finally { recovered.forEach { it.secret.fill(0) } }
     } finally { master.fill(0) }
   }
-  fun restoreHistory(revision: Int, authorize: suspend () -> Boolean) = perform(authorize) { store, owner, entries ->
+  fun restoreHistory(revision: Int, authorize: suspend () -> Boolean) = perform(authorize, reuseUnlock = true) { store, owner, entries ->
     val cloud = requireNotNull(store.readCloud())
     val remote = api.authenticatorVault("/history/$revision").getJSONObject("vault")
     require(remote.getString("vaultId") == cloud.getString("vaultId") && remote.getInt("keyVersion") == cloud.getInt("keyVersion")) { "历史备份密钥版本不匹配。" }
@@ -228,7 +255,13 @@ class AuthenticatorViewModel(application: Application) : AndroidViewModel(applic
     }
     return result.values.map { it.copy(secret = it.secret.copyOf()) }
   }
-  private suspend fun sync(store: AuthenticatorStore, owner: String, localEntries: List<AuthenticatorEntry>, cloud: JSONObject): List<AuthenticatorEntry> {
+  private suspend fun sync(
+    store: AuthenticatorStore,
+    owner: String,
+    localEntries: List<AuthenticatorEntry>,
+    cloud: JSONObject,
+    remoteVault: JSONObject? = null,
+  ): List<AuthenticatorEntry> {
     var entries = localEntries
     mutableState.update { it.copy(cloudEnabled = true, pending = cloud.optBoolean("dirty"), needsReauthentication = cloud.getInt("revision") == 0 || cloud.optBoolean("rotating"), lastSyncedAt = cloud.optLong("lastSyncedAt")) }
     if (!online()) {
@@ -237,7 +270,7 @@ class AuthenticatorViewModel(application: Application) : AndroidViewModel(applic
     }
     val master = AuthenticatorVault.decode(cloud.getString("master"))
     try {
-      val remote = api.authenticatorVault().optJSONObject("vault")
+      val remote = remoteVault ?: api.authenticatorVault().optJSONObject("vault")
       var result: JSONObject? = null
       val pending = cloud.optJSONObject("pendingUpload")
       if (remote != null && pending != null && remote.optString("operationId") == pending.getString("operationId")) {
@@ -282,7 +315,7 @@ class AuthenticatorViewModel(application: Application) : AndroidViewModel(applic
       return entries
     } finally { master.fill(0) }
   }
-  private fun perform(authorize: suspend () -> Boolean, passkey: (suspend (String) -> String)? = null,
+  private fun perform(authorize: suspend () -> Boolean, passkey: (suspend (String) -> String)? = null, reuseUnlock: Boolean = false,
     action: suspend (AuthenticatorStore, String, List<AuthenticatorEntry>) -> List<AuthenticatorEntry>) {
     if (!visible || mutableState.value.busy) return
     mutableState.update { it.copy(busy = true, error = null, message = null) }
@@ -298,7 +331,20 @@ class AuthenticatorViewModel(application: Application) : AndroidViewModel(applic
           val challenge = api.auth.beginPasskeyReauthentication()
           api.auth.completePasskeyReauthentication(challenge.challengeId, passkey(challenge.optionsJson))
         }
-        if (!authorize() || !visible || !AppSessionLifecycle.isForeground) return@launch
+        if (!visible || !AppSessionLifecycle.isForeground) return@launch
+        val unlockGeneration = generation
+        val canReuseUnlock = reuseUnlock && !mutableState.value.locked
+        val alreadyAuthenticated = canReuseUnlock && withContext(Dispatchers.IO) {
+          try {
+            store.requireAuthentication()
+            true
+          } catch (_: UserNotAuthenticatedException) {
+            false
+          }
+        }
+        if (canReuseUnlock && unlockGeneration != generation) return@launch
+        if ((!alreadyAuthenticated && !authorize()) || !visible || !AppSessionLifecycle.isForeground ||
+          (alreadyAuthenticated && unlockGeneration != generation)) return@launch
         val operation = generation
         processing = true
         api.withRequestMetadata(allowCache = false) {
@@ -325,7 +371,7 @@ class AuthenticatorViewModel(application: Application) : AndroidViewModel(applic
   }
   private fun userMessage(error: Throwable): String = when (error) {
     is AEADBadTagException -> "恢复密钥不正确，或备份完整性校验失败。"
-    is android.security.keystore.UserNotAuthenticatedException -> "身份验证已过期，请解锁后重新同步。"
+    is UserNotAuthenticatedException -> "设备验证已过期，请重试。"
     is ApiException -> when (error.code) {
       "PASSKEY_UNAVAILABLE" -> "请先在账号安全中添加 Passkey，并独立保存平台登录恢复码。"
       "REAUTHENTICATION_REQUIRED" -> "账号二次验证已过期，请重新授权后重试。"

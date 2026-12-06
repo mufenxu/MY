@@ -1,94 +1,257 @@
 package cn.pxyb.mycontrol.ui.feature.pickup
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.net.Uri
-import androidx.compose.foundation.layout.Box
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imeAnimationSource
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.OpenInNew
-import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.QrCode
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import cn.pxyb.mycontrol.ui.components.filter.AppSegmentedControl
-import cn.pxyb.mycontrol.ui.components.layout.AppHeaderIconButton
-import cn.pxyb.mycontrol.ui.components.layout.AppPageHorizontalPadding
-import cn.pxyb.mycontrol.ui.components.layout.AppPageTopSpacing
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import cn.pxyb.mycontrol.R
+import cn.pxyb.mycontrol.ui.components.button.AppSecondaryButton
+import cn.pxyb.mycontrol.ui.components.display.AppDivider
+import cn.pxyb.mycontrol.ui.components.display.AppGroupedCard
+import cn.pxyb.mycontrol.ui.components.display.AppStatusBadge
+import cn.pxyb.mycontrol.ui.components.display.AppStatusSemantic
+import cn.pxyb.mycontrol.ui.components.feedback.LocalAppFeedback
 import cn.pxyb.mycontrol.ui.components.layout.AppSubPage
+import java.time.LocalTime
+import java.time.ZoneId
+import kotlinx.coroutines.delay
+import org.json.JSONObject
 
-internal enum class PickupIdentityProvider(
-    val label: String,
-    val entryUrl: String,
-    private val navigationDomains: Set<String>,
-) {
-    Taobao(
-        "淘宝",
-        "https://pages-fast.m.taobao.com/wow/z/uniapp/1011717/last-mile-fe/end-collect-platform/identity-code",
-        setOf("taobao.com", "tmall.com", "alipay.com", "cainiao.com", "alibaba.com"),
+private data class PickupStation(
+    val name: String,
+    @DrawableRes val icon: Int,
+    val carriers: String,
+    val carrierIcons: List<Int>,
+    val opensAt: LocalTime,
+    val closesAt: LocalTime,
+    val appName: String,
+    val packageName: String,
+    val identityLink: Uri,
+)
+
+private val campusTimeZone = ZoneId.of("Asia/Shanghai")
+
+// 营业时间和站点编号来自河地大几何地图的公开驿站列表。
+private val pickupStations = listOf(
+    PickupStation(
+        name = "菜鸟驿站",
+        icon = R.drawable.pickup_cainiao,
+        carriers = "申通、邮政",
+        carrierIcons = listOf(R.drawable.pickup_carrier_sto, R.drawable.pickup_carrier_ems),
+        opensAt = LocalTime.of(8, 0),
+        closesAt = LocalTime.of(20, 30),
+        appName = "淘宝",
+        packageName = "com.taobao.taobao",
+        identityLink = Uri.parse("tbopen://m.taobao.com/tbopen/index.html").buildUpon()
+            .appendQueryParameter(
+                "h5Url",
+                "https://pages-fast.m.taobao.com/wow/z/uniapp/1100333/last-mile-fe/m-end-school-tab/home" +
+                    "?forceThemis=true&skeleton=true&stationCode=1167066&from=XY&source=ST_SCAN",
+            )
+            .appendQueryParameter("action", "ali.open.nav")
+            .appendQueryParameter("module", "h5")
+            .build(),
     ),
-    Pinduoduo(
-        "拼多多",
-        "https://m.pinduoduo.net/mdkd/package?tab=ID_CODE",
-        setOf("m.pinduoduo.net"),
-    );
+    PickupStation(
+        name = "多多驿站",
+        icon = R.drawable.pickup_pinduoduo,
+        carriers = "极兔、中通、韵达、圆通",
+        carrierIcons = listOf(
+            R.drawable.pickup_carrier_jt,
+            R.drawable.pickup_carrier_zto,
+            R.drawable.pickup_carrier_yunda,
+            R.drawable.pickup_carrier_yto,
+        ),
+        opensAt = LocalTime.of(8, 30),
+        closesAt = LocalTime.of(21, 0),
+        appName = "拼多多",
+        packageName = "com.xunmeng.pinduoduo",
+        identityLink = Uri.parse("pinduoduo://com.xunmeng.pinduoduo/mdkd/package?station_code=A088716769&tab=ID_CODE"),
+    ),
+    PickupStation(
+        name = "顺丰快递",
+        icon = R.drawable.pickup_sf,
+        carriers = "顺丰",
+        carrierIcons = listOf(R.drawable.pickup_carrier_sf),
+        opensAt = LocalTime.of(8, 30),
+        closesAt = LocalTime.of(21, 0),
+        appName = "支付宝",
+        packageName = "com.eg.android.AlipayGphone",
+        identityLink = Uri.parse("alipays://platformapi/startapp").buildUpon()
+            .appendQueryParameter("appId", "2021002184606135")
+            .appendQueryParameter("page", "pages/index/index")
+            .build(),
+    ),
+    PickupStation(
+        name = "京东快递",
+        icon = R.drawable.pickup_jd,
+        carriers = "京东",
+        carrierIcons = listOf(R.drawable.pickup_carrier_jd),
+        opensAt = LocalTime.of(9, 0),
+        closesAt = LocalTime.of(21, 0),
+        appName = "京东",
+        packageName = "com.jingdong.app.mall",
+        identityLink = Uri.parse("openapp.jdmobile://virtual").buildUpon()
+            .appendQueryParameter(
+                "params",
+                JSONObject()
+                    .put("category", "jump")
+                    .put("des", "m")
+                    .put("sourceType", "babel")
+                    .put("sourceValue", "babel-act")
+                    .put("url", "https://convenient-h5.jd.com/identityCode?channel=xueshengjirukou")
+                    .toString(),
+            )
+            .build(),
+    ),
+)
 
-    fun allowsNavigation(uri: Uri): Boolean {
-        val host = uri.host?.lowercase() ?: return false
-        return uri.scheme == "https" && (uri.port == -1 || uri.port == 443) &&
-            navigationDomains.any { host == it || host.endsWith(".$it") }
+@Composable
+internal fun PickupIdentityCodeScreen(contentPadding: PaddingValues, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val feedback = LocalAppFeedback.current
+    val campusTime by produceState(initialValue = LocalTime.now(campusTimeZone)) {
+        while (true) {
+            value = LocalTime.now(campusTimeZone)
+            delay(60_000L - System.currentTimeMillis().mod(60_000L))
+        }
+    }
+    AppSubPage(
+        title = "取件身份码",
+        onBack = onBack,
+        contentPadding = contentPadding,
+    ) {
+        item(key = "pickup-stations") {
+            AppGroupedCard {
+                pickupStations.forEachIndexed { index, station ->
+                    if (index > 0) AppDivider()
+                    PickupStationRow(station, campusTime) {
+                        try {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, station.identityLink).setPackage(station.packageName),
+                            )
+                        } catch (_: ActivityNotFoundException) {
+                            feedback.show("请安装或更新${station.appName}后再打开身份码。", error = true)
+                        } catch (_: SecurityException) {
+                            feedback.show("${station.appName}暂时无法打开此身份码页面。", error = true)
+                        }
+                    }
+                }
+            }
+        }
+        item(key = "pickup-station-note") {
+            Text(
+                "营业时间参考河地大几何地图，顺丰身份码在支付宝小程序中打开。",
+                modifier = Modifier.padding(horizontal = 12.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun PickupIdentityCodeScreen(
-    onBack: () -> Unit,
-    onRefresh: (PickupIdentityProvider) -> Unit,
-    onOpenPinduoduo: () -> Unit,
-    webContent: @Composable (PickupIdentityProvider) -> Unit,
-) {
-    var provider by rememberSaveable { mutableStateOf(PickupIdentityProvider.Taobao) }
-    AppSubPage(
-        title = "取件身份码",
-        onBack = onBack,
-        contentPadding = PaddingValues(),
-        modifier = Modifier.statusBarsPadding()
-            .navigationBarsPadding()
-            .windowInsetsPadding(WindowInsets.imeAnimationSource),
-        actions = {
-            if (provider == PickupIdentityProvider.Pinduoduo) {
-                AppHeaderIconButton(Icons.AutoMirrored.Outlined.OpenInNew, "在拼多多 App 打开", onClick = onOpenPinduoduo)
-            }
-            AppHeaderIconButton(Icons.Outlined.Refresh, "刷新取件身份码", onClick = { onRefresh(provider) })
-        },
-        body = { topContentPadding ->
-            Column(Modifier.fillMaxSize().padding(top = topContentPadding)) {
-                AppSegmentedControl(
-                    options = PickupIdentityProvider.entries,
-                    selected = provider,
-                    onSelect = { provider = it },
-                    label = { it.label },
-                    modifier = Modifier.padding(
-                        horizontal = AppPageHorizontalPadding,
-                        vertical = AppPageTopSpacing,
-                    ),
+private fun PickupStationRow(station: PickupStation, now: LocalTime, onOpen: () -> Unit) {
+    val (status, semantic) = when {
+        now < station.opensAt.minusMinutes(30) || now >= station.closesAt -> "已关闭" to AppStatusSemantic.Neutral
+        now < station.opensAt -> "即将营业" to AppStatusSemantic.Warning
+        now >= station.closesAt.minusMinutes(30) -> "即将关门" to AppStatusSemantic.Warning
+        else -> "营业中" to AppStatusSemantic.Success
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Image(
+            painter = painterResource(station.icon),
+            contentDescription = null,
+            modifier = Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)),
+            contentScale = ContentScale.Crop,
+        )
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    station.name,
+                    modifier = Modifier.align(Alignment.CenterVertically),
+                    style = MaterialTheme.typography.titleMedium,
                 )
-                Box(Modifier.weight(1f).fillMaxWidth()) {
-                    webContent(provider)
-                }
+                AppStatusBadge(
+                    status,
+                    semantic,
+                    modifier = Modifier.align(Alignment.CenterVertically),
+                )
+                Text(
+                    "${station.opensAt}–${station.closesAt}",
+                    modifier = Modifier.align(Alignment.CenterVertically),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    softWrap = false,
+                )
             }
-        },
-    )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Row(
+                    modifier = Modifier.align(Alignment.CenterVertically),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    station.carrierIcons.forEach { icon ->
+                        Image(
+                            painter = painterResource(icon),
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp).clip(CircleShape),
+                            contentScale = ContentScale.Crop,
+                        )
+                    }
+                }
+                Text(
+                    station.carriers,
+                    modifier = Modifier.align(Alignment.CenterVertically),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        AppSecondaryButton(
+            text = "身份码",
+            onClick = onOpen,
+            modifier = Modifier.semantics { contentDescription = "在${station.appName}打开${station.name}身份码" },
+            icon = Icons.Outlined.QrCode,
+            compact = true,
+        )
+    }
 }

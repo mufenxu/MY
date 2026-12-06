@@ -45,6 +45,7 @@ internal object AppRoute {
     const val DailyNews = "daily-news"
     const val Scenes = "scenes"
     const val MediaDownload = "media-download"
+    const val PickupIdentity = "pickup-identity"
     const val ExpenseLedger = "expense-ledger"
     const val ExpenseCalendar = "expense-calendar"
     const val ExpenseMonthDetails = "expense-month-details"
@@ -55,7 +56,7 @@ internal object AppRoute {
 }
 
 internal fun contentMaxWidthForRoute(route: String): Dp = when (route) {
-    AppRoute.DailyNews, AppRoute.EnvReference, AppRoute.ExpenseLedger,
+    AppRoute.DailyNews, AppRoute.EnvReference, AppRoute.PickupIdentity, AppRoute.ExpenseLedger,
     AppRoute.ExpenseCalendar, AppRoute.ExpenseMonthDetails, AppRoute.ExpenseTools,
     AppRoute.ExpenseAccounts, AppRoute.ExpenseAccountDetails, AppRoute.ExpenseReview -> AppReadingContentMaxWidth
     AppRoute.NotificationSettings, AppRoute.LoginSessions, AppRoute.CampusWaterValve, AppRoute.Unicom -> AppFormContentMaxWidth
@@ -126,7 +127,7 @@ internal fun parentTabForSubScreen(route: String?, previousRoute: String?): Main
     AppRoute.Agenda, AppRoute.Study, AppRoute.Energy, AppRoute.Grades, AppRoute.Screenshot,
     AppRoute.Today, AppRoute.Timetable, AppRoute.Campus, AppRoute.Todos,
     AppRoute.FreeClassrooms, AppRoute.Reservation, AppRoute.LibrarySeatReservation,
-    AppRoute.CampusWaterValve, AppRoute.DailyNews, AppRoute.Chaoxing -> MainTab.Overview
+    AppRoute.CampusWaterValve, AppRoute.DailyNews, AppRoute.Chaoxing, AppRoute.PickupIdentity -> MainTab.Overview
     AppRoute.MediaDownload, AppRoute.ExpenseLedger, AppRoute.ExpenseCalendar, AppRoute.ExpenseMonthDetails, AppRoute.ExpenseTools,
     AppRoute.ExpenseAccounts, AppRoute.ExpenseAccountDetails, AppRoute.ExpenseReview -> MainTab.Overview
     else -> null

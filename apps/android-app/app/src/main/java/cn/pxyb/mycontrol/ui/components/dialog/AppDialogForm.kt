@@ -2,8 +2,10 @@ package cn.pxyb.mycontrol.ui.components.dialog
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -15,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import cn.pxyb.mycontrol.ui.components.button.AppDialogDangerButton
 import cn.pxyb.mycontrol.ui.components.button.AppDialogPrimaryButton
 import cn.pxyb.mycontrol.ui.components.button.AppDialogSecondaryButton
+import cn.pxyb.mycontrol.ui.components.layout.AppPageBottomSpacing
 
 @Composable
 fun AppDialogForm(
@@ -42,6 +45,7 @@ fun AppDialogForm(
         title = title,
         subtitle = subtitle,
         size = AppDialogSize.Form,
+        contentPadding = PaddingValues(start = 20.dp, top = 16.dp, end = 20.dp),
         footer = {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -74,7 +78,10 @@ fun AppDialogForm(
         },
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = AppPageBottomSpacing),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             content()

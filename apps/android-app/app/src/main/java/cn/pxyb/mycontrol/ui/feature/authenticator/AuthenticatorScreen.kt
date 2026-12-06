@@ -7,26 +7,19 @@ import cn.pxyb.mycontrol.ui.components.layout.adaptiveGridColumnCount
 import cn.pxyb.mycontrol.ui.components.layout.appContentWidth
 import cn.pxyb.mycontrol.ui.components.layout.appGridItems
 
-import android.Manifest
 import android.content.Context
-import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
-import android.provider.Settings
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -34,18 +27,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.CenterFocusWeak
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.LockClock
 import androidx.compose.material.icons.outlined.Password
 import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Security
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -58,20 +49,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import cn.pxyb.mycontrol.data.Authenticator
 import cn.pxyb.mycontrol.data.AuthenticatorEntry
-import cn.pxyb.mycontrol.ui.components.button.AppSecondaryButton
 import cn.pxyb.mycontrol.ui.components.dialog.AppConfirmDialog
 import cn.pxyb.mycontrol.ui.components.dialog.AppDialogForm
 import cn.pxyb.mycontrol.ui.components.feedback.AppEmptyState
@@ -80,8 +68,8 @@ import cn.pxyb.mycontrol.ui.components.feedback.rememberFeedbackShownAt
 import cn.pxyb.mycontrol.ui.components.input.AppTextField
 import cn.pxyb.mycontrol.ui.components.layout.AppHeaderIconButton
 import cn.pxyb.mycontrol.ui.components.layout.AppPanel
+import cn.pxyb.mycontrol.ui.components.layout.AppScanIcon
 import cn.pxyb.mycontrol.ui.components.layout.AppSubPage
-import cn.pxyb.mycontrol.ui.scanner.QrCameraPreview
 import kotlinx.coroutines.delay
 import cn.pxyb.mycontrol.ui.components.feedback.AppLinearProgressIndicator
 
@@ -91,6 +79,7 @@ fun AuthenticatorScreen(
     contentPadding: PaddingValues,
     onBack: () -> Unit,
     pendingQrUri: String?,
+    onOpenScanner: () -> Unit,
     onAddFromUri: (String) -> Unit,
     onAddManual: (String, String, String) -> Unit,
     onDelete: (String) -> Unit,
@@ -98,6 +87,10 @@ fun AuthenticatorScreen(
     onLock: () -> Unit,
     onLeave: () -> Unit,
     onPendingQrUriConsumed: () -> Unit,
+    onRestoreCloud: () -> Unit,
+    onDismissCloudRecovery: () -> Unit,
+    onRestoreCloudWithKey: (String) -> Unit,
+    onRestoreFile: (Uri, String) -> Unit,
     cloudPanel: @Composable () -> Unit,
 ) {
     val screenContext = LocalContext.current
@@ -108,9 +101,10 @@ fun AuthenticatorScreen(
         activity?.protectAuthenticatorScreen(true)
         onDispose { activity?.protectAuthenticatorScreen(false) }
     }
-    var scannerOpen by remember { mutableStateOf(false) }
     var manualOpen by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<AuthenticatorEntry?>(null) }
+    var backupFile by remember { mutableStateOf<Uri?>(null) }
+    val backupPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { backupFile = it }
     // 提示挂在列表项上，页面级记住出现时间，滚动回收重建后按同一时间点继续倒计时。
     val messageShownAt = rememberFeedbackShownAt(state.message)
     val columns = adaptiveGridColumnCount(
@@ -125,9 +119,9 @@ fun AuthenticatorScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
                 onLock()
-                scannerOpen = false
                 manualOpen = false
                 pendingDelete = null
+                backupFile = null
             }
         }
         lifecycle.addObserver(observer)
@@ -156,20 +150,32 @@ fun AuthenticatorScreen(
     Box(modifier = Modifier.fillMaxSize()) {
         AppSubPage(
             title = "验证器",
-            subtitle = "离线生成 TOTP 动态验证码",
             onBack = onBack,
             contentPadding = contentPadding,
             actions = {
                 AppHeaderIconButton(
-                    icon = Icons.Outlined.QrCodeScanner,
+                    icon = AppScanIcon,
                     contentDescription = "扫码添加验证器",
-                    onClick = { if (state.locked) onUnlock() else scannerOpen = true },
+                    onClick = { if (state.locked) onUnlock() else onOpenScanner() },
                 )
-                Spacer(Modifier.width(6.dp))
                 AppHeaderIconButton(
                     icon = Icons.Outlined.Key,
                     contentDescription = "手动添加验证器",
                     onClick = { if (state.locked) onUnlock() else manualOpen = true },
+                )
+                AppHeaderIconButton(
+                    icon = Icons.Outlined.CloudDownload,
+                    contentDescription = "从云端恢复",
+                    enabled = !state.busy,
+                    onClick = onRestoreCloud,
+                )
+                AppHeaderIconButton(
+                    icon = Icons.Outlined.FolderOpen,
+                    contentDescription = "文件恢复",
+                    enabled = !state.locked && !state.busy,
+                    onClick = {
+                        backupPicker.launch(arrayOf("application/json", "application/octet-stream"))
+                    },
                 )
             },
         ) {
@@ -226,7 +232,7 @@ fun AuthenticatorScreen(
                         detail = "扫描第三方网站提供的 otpauth 二维码，或手动输入 Base32 密钥。",
                         icon = Icons.Outlined.LockClock,
                         actionText = "扫码添加",
-                        onAction = { scannerOpen = true },
+                        onAction = onOpenScanner,
                         secondaryActionText = "手动添加",
                         onSecondaryAction = { manualOpen = true },
                     )
@@ -243,13 +249,28 @@ fun AuthenticatorScreen(
             item(key = "cloud-backup", contentType = "cloud") { cloudPanel() }
         }
 
-        if (scannerOpen) {
-            AuthenticatorScannerOverlay(
-                onCodeDetected = {
-                    scannerOpen = false
-                    onAddFromUri(it)
+        val file = backupFile
+        if (file != null) {
+            AuthenticatorRecoveryDialog(
+                title = "恢复加密文件",
+                subtitle = "请输入该文件对应的恢复密钥。",
+                busy = state.busy,
+                onDismiss = { backupFile = null },
+                onRestore = { code ->
+                    backupFile = null
+                    onRestoreFile(file, code)
                 },
-                onClose = { scannerOpen = false },
+            )
+        } else if (state.cloudRecoveryRequired && !state.locked) {
+            AuthenticatorRecoveryDialog(
+                title = "恢复加密云端备份",
+                subtitle = "此设备缺少对应的解密密钥。请输入恢复密钥以授权本机。",
+                busy = state.busy,
+                onDismiss = onDismissCloudRecovery,
+                onRestore = { code ->
+                    onDismissCloudRecovery()
+                    onRestoreCloudWithKey(code)
+                },
             )
         }
     }
@@ -493,111 +514,23 @@ private fun AuthenticatorManualDialog(
 
 
 @Composable
-private fun AuthenticatorScannerOverlay(
-    onCodeDetected: (String) -> Unit,
-    onClose: () -> Unit,
+private fun AuthenticatorRecoveryDialog(
+    title: String,
+    subtitle: String,
+    busy: Boolean,
+    onDismiss: () -> Unit,
+    onRestore: (String) -> Unit,
 ) {
-    val context = LocalContext.current
-    var cameraGranted by remember {
-        mutableStateOf(
-            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
-                PackageManager.PERMISSION_GRANTED,
-        )
-    }
-    var permissionRequested by remember { mutableStateOf(false) }
-    val permissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission(),
+    var code by remember { mutableStateOf("") }
+    AppDialogForm(
+        title = title,
+        subtitle = subtitle,
+        onDismissRequest = onDismiss,
+        confirmText = "恢复",
+        enabled = code.isNotBlank(),
+        loading = busy,
+        onConfirm = { onRestore(code) },
     ) {
-        cameraGranted = it
-        permissionRequested = true
-    }
-
-    BackHandler(onBack = onClose)
-    LaunchedEffect(Unit) {
-        if (!cameraGranted) permissionLauncher.launch(Manifest.permission.CAMERA)
-    }
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.scrim),
-    ) {
-        if (cameraGranted) {
-            QrCameraPreview(onCodeDetected, Modifier.fillMaxSize())
-            Box(
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .size(248.dp)
-                    .border(2.dp, Color.White.copy(alpha = 0.9f), RoundedCornerShape(18.dp)),
-            )
-        } else {
-            Column(
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .padding(horizontal = 24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Icon(
-                    Icons.Outlined.CenterFocusWeak,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(42.dp),
-                )
-                Text(
-                    text = "需要相机权限才能扫描验证器二维码",
-                    color = Color.White,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                AppSecondaryButton(
-                    text = "重新授权",
-                    onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) },
-                )
-                if (permissionRequested) {
-                    AppSecondaryButton(
-                        text = "打开系统设置",
-                        onClick = {
-                            context.startActivity(
-                                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                                    data = Uri.parse("package:${context.packageName}")
-                                },
-                            )
-                        },
-                    )
-                }
-            }
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            AppHeaderIconButton(
-                icon = Icons.AutoMirrored.Outlined.ArrowBack,
-                contentDescription = "返回",
-                onClick = onClose,
-                iconTint = Color.White,
-                containerColor = Color.Black.copy(alpha = 0.46f),
-                borderColor = Color.White.copy(alpha = 0.20f),
-            )
-            Text(
-                text = "扫描验证器二维码",
-                color = Color.White,
-                fontWeight = FontWeight.Bold,
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.padding(start = 12.dp),
-            )
-        }
-
-        Text(
-            text = "将网站提供的 otpauth 二维码放入取景框",
-            color = Color.White,
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(horizontal = 20.dp, vertical = 28.dp),
-        )
+        AppTextField(value = code, onValueChange = { code = it.take(100) }, label = "恢复密钥", isPassword = true)
     }
 }

@@ -43,7 +43,6 @@ import cn.pxyb.mycontrol.data.ApiException
 import cn.pxyb.mycontrol.data.ExternalApplicationLaunch
 import cn.pxyb.mycontrol.data.HomeQuickAction
 import cn.pxyb.mycontrol.data.TodoTask
-import cn.pxyb.mycontrol.ui.PlatformWebActivity
 import cn.pxyb.mycontrol.ui.components.dialog.AppConfirmDialog
 import cn.pxyb.mycontrol.ui.components.display.AppActionRow
 import cn.pxyb.mycontrol.ui.components.feedback.AppFeedbackBanner
@@ -88,6 +87,7 @@ fun OverviewScreen(
     onOpenWaterValve: () -> Unit = {},
     onOpenAccountManagement: () -> Unit = {},
     onOpenMediaDownload: () -> Unit = {},
+    onOpenPickupIdentity: () -> Unit = {},
     onOpenExpenseLedger: () -> Unit = {},
     onOpenTodo: (TodoTask) -> Unit,
     onSetTodoCompleted: (String, Boolean, () -> Unit) -> Unit,
@@ -265,7 +265,7 @@ fun OverviewScreen(
                     AppActionRow(
                         title = "取件身份码",
                         icon = Icons.Outlined.LocalShipping,
-                        onClick = { context.startActivity(PlatformWebActivity.createPickupCodeIntent(context)) },
+                        onClick = onOpenPickupIdentity,
                     )
                 }
             }

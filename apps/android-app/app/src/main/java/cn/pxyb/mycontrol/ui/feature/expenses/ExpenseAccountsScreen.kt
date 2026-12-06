@@ -358,8 +358,10 @@ private fun ExpenseAccountForm(
   val close = { ledger.clearFeedback(); onClose() }
   AppDialog(title = if (account == null) "新建账户" else "编辑账户",
     size = AppDialogSize.Form, onDismissRequest = { if (!state.busy) close() }) {
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-      verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(
+      Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 12.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
       AppTextField(name, { name = it.take(EXPENSE_NAME_MAX_LENGTH) }, label = "账户名称", enabled = !state.busy)
       ExpenseChoice("类型", type, ExpenseAccountType.entries.map { it to it.label }, !state.busy) { type = it }
       if (account == null) {
@@ -399,8 +401,10 @@ private fun ExpenseAccountAdjustment(
   val current = remember(state.snapshot, account, day) { day?.let { state.snapshot.balanceOf(account, it) } }
   val close = { ledger.clearFeedback(); onClose() }
   AppDialog(title = "余额调整", size = AppDialogSize.Form, onDismissRequest = { if (!state.busy) close() }) {
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-      verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(
+      Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 12.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
       ExpenseToolDateField("调账日期", date, today, !state.busy, allowFuture = false,
         error = "请选择期初日期至今天之间的日期。".takeIf { day == null }) { date = it }
       current?.let { Text("该日账面余额 ¥${formatExpenseAmount(it)}", style = MaterialTheme.typography.bodyMedium) }

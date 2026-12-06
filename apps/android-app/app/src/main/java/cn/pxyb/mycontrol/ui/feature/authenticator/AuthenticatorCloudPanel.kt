@@ -31,14 +31,11 @@ fun AuthenticatorCloudPanel(
   state: AuthenticatorUiState,
   newRecoveryCode: () -> String,
   onEnable: (String) -> Unit,
-  onRestore: (String) -> Unit,
   onSync: () -> Unit,
   onRotate: (String) -> Unit,
   onDeleteCloud: () -> Unit,
   onRestoreHistory: (Int) -> Unit,
-  onOpenSecurity: () -> Unit,
   onExport: (android.net.Uri) -> Unit,
-  onImport: (android.net.Uri, String) -> Unit,
 ) {
   var dialog by remember { mutableStateOf<String?>(null) }
   var recovery by remember { mutableStateOf("") }
@@ -49,14 +46,9 @@ fun AuthenticatorCloudPanel(
   var historySelection by remember { mutableStateOf<VaultHistory?>(null) }
   var historyOpen by remember { mutableStateOf(false) }
   var managementOpen by remember { mutableStateOf(false) }
-  var importUri by remember { mutableStateOf<android.net.Uri?>(null) }
   val exportLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
     androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json"),
   ) { uri -> if (uri != null) onExport(uri) }
-  val importLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
-    androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
-  ) { uri -> if (uri != null) { importUri = uri; confirmation = ""; dialog = "file" } }
-
   LaunchedEffect(state.locked) {
     if (state.locked) { dialog = null; recovery = ""; confirmation = ""; acknowledged = false; historyOpen = false; historySelection = null }
   }
@@ -72,7 +64,7 @@ fun AuthenticatorCloudPanel(
           state.busy -> "正在安全处理，请稍候……"
           state.pending -> "尚未完成同步 · 本地验证码仍可离线使用"
           state.cloudEnabled -> "已加密同步 · ${state.devices} 台授权设备"
-          state.cloudExists -> "发现此账号的云端保险库，可使用恢复密钥恢复。"
+          state.cloudExists -> "已找到云端备份，可从顶部恢复。"
           else -> "尚未启用 · 手机丢失或卸载后，本地数据可能无法恢复。"
         }, style = MaterialTheme.typography.bodyMedium,
       )
@@ -83,15 +75,8 @@ fun AuthenticatorCloudPanel(
             AppButton(if (state.needsReauthentication) "验证并同步" else "立即同步", onSync, enabled = !state.busy, modifier = Modifier.weight(1f), height = 40.dp)
             AppSecondaryButton(if (managementOpen) "收起管理" else "备份管理", { managementOpen = !managementOpen }, enabled = !state.busy, modifier = Modifier.weight(1f), height = 40.dp)
           }
-        } else {
-          Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (!state.cloudExists) AppButton("启用备份", { begin("enable") }, enabled = !state.busy, modifier = Modifier.weight(1f), height = 40.dp)
-            AppSecondaryButton("从云端恢复", { dialog = "restore" }, enabled = !state.busy, modifier = Modifier.weight(1f), height = 40.dp)
-          }
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-          AppSecondaryButton("文件恢复", { importLauncher.launch(arrayOf("application/json", "application/octet-stream")) }, enabled = !state.busy, modifier = Modifier.weight(1f), height = 40.dp)
-          AppSecondaryButton("账号安全", onOpenSecurity, enabled = !state.busy, modifier = Modifier.weight(1f), height = 40.dp)
+        } else if (!state.cloudExists) {
+          AppButton("启用备份", { begin("enable") }, enabled = !state.busy, modifier = Modifier.fillMaxWidth(), height = 40.dp)
         }
         if (state.cloudEnabled && managementOpen) {
             AppSecondaryButton("导出加密文件", { exportLauncher.launch("MY-authenticator-backup.json") }, enabled = !state.busy, modifier = Modifier.fillMaxWidth(), height = 40.dp)
@@ -103,7 +88,6 @@ fun AuthenticatorCloudPanel(
               }
             }
             AppSecondaryButton("更换恢复密钥并撤销其他设备", { begin("rotate") }, enabled = !state.busy, modifier = Modifier.fillMaxWidth(), height = 40.dp)
-            AppSecondaryButton("使用恢复密钥重新授权", { dialog = "restore" }, enabled = !state.busy, modifier = Modifier.fillMaxWidth(), height = 40.dp)
             AppDangerButton("删除云端备份", { dialog = "delete" }, enabled = !state.busy, modifier = Modifier.fillMaxWidth(), height = 40.dp)
         }
       }
@@ -140,17 +124,9 @@ fun AuthenticatorCloudPanel(
       else AppTextField(value = confirmation, onValueChange = { confirmation = it.take(100) }, label = "完整恢复密钥", isPassword = true)
       Text("恢复密钥与所有授权设备同时丢失后，平台无法找回数据。请将平台登录恢复码另行保存，或在另一设备配置可用的 Passkey，避免丢手机后无法登录。",
         style = MaterialTheme.typography.bodySmall)
-      Text("启用与恢复需要账号 Passkey 二次验证；未配置时请先进入账号安全。", style = MaterialTheme.typography.bodySmall)
+      Text("启用备份、更换恢复密钥和授权新设备需要账号 Passkey，可在账号设置中添加。", style = MaterialTheme.typography.bodySmall)
       if (rotating) Text("将撤销其他设备的保险库授权，旧恢复密钥和云端历史备份将失效。已泄露的第三方验证器密钥仍需到对应网站重新绑定。", style = MaterialTheme.typography.bodySmall)
     }
-  }
-  if (dialog == "restore" || dialog == "file") AppDialogForm(
-    title = if (dialog == "file") "恢复加密文件" else "恢复加密保险库", subtitle = "恢复密钥只在本机用于解密，不会发送给服务器",
-    onDismissRequest = ::dismiss, confirmText = "验证并恢复", enabled = confirmation.isNotBlank(),
-    onConfirm = { val code = confirmation; val fromFile = dialog == "file"; val uri = importUri; dismiss(); if (fromFile && uri != null) onImport(uri, code) else onRestore(code) },
-  ) {
-    AppTextField(value = confirmation, onValueChange = { confirmation = it.take(100) }, label = "恢复密钥", isPassword = true)
-    Text("恢复后合并此账号的本地条目；不会自动清空本地验证器。", style = MaterialTheme.typography.bodySmall)
   }
   if (dialog == "delete") AppConfirmDialog(
     title = "删除云端备份", icon = Icons.Outlined.Security, detail = "删除当前保险库及在线历史版本，并停止本机同步。本地条目保留，其他设备不会自动重建该备份。离线服务器备份按保留策略过期。",

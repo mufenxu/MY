@@ -147,7 +147,10 @@ internal fun ExpenseCategoryEditor(
     subtitle = parent?.let { "所属分类 · ${it.label}" },
     onDismissRequest = onDismiss,
   ) {
-    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(
+      Modifier.verticalScroll(rememberScrollState()).padding(bottom = 12.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
       AppTextField(label, { label = it.take(EXPENSE_NAME_MAX_LENGTH) }, label = "分类名称",
         enabled = !busy, errorMessage = "同组已存在这个名称。".takeIf { duplicate })
       error?.let { ExpenseInputError(it) }

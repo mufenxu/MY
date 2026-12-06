@@ -22,6 +22,7 @@ import cn.pxyb.mycontrol.ui.feature.campus.reservation.ReservationScreen
 import cn.pxyb.mycontrol.ui.feature.campus.water.WaterValveScreen
 import cn.pxyb.mycontrol.ui.feature.media.MediaDownloadScreen
 import cn.pxyb.mycontrol.ui.feature.news.DailyNewsScreen
+import cn.pxyb.mycontrol.ui.feature.pickup.PickupIdentityCodeScreen
 import cn.pxyb.mycontrol.ui.feature.workspace.TodayScreen
 import cn.pxyb.mycontrol.ui.openPlatformWebLink
 import java.time.YearMonth
@@ -82,6 +83,9 @@ internal fun NavGraphBuilder.campusRoutes(shell: ShellRouteContext) = with(shell
                 initialSection = destination,
             )
         }
+    }
+    composable(AppRoute.PickupIdentity) {
+        PickupIdentityCodeScreen(contentPadding, navigateBackFromSubScreen)
     }
     composable(AppRoute.Campus) {
         val todayState by viewModel.todayState.collectAsStateWithLifecycle()

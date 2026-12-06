@@ -306,7 +306,10 @@ private fun ExpenseReceivableForm(
   val remaining = ((existing?.expectedCents ?: 0L) - alreadyPaid).coerceIn(0L, room.coerceAtLeast(0L))
 
   AppDialog(title = "管理待收款", size = AppDialogSize.Form, onDismissRequest = { if (!state.busy) onClose() }) {
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(
+      Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 12.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
       Text("原支出 ${expense.date} · ¥${formatExpenseAmount(expense.amountCents)}", style = MaterialTheme.typography.bodyMedium)
       ExpenseChoice("类型", kind, ExpenseReceivableKind.entries.map { it to it.label }, !state.busy) { kind = it }
       ExpenseAmountField(amount, !state.busy) { amount = it }

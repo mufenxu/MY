@@ -21,9 +21,13 @@ class AuthenticatorStore(context: Context, private val owner: String = "", priva
 
     fun prepareProtection() { getOrCreateKey() }
 
-    fun read(): List<AuthenticatorEntry> {
+    fun requireAuthentication() {
         // The hardware authentication gate also applies to an empty store and to legacy-key migration.
         Cipher.getInstance(TRANSFORMATION).init(Cipher.ENCRYPT_MODE, getOrCreateKey())
+    }
+
+    fun read(): List<AuthenticatorEntry> {
+        requireAuthentication()
         val scopedPayload = preferences.getString(payloadKey, null)
         val canMigrate = !preferences.contains("migration_owner")
         val protectedPayload = scopedPayload ?: if (canMigrate) preferences.getString(KEY_PROTECTED_PAYLOAD, null) else null

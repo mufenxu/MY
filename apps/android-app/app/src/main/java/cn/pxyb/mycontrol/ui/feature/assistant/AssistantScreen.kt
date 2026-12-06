@@ -70,6 +70,7 @@ import cn.pxyb.mycontrol.ui.components.layout.ProvideAppContentLayout
 import cn.pxyb.mycontrol.ui.components.layout.appContentWidth
 import cn.pxyb.mycontrol.ui.components.layout.useTwoPaneLayout
 import cn.pxyb.mycontrol.ui.components.feedback.AppTypingDots
+import cn.pxyb.mycontrol.ui.components.layout.AppPageBottomSpacing
 import cn.pxyb.mycontrol.ui.components.layout.AppPageHorizontalPadding
 import cn.pxyb.mycontrol.ui.components.layout.AppPanel
 import cn.pxyb.mycontrol.ui.navigation.MainTab
@@ -220,7 +221,12 @@ fun AssistantScreen(
                 if (twoPane) {
                     Column(
                         modifier = Modifier.width(280.dp).fillMaxHeight().verticalScroll(rememberScrollState())
-                            .padding(start = 12.dp, end = AppPageHorizontalPadding, top = topContentPadding),
+                            .padding(
+                                start = 12.dp,
+                                end = AppPageHorizontalPadding,
+                                top = topContentPadding,
+                                bottom = AppPageBottomSpacing,
+                            ),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Text("快捷指令", style = MaterialTheme.typography.titleMedium)

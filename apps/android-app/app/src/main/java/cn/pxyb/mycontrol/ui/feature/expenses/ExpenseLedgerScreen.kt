@@ -687,7 +687,9 @@ private fun ExpenseEditor(
   ) {
     val enabled = !busy
     Column(
-      Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+      Modifier.fillMaxWidth()
+        .verticalScroll(rememberScrollState())
+        .padding(bottom = 12.dp),
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       if (draft.kind in recordKinds && recordKinds.size > 1) {

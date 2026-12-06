@@ -22,6 +22,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DoneAll
 import androidx.compose.material.icons.outlined.Edit
@@ -164,6 +165,10 @@ private fun topBarGlyph(icon: ImageVector): TopBarGlyph? = when (icon) {
             "l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497Z M15 5l4 4",
     )
     Icons.Outlined.FolderOpen -> TopBarGlyph(FolderShape, shade = FolderShape)
+    Icons.Outlined.CloudDownload -> TopBarGlyph(
+        "M20 16.6a4.5 4.5 0 0 0-2.5-8.2h-1.1a6.3 6.3 0 1 0-12.5 1.3A3.8 3.8 0 0 0 5.5 17H7 " +
+            "M12 12v10 M8 18l4 4 4-4",
+    )
     Icons.Outlined.FileDownload -> TopBarGlyph(
         "M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z M14 2v4a2 2 0 0 0 2 2h4 M12 18v-6 M9 15l3 3 3-3",
     )

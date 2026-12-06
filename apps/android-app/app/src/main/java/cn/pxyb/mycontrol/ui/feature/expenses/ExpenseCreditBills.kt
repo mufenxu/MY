@@ -3,6 +3,7 @@ package cn.pxyb.mycontrol.ui.feature.expenses
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyListScope
@@ -109,7 +110,10 @@ internal fun ExpenseCreditBillForm(
   val reminders = listOf(null to "关闭", 0 to "当天", 1 to "提前 1 天", 3 to "提前 3 天", 7 to "提前 7 天")
   AppDialog(title = if (existing) "编辑信用卡账单" else "录入信用卡账单", size = AppDialogSize.Form,
     onDismissRequest = { if (!state.busy) onClose() }) {
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(
+      Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 12.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
       ExpenseAccountChoice("信用卡", cards, accountId, !state.busy, optional = false) {
         accountId = it
         links = emptySet()

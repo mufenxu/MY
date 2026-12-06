@@ -310,7 +310,12 @@ fun MediaDownloadScreen(
                 }
             },
         ) {
-            Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier.heightIn(max = 460.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 AppTextField(value = state.shareText, onValueChange = onShareTextChange, label = "分享链接",
                     placeholder = "粘贴链接或整段分享文案", leadingIcon = Icons.Outlined.Link, singleLine = false, maxLines = 3)
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

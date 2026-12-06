@@ -73,6 +73,7 @@ import cn.pxyb.mycontrol.ui.components.display.AppDetailRow
 import cn.pxyb.mycontrol.ui.components.feedback.AppFeedbackBanner
 import cn.pxyb.mycontrol.ui.components.feedback.AppOrbitLoader
 import cn.pxyb.mycontrol.ui.components.layout.AppHeaderIconButton
+import cn.pxyb.mycontrol.ui.components.layout.AppPageBottomSpacing
 import cn.pxyb.mycontrol.ui.components.layout.LocalAdaptiveWindow
 import cn.pxyb.mycontrol.ui.scanner.QrCameraPreview
 import cn.pxyb.mycontrol.util.DateTimeUtils.formatPlatformTime
@@ -139,7 +140,8 @@ private fun QrScannerScreen(onCodeDetected: (String) -> Unit, onClose: () -> Uni
                     .align(Alignment.Center)
                     .widthIn(max = 480.dp)
                     .padding(horizontal = 32.dp, vertical = 72.dp)
-                    .verticalScroll(rememberScrollState()),
+                    .verticalScroll(rememberScrollState())
+                    .padding(vertical = AppPageBottomSpacing),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Icon(Icons.Outlined.CenterFocusWeak, contentDescription = null, tint = Color.White, modifier = Modifier.size(42.dp))
@@ -432,7 +434,7 @@ private fun QrErrorScreen(error: String, onRetry: () -> Unit, onClose: () -> Uni
                 .align(Alignment.CenterHorizontally)
                 .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
-                .padding(horizontal = 28.dp),
+                .padding(horizontal = 28.dp, vertical = AppPageBottomSpacing),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
