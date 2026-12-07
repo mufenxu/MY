@@ -6,6 +6,7 @@ import android.database.sqlite.SQLiteOpenHelper
 import android.net.Uri
 import java.time.LocalDate
 import java.time.YearMonth
+import org.json.JSONArray
 import org.json.JSONObject
 
 private const val BACKUP_INDEX = "CREATE UNIQUE INDEX expenses_by_account_backup ON expenses (account, backup_id)"
@@ -96,6 +97,118 @@ internal class ExpenseLedgerStore(private val context: Context) :
       .toString()
     inputs.edit().putString(key, payload).apply()
     cn.pxyb.mycontrol.ExpenseDailyReminderScheduler.scheduleNext(context, account, config)
+  }
+
+  fun readAutoCaptureConfig(account: String): ExpenseAutoCaptureConfig {
+    val key = scopedStorageKey(account, "auto_capture_config") ?: return ExpenseAutoCaptureConfig()
+    val raw = inputs.getString(key, null) ?: return ExpenseAutoCaptureConfig()
+    return runCatching {
+      val json = JSONObject(raw)
+      ExpenseAutoCaptureConfig(
+        enabled = json.optBoolean("enabled", false),
+        wechatEnabled = json.optBoolean("wechatEnabled", true),
+        alipayEnabled = json.optBoolean("alipayEnabled", true),
+        bankSmsEnabled = json.optBoolean("bankSmsEnabled", true),
+      )
+    }.getOrDefault(ExpenseAutoCaptureConfig())
+  }
+
+  fun writeAutoCaptureConfig(account: String, config: ExpenseAutoCaptureConfig) {
+    val key = scopedStorageKey(account, "auto_capture_config") ?: return
+    val payload = JSONObject()
+      .put("enabled", config.enabled)
+      .put("wechatEnabled", config.wechatEnabled)
+      .put("alipayEnabled", config.alipayEnabled)
+      .put("bankSmsEnabled", config.bankSmsEnabled)
+      .toString()
+    inputs.edit().putString(key, payload).apply()
+  }
+
+  @Synchronized
+  fun readCapturedExpenses(account: String): List<ExpenseCaptureCandidate> {
+    val key = scopedStorageKey(account, "captured_expenses") ?: return emptyList()
+    val raw = inputs.getString(key, null) ?: return emptyList()
+    return runCatching {
+      val array = JSONArray(raw)
+      buildList {
+        for (i in 0 until array.length()) {
+          val obj = array.optJSONObject(i) ?: continue
+          val amount = obj.optLong("amountCents", 0L)
+          if (amount <= 0L) continue
+          val kind = runCatching { ExpenseKind.valueOf(obj.optString("kind")) }.getOrDefault(ExpenseKind.Spending)
+          val date = runCatching { LocalDate.parse(obj.optString("date")) }.getOrNull() ?: continue
+          val id = obj.optString("id").takeIf(String::isNotBlank) ?: continue
+          add(
+            ExpenseCaptureCandidate(
+              id = id,
+              sourcePackage = obj.optString("sourcePackage"),
+              sourceLabel = obj.optString("sourceLabel"),
+              amountCents = amount,
+              kind = kind,
+              categoryId = obj.optString("categoryId", OTHER_EXPENSE_CATEGORY).ifBlank { OTHER_EXPENSE_CATEGORY },
+              note = obj.optString("note"),
+              paymentMethod = obj.optString("paymentMethod"),
+              date = date,
+              capturedAtMillis = obj.optLong("capturedAtMillis", 0L),
+              fingerprint = obj.optString("fingerprint"),
+            ),
+          )
+        }
+      }
+    }.getOrDefault(emptyList())
+  }
+
+  @Synchronized
+  fun findCapturedExpense(account: String, id: String): ExpenseCaptureCandidate? =
+    readCapturedExpenses(account).firstOrNull { it.id == id }
+
+  @Synchronized
+  fun appendCapturedExpense(account: String, candidate: ExpenseCaptureCandidate): Boolean {
+    val key = scopedStorageKey(account, "captured_expenses") ?: return false
+    val existing = readCapturedExpenses(account)
+    val isDuplicate = existing.any { item ->
+      item.fingerprint == candidate.fingerprint &&
+        kotlin.math.abs(candidate.capturedAtMillis - item.capturedAtMillis) <= EXPENSE_CAPTURE_DEDUP_WINDOW_MS
+    }
+    if (isDuplicate) return false
+    val updated = (listOf(candidate) + existing).take(EXPENSE_CAPTURE_MAX_PENDING)
+    writeCapturedList(key, updated)
+    return true
+  }
+
+  @Synchronized
+  fun removeCapturedExpense(account: String, id: String): List<ExpenseCaptureCandidate> {
+    val key = scopedStorageKey(account, "captured_expenses") ?: return emptyList()
+    val updated = readCapturedExpenses(account).filterNot { it.id == id }
+    writeCapturedList(key, updated)
+    return updated
+  }
+
+  @Synchronized
+  fun clearCapturedExpenses(account: String) {
+    val key = scopedStorageKey(account, "captured_expenses") ?: return
+    inputs.edit().remove(key).apply()
+  }
+
+  private fun writeCapturedList(key: String, items: List<ExpenseCaptureCandidate>) {
+    val array = JSONArray()
+    items.forEach { item ->
+      array.put(
+        JSONObject()
+          .put("id", item.id)
+          .put("sourcePackage", item.sourcePackage)
+          .put("sourceLabel", item.sourceLabel)
+          .put("amountCents", item.amountCents)
+          .put("kind", item.kind.name)
+          .put("categoryId", item.categoryId)
+          .put("note", item.note)
+          .put("paymentMethod", item.paymentMethod)
+          .put("date", item.date.toString())
+          .put("capturedAtMillis", item.capturedAtMillis)
+          .put("fingerprint", item.fingerprint),
+      )
+    }
+    inputs.edit().putString(key, array.toString()).apply()
   }
 
   override fun onCreate(db: SQLiteDatabase) {

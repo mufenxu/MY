@@ -1,48 +1,48 @@
 package cn.pxyb.mycontrol.ui.feature.tools
 
-import cn.pxyb.mycontrol.ui.theme.MotionTokens
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoMode
+import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Lightbulb
-import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.PowerSettingsNew
-import androidx.compose.material.icons.outlined.Router
 import androidx.compose.material.icons.outlined.Sensors
 import androidx.compose.material.icons.outlined.Thermostat
 import androidx.compose.material.icons.outlined.WaterDrop
 import androidx.compose.material.icons.outlined.WifiOff
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -53,13 +53,20 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cn.pxyb.mycontrol.data.DeviceInfo
@@ -67,35 +74,33 @@ import cn.pxyb.mycontrol.data.DeviceTelemetryInsight
 import cn.pxyb.mycontrol.data.IotScene
 import cn.pxyb.mycontrol.data.TelemetryMetricSummary
 import cn.pxyb.mycontrol.data.TelemetrySeriesPoint
-import cn.pxyb.mycontrol.ui.components.button.AppButton
 import cn.pxyb.mycontrol.ui.components.button.AppNotificationButton
 import cn.pxyb.mycontrol.ui.components.button.AppSecondaryButton
 import cn.pxyb.mycontrol.ui.components.dialog.AppConfirmDialog
+import cn.pxyb.mycontrol.ui.components.dialog.AppDialog
 import cn.pxyb.mycontrol.ui.components.display.AppActionRow
-import cn.pxyb.mycontrol.ui.components.display.AppDivider
 import cn.pxyb.mycontrol.ui.components.display.AppIconTile
 import cn.pxyb.mycontrol.ui.components.display.AppSectionHeader
 import cn.pxyb.mycontrol.ui.components.display.AppStatusBadge
+import cn.pxyb.mycontrol.ui.components.display.AppStatusSemantic
+import cn.pxyb.mycontrol.ui.components.feedback.AppCircularProgressIndicator
 import cn.pxyb.mycontrol.ui.components.feedback.AppFeedbackBanner
+import cn.pxyb.mycontrol.ui.components.feedback.AppFeedbackType
 import cn.pxyb.mycontrol.ui.components.filter.AppFilterChip
+import cn.pxyb.mycontrol.ui.components.filter.AppSegmentedControl
 import cn.pxyb.mycontrol.ui.components.input.AppSwitch
+import cn.pxyb.mycontrol.ui.components.layout.AppInsetPanel
 import cn.pxyb.mycontrol.ui.components.layout.AppPanel
-import cn.pxyb.mycontrol.ui.components.layout.PullToRefresh
-import cn.pxyb.mycontrol.ui.components.layout.appPageContentPadding
-import cn.pxyb.mycontrol.ui.components.layout.auroraBackdrop
-import cn.pxyb.mycontrol.ui.components.layout.glassCardColor
-import cn.pxyb.mycontrol.ui.components.layout.glassPanel
-import cn.pxyb.mycontrol.ui.components.layout.rememberGlassPalette
-import cn.pxyb.mycontrol.ui.components.layout.useTwoPaneLayout
+import cn.pxyb.mycontrol.ui.components.layout.AppSecondaryHeader
 import cn.pxyb.mycontrol.ui.components.layout.AppSectionColumns
-import cn.pxyb.mycontrol.ui.isRefreshing
+import cn.pxyb.mycontrol.ui.components.layout.AppSubPage
+import cn.pxyb.mycontrol.ui.components.layout.glassCardColor
+import cn.pxyb.mycontrol.ui.components.layout.useTwoPaneLayout
 import cn.pxyb.mycontrol.ui.navigation.MainTab
-import cn.pxyb.mycontrol.ui.sectionError
 import cn.pxyb.mycontrol.ui.state.blocksAction
 import cn.pxyb.mycontrol.ui.theme.ColorTokens
-import cn.pxyb.mycontrol.ui.theme.isAppInDarkTheme
-import cn.pxyb.mycontrol.util.DateTimeUtils.formatPlatformTime
-import cn.pxyb.mycontrol.ui.components.feedback.AppCircularProgressIndicator
+import cn.pxyb.mycontrol.ui.theme.MotionTokens
+import cn.pxyb.mycontrol.util.DateTimeUtils
 
 private data class RelayTarget(
     val deviceId: String,
@@ -104,8 +109,14 @@ private data class RelayTarget(
     val description: String,
     val icon: ImageVector,
     val activeAccent: Color,
-    val activeBgGradient: Pair<Color, Color>,
+    val activeContainer: Color,
+    val activeBorder: Color,
 )
+
+private enum class EnvironmentMetricTab(val label: String) {
+    Temperature("温度"),
+    Humidity("湿度"),
+}
 
 @Composable
 private fun relayTargets() = listOf(
@@ -113,10 +124,11 @@ private fun relayTargets() = listOf(
         deviceId = "esp8266_living",
         relayId = "relay1",
         name = "客厅主灯",
-        description = "客厅主控节点 · 通道 1",
+        description = "客厅节点 · 通道 1",
         icon = Icons.Outlined.Lightbulb,
-        activeAccent = ColorTokens.Amber.foreground, // 暖金暖光
-        activeBgGradient = Pair(ColorTokens.Amber.container, ColorTokens.Amber.container),
+        activeAccent = ColorTokens.Amber.foreground,
+        activeContainer = ColorTokens.Amber.container,
+        activeBorder = ColorTokens.Amber.border,
     ),
     RelayTarget(
         deviceId = "relay_balcony",
@@ -124,8 +136,9 @@ private fun relayTargets() = listOf(
         name = "阳台智能插座",
         description = "阳台继电器 · 通道 2",
         icon = Icons.Outlined.PowerSettingsNew,
-        activeAccent = ColorTokens.Green.foreground, // 极光绿
-        activeBgGradient = Pair(ColorTokens.Green.container, ColorTokens.Green.container),
+        activeAccent = ColorTokens.Green.foreground,
+        activeContainer = ColorTokens.Green.container,
+        activeBorder = ColorTokens.Green.border,
     ),
 )
 
@@ -145,7 +158,9 @@ fun ToolsScreen(
 ) {
     var confirmation by remember { mutableStateOf<IotScene?>(null) }
     var showConnectionDetails by rememberSaveable { mutableStateOf(false) }
+    var selectedMetricTab by rememberSaveable { mutableStateOf(EnvironmentMetricTab.Temperature) }
     LaunchedEffect(currentTab) { confirmation = null }
+
     val targets = relayTargets()
     val canOperate = state.user?.role in setOf("operator", "super_admin")
     val iot = state.iot
@@ -156,12 +171,13 @@ fun ToolsScreen(
     LaunchedEffect(focusedId) {
         if (focusedId != null) selectedSensorId = focusedId
     }
+
     iot?.devices?.firstOrNull { it.id == focusedId }?.let { device ->
-        cn.pxyb.mycontrol.ui.components.dialog.AppDialog(
+        AppDialog(
             title = device.name,
             subtitle = "搜索定位 · 设备状态",
             onDismissRequest = onFocusConsumed,
-            footer = { cn.pxyb.mycontrol.ui.components.button.AppSecondaryButton(text = "关闭", onClick = onFocusConsumed) },
+            footer = { AppSecondaryButton(text = "关闭", onClick = onFocusConsumed) },
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(if (device.online) "设备在线" else "设备离线", style = MaterialTheme.typography.bodyMedium)
@@ -170,53 +186,93 @@ fun ToolsScreen(
             }
         }
     }
+
     val sensorDevice = sensorDevices.firstOrNull { it.id == selectedSensorId } ?: sensorDevices.firstOrNull()
     val telemetryInsight = iot?.insights?.firstOrNull { it.deviceId == sensorDevice?.id }
     val isTablet = useTwoPaneLayout()
     val listState = rememberLazyListState()
-    val dark = isAppInDarkTheme()
+    val activeRelayCount = targets.count { target ->
+        iot?.devices?.firstOrNull { it.id == target.deviceId }?.relays?.get(target.relayId)?.equals("ON", ignoreCase = true) == true
+    }
+    val enabledRuleCount = iot?.rules?.count { it.enabled } ?: 0
+
     val controls: @Composable () -> Unit = {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            ToolSectionTitle("设备与开关", "常用灯光与插座", ColorTokens.Amber.foreground)
-            targets.forEach { target ->
-                val action = "relay:${target.deviceId}:${target.relayId}"
-                ModernRelayCard(
-                    target = target,
-                    device = iot?.devices?.firstOrNull { it.id == target.deviceId },
-                    mqttConnected = iot?.mqttConnected == true,
-                    canOperate = canOperate,
-                    busy = action in state.busyActions,
-                    feedback = state.relayFeedback[action],
-                    enabled = !state.busyActions.blocksAction(action),
-                    onControlRelay = onControlRelay,
-                )
-            }
-            AppPanel {
-                AppActionRow(
-                    title = "场景与自动化",
-                    icon = Icons.Outlined.AutoMode,
-                    onClick = onOpenScenes,
-                )
-                iot?.scenes.orEmpty().take(3).forEach { scene ->
-                    AppDivider()
-                    ModernSceneRow(
-                        scene = scene,
-                        canOperate = canOperate,
-                        busy = "scene" in state.busyActions,
-                        enabled = !state.busyActions.blocksAction("scene"),
-                        onRun = { confirmation = scene },
-                    )
+            AppSectionHeader(
+                title = "常用设备",
+                subtitle = if (activeRelayCount > 0) "$activeRelayCount 台运行中" else "全部待命",
+                accent = ColorTokens.Amber.foreground,
+            )
+            targets.chunked(2).forEach { rowTargets ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Max),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    rowTargets.forEach { target ->
+                        val action = "relay:${target.deviceId}:${target.relayId}"
+                        RelayControlTile(
+                            target = target,
+                            device = iot?.devices?.firstOrNull { it.id == target.deviceId },
+                            mqttConnected = iot?.mqttConnected == true,
+                            canOperate = canOperate,
+                            busy = action in state.busyActions,
+                            feedback = state.relayFeedback[action],
+                            enabled = !state.busyActions.blocksAction(action),
+                            onControlRelay = onControlRelay,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
+                        )
+                    }
+                    if (rowTargets.size == 1) {
+                        Spacer(Modifier.weight(1f))
+                    }
                 }
             }
+
+            AppSectionHeader(
+                title = "快捷场景",
+                accent = ColorTokens.Purple.foreground,
+                trailing = {
+                    AppSecondaryButton(
+                        text = if (enabledRuleCount > 0) "全部 ($enabledRuleCount)" else "全部",
+                        onClick = onOpenScenes,
+                        height = 36.dp,
+                        compact = true,
+                    )
+                },
+            )
+            QuickScenesStrip(
+                scenes = iot?.scenes.orEmpty(),
+                canOperate = canOperate,
+                busy = "scene" in state.busyActions,
+                enabled = !state.busyActions.blocksAction("scene"),
+                onRunScene = { confirmation = it },
+                onOpenScenes = onOpenScenes,
+            )
         }
     }
+
     val environment: @Composable () -> Unit = {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            ToolSectionTitle("环境感知", "室内温湿度与变化趋势", ColorTokens.Green.foreground)
+            AppSectionHeader(
+                title = "环境感知",
+                subtitle = when {
+                    sensorDevice == null -> "等待传感器接入"
+                    sensorDevice.online -> "实时连线"
+                    else -> "传感器离线"
+                },
+                accent = ColorTokens.Green.foreground,
+            )
             if (sensorDevices.size > 1) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .selectableGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     sensorDevices.forEach { device ->
                         AppFilterChip(
@@ -227,439 +283,234 @@ fun ToolsScreen(
                     }
                 }
             }
-            ModernEnvironmentCard(sensorDevice)
-            if (telemetryInsight != null) {
-                TelemetryInsightPanel(telemetryInsight)
-            } else if (sensorDevice != null && !state.refreshing) {
-                TelemetryInsightUnavailable()
-            }
-            AppPanel {
-                AppActionRow(
-                    title = if (showConnectionDetails) "收起消息统计" else "展开消息统计",
-                    icon = Icons.Outlined.Router,
-                    onClick = { showConnectionDetails = !showConnectionDetails },
-                )
-            }
-            if (showConnectionDetails) {
-                ModernMqttStatusPanel(
-                    messagesReceived = iot?.messagesReceived ?: 0,
+            UnifiedEnvironmentCard(
+                device = sensorDevice,
+                insight = telemetryInsight,
+                refreshing = state.refreshing,
+                selectedMetric = selectedMetricTab,
+                onSelectMetric = { selectedMetricTab = it },
+            )
+        }
+    }
+
+    AppSubPage(
+        title = "设备",
+        onBack = {},
+        showBack = false,
+        contentPadding = contentPadding,
+        listState = listState,
+        refreshing = state.refreshing,
+        onRefresh = onRefresh,
+        header = { LightweightHeaderBanner(state.unreadAlerts, onOpenNotifications) },
+    ) {
+        state.cachedAtMillis?.let { cachedAt ->
+            item(key = "tools-cache") {
+                AppFeedbackBanner(
+                    message = "设备数据更新于 ${DateTimeUtils.formatStandardTime(cachedAt)}，当前显示缓存。",
+                    type = AppFeedbackType.Info,
+                    showCloseButton = false,
                 )
             }
         }
+        item(key = "connection-summary") {
+            DeviceConnectionSummaryCard(
+                onlineCount = iot?.devices?.count { it.online } ?: 0,
+                totalCount = iot?.devices?.size ?: 0,
+                loaded = iot != null,
+                mqttConnected = iot?.mqttConnected == true,
+                messagesReceived = iot?.messagesReceived ?: 0L,
+                enabledRuleCount = enabledRuleCount,
+                expanded = showConnectionDetails,
+                onToggleExpanded = { showConnectionDetails = !showConnectionDetails },
+            )
+        }
+        state.sectionError?.let { message ->
+            item(key = "tools-error") {
+                AppFeedbackBanner("设备数据暂不可用：$message", error = true, onRetry = onRefresh)
+            }
+        }
+        item(key = "device-columns") {
+            AppSectionColumns(
+                leadingWeight = if (isTablet) 1.15f else 1f,
+                leading = controls,
+                trailing = environment,
+            )
+        }
     }
-    cn.pxyb.mycontrol.ui.components.layout.AppSubPage(
-        title = "设备", onBack = {}, showBack = false,
-        contentPadding = contentPadding, listState = listState,
-        refreshing = state.refreshing, onRefresh = onRefresh,
-        header = { LightweightHeaderBanner(state.unreadAlerts, onOpenNotifications) },
-    ) {
-            state.cachedAtMillis?.let { cachedAt ->
-                item(key = "tools-cache") {
-                    cn.pxyb.mycontrol.ui.components.feedback.AppFeedbackBanner(
-                        message = "设备数据更新于 ${cn.pxyb.mycontrol.util.DateTimeUtils.formatStandardTime(cachedAt)}，当前显示缓存。",
-                        type = cn.pxyb.mycontrol.ui.components.feedback.AppFeedbackType.Info,
-                        showCloseButton = false,
-                    )
-                }
-            }
-            item(key = "connection-summary") {
-                AppPanel {
-                    AppActionRow(
-                        title = if (iot == null) "正在读取设备状态" else "${iot.devices.count { it.online }} / ${iot.devices.size} 台设备在线",
-                        subtitle = if (iot?.mqttConnected == true) "设备控制已连接" else "设备控制暂未连接",
-                        icon = Icons.Outlined.Router,
-                        trailingContent = null,
-                    )
-                }
-            }
-            state.sectionError?.let { message ->
-                item(key = "tools-error") { AppFeedbackBanner("设备数据暂不可用：$message", error = true, onRetry = onRefresh) }
-            }
-            item(key = "device-columns") {
-                AppSectionColumns(
-                    leadingWeight = if (isTablet) 1.4f else 1f,
-                    leading = if (isTablet) controls else environment,
-                    trailing = if (isTablet) environment else controls,
-                )
-            }
-    }
+
     confirmation?.let { scene ->
         ToolConfirmDialog(
             title = "运行“${scene.name}”？",
             detail = "场景包含 ${scene.actionCount} 个设备动作，执行结果将写入记录。",
             confirmLabel = "确认运行",
             onDismiss = { confirmation = null },
-            onConfirm = { confirmation = null; onRunScene(scene.id) },
-        )
-    }
-}
-
-@Composable
-private fun TelemetryInsightPanel(insight: DeviceTelemetryInsight) {
-    val temperatureValues = remember(insight.series) {
-        insight.series.mapNotNull(TelemetrySeriesPoint::temperature)
-    }
-    val humidityValues = remember(insight.series) {
-        insight.series.mapNotNull(TelemetrySeriesPoint::humidity)
-    }
-    AppPanel {
-        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Column(Modifier.weight(1f)) {
-                    Text("24 小时环境趋势", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text(
-                        "${insight.sampleCount} 个真实采样 · ${insight.series.size} 个聚合时段",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                AppStatusBadge(
-                    status = when (insight.state) {
-                        "healthy" -> "healthy"
-                        "degraded" -> "warning"
-                        else -> "offline"
-                    },
-                    label = when (insight.state) {
-                        "healthy" -> "运行健康"
-                        "degraded" -> "发现异常"
-                        else -> "设备离线"
-                    },
-                )
-            }
-            TelemetryMetricChart(
-                label = "温度",
-                summary = insight.temperature,
-                values = temperatureValues,
-                suffix = "°C",
-                color = ColorTokens.Orange.foreground,
-            )
-            TelemetryMetricChart(
-                label = "湿度",
-                summary = insight.humidity,
-                values = humidityValues,
-                suffix = "%",
-                color = ColorTokens.Sky.foreground,
-            )
-            Text(
-                if (insight.anomalyCount == 0) "当前范围未发现明显异常" else "检测到 ${insight.anomalyCount} 个异常采样，请结合设备状态检查。",
-                style = MaterialTheme.typography.bodySmall,
-                color = if (insight.anomalyCount == 0) ColorTokens.Green.foreground else ColorTokens.Amber.foreground,
-            )
-        }
-    }
-}
-
-@Composable
-private fun TelemetryMetricChart(
-    label: String,
-    summary: TelemetryMetricSummary,
-    values: List<Double>,
-    suffix: String,
-    color: Color,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.weight(1f))
-            Text(
-                summary.average?.let { "均值 %.1f%s".format(it, suffix) } ?: "暂无有效采样",
-                style = MaterialTheme.typography.labelMedium,
-                color = color,
-                fontWeight = FontWeight.Bold,
-            )
-        }
-        if (values.size < 2) {
-            Text("当前时段数据不足，暂时无法生成曲线。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        } else {
-            TelemetrySparkline(values, color)
-            Text(
-                "最低 %.1f%s · 最高 %.1f%s".format(summary.minimum ?: values.min(), suffix, summary.maximum ?: values.max(), suffix),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-@Composable
-private fun TelemetrySparkline(values: List<Double>, color: Color) {
-    val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(76.dp)
-            .drawWithCache {
-                val minimum = values.minOrNull() ?: 0.0
-                val maximum = values.maxOrNull() ?: minimum
-                val span = (maximum - minimum).takeIf { it > 0.0001 } ?: 1.0
-                val step = size.width / (values.size - 1).coerceAtLeast(1)
-                val path = Path()
-                values.forEachIndexed { index, sample ->
-                    val x = index * step
-                    val y = size.height - ((sample - minimum) / span * size.height).toFloat()
-                    if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                }
-                val strokeWidth = 2.5.dp.toPx()
-                val baselineWidth = 1.dp.toPx()
-                onDrawBehind {
-                    drawLine(
-                        color = gridColor,
-                        start = androidx.compose.ui.geometry.Offset(0f, size.height),
-                        end = androidx.compose.ui.geometry.Offset(size.width, size.height),
-                        strokeWidth = baselineWidth,
-                    )
-                    drawPath(path = path, color = color, style = Stroke(width = strokeWidth))
-                }
+            onConfirm = {
+                confirmation = null
+                onRunScene(scene.id)
             },
-    )
-}
-
-@Composable
-private fun TelemetryInsightUnavailable() {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-    ) {
-        Text(
-            "历史趋势暂不可用；实时温湿度与设备控制不受影响。",
-            modifier = Modifier.padding(14.dp),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
 
-// ------------------------------------------------------------------------------------------------
-// 清新通透现代化组件
-// ------------------------------------------------------------------------------------------------
-
-/** 玻璃 Header Banner（与「我的」页一致） */
 @Composable
 private fun LightweightHeaderBanner(
     unreadCount: Int,
     onOpenNotifications: () -> Unit,
 ) {
-    cn.pxyb.mycontrol.ui.components.layout.AppSecondaryHeader(
-        title = "设备", subtitle = "设备控制 · 环境监测 · 场景联动",
-        showBack = false, onBack = {},
+    AppSecondaryHeader(
+        title = "设备",
+        subtitle = "设备控制 · 环境监测 · 场景联动",
+        showBack = false,
+        onBack = {},
         actions = {
             AppNotificationButton(unreadCount = unreadCount, onClick = onOpenNotifications, shape = CircleShape)
         },
     )
 }
 
-/** 分组标题：灵动微岛毛玻璃浮标 (Dynamic Floating Island Pill) */
+/** 顶部紧凑状态条：收拢在线设备、MQTT 状态与遥测统计，点击展开详情 */
 @Composable
-private fun ToolSectionTitle(
-    title: String,
-    subtitle: String,
-    accent: Color,
-    trailing: (@Composable () -> Unit)? = null,
-) {
-    AppSectionHeader(
-        title = title,
-        subtitle = subtitle,
-        accent = accent,
-        trailing = trailing,
-    )
-}
-
-/** Bento Grid IoT 状态面板 (清爽马卡龙配色) */
-@Composable
-private fun ModernMqttStatusPanel(
+private fun DeviceConnectionSummaryCard(
+    onlineCount: Int,
+    totalCount: Int,
+    loaded: Boolean,
+    mqttConnected: Boolean,
     messagesReceived: Long,
+    enabledRuleCount: Int,
+    expanded: Boolean,
+    onToggleExpanded: () -> Unit,
 ) {
-    AppPanel {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            // Bento 三格指标 (清爽极浅彩底 + 亮色加粗数字)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                LightBentoMetricCard(
-                    label = "接收消息",
-                    value = if (messagesReceived > 9999) "${messagesReceived / 1000}k" else messagesReceived.toString(),
-                    subText = "数据包",
-                    valueColor = ColorTokens.Purple.foreground,
-                    bgColor = ColorTokens.Purple.container,
-                    borderColor = ColorTokens.Purple.border,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
+    val dotColor = when {
+        !loaded -> MaterialTheme.colorScheme.onSurfaceVariant
+        mqttConnected && onlineCount > 0 -> ColorTokens.Green.foreground
+        mqttConnected -> ColorTokens.Amber.foreground
+        else -> ColorTokens.Red.foreground
     }
-}
+    val summaryTitle = if (!loaded) "正在读取设备状态" else "$onlineCount / $totalCount 台在线"
+    val summarySubtitle = if (mqttConnected) "MQTT 已连接" else "控制通道未连接"
+    val compactMessages = formatCompactCount(messagesReceived)
 
-/** 清新 Light Bento 卡片 */
-@Composable
-private fun LightBentoMetricCard(
-    label: String,
-    value: String,
-    subText: String,
-    valueColor: Color,
-    bgColor: Color,
-    borderColor: Color,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(18.dp),
-        color = bgColor.copy(alpha = 0.55f),
-        border = BorderStroke(0.5.dp, borderColor),
-    ) {
+    AppPanel(onClick = onToggleExpanded) {
         Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
-            Text(
-                label,
-                style = MaterialTheme.typography.labelMedium.copy(
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontWeight = FontWeight.Medium,
-                ),
-            )
-            Text(
-                value,
-                style = MaterialTheme.typography.headlineMedium.copy(
-                    fontWeight = FontWeight.ExtraBold,
-                    color = valueColor,
-                ),
-            )
-            Text(
-                subText,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    color = valueColor.copy(alpha = 0.8f),
-                ),
-            )
-        }
-    }
-}
-
-/** 环境监测卡片 */
-@Composable
-private fun ModernEnvironmentCard(device: DeviceInfo?) {
-    val online = device?.online == true
-    val temp = device?.temperature
-    val tempStr = temp?.let { "%.1f".format(it) } ?: "--"
-    val hum = device?.humidity
-    val humStr = hum?.let { "%.0f".format(it) } ?: "--"
-
-    val comfortLabel = when {
-        temp == null -> "温湿度传感器"
-        temp in 18.0..26.0 -> "环境宜人 · 舒适度极佳 🌿"
-        temp < 18.0 -> "环境偏冷 · 适度保暖 ❄️"
-        else -> "环境偏热 · 注意降温 ☀️"
-    }
-
-    AppPanel {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 28.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                AppIconTile(
-                    if (online) Icons.Outlined.Sensors else Icons.Outlined.WifiOff,
-                    if (online) ColorTokens.Blue.foreground else ColorTokens.Amber.foreground,
-                    if (online) ColorTokens.Blue.container else ColorTokens.Amber.container,
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .background(dotColor, CircleShape),
                 )
-                Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     Text(
-                        "客厅环境监测",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        text = summaryTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        comfortLabel,
-                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                        color = if (online) ColorTokens.Green.foreground else MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = "· $summarySubtitle",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 AppStatusBadge(
-                    if (online) "online" else "unknown",
-                    if (online) "实时连线" else "未同步",
+                    label = "$compactMessages 消息",
+                    semantic = if (mqttConnected) AppStatusSemantic.Info else AppStatusSemantic.Neutral,
+                )
+                Icon(
+                    imageVector = if (expanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
+                    contentDescription = if (expanded) "收起连接详情" else "展开连接详情",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
                 )
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            AnimatedVisibility(
+                visible = expanded,
+                enter = fadeIn(MotionTokens.standardTween()) + expandVertically(MotionTokens.softSpring()),
+                exit = fadeOut(MotionTokens.exitTween()) + shrinkVertically(MotionTokens.softSpring()),
             ) {
-                ModernSensorCell(
-                    label = "室内温度",
-                    value = if (tempStr != "--") "$tempStr°C" else "--",
-                    icon = Icons.Outlined.Thermostat,
-                    accentColor = ColorTokens.Sky.foreground,
-                    bgColor = ColorTokens.Sky.container,
-                    modifier = Modifier.weight(1f),
-                )
-                ModernSensorCell(
-                    label = "相对湿度",
-                    value = if (humStr != "--") "$humStr%" else "--",
-                    icon = Icons.Outlined.WaterDrop,
-                    accentColor = ColorTokens.Green.foreground,
-                    bgColor = ColorTokens.Green.container,
-                    modifier = Modifier.weight(1f),
-                )
+                AppInsetPanel {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        SummaryMetricItem(
+                            label = "累计消息",
+                            value = compactMessages,
+                            accent = ColorTokens.Purple.foreground,
+                            modifier = Modifier.weight(1f),
+                        )
+                        SummaryMetricItem(
+                            label = "启用规则",
+                            value = "$enabledRuleCount 条",
+                            accent = ColorTokens.Blue.foreground,
+                            modifier = Modifier.weight(1f),
+                        )
+                        SummaryMetricItem(
+                            label = "通道状态",
+                            value = if (mqttConnected) "健康" else "断开",
+                            accent = if (mqttConnected) ColorTokens.Green.foreground else ColorTokens.Red.foreground,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun ModernSensorCell(
+private fun SummaryMetricItem(
     label: String,
     value: String,
-    icon: ImageVector,
-    accentColor: Color,
-    bgColor: Color,
+    accent: Color,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
+    Column(
         modifier = modifier,
-        shape = RoundedCornerShape(18.dp),
-        color = bgColor.copy(alpha = 0.55f),
-        border = BorderStroke(0.5.dp, accentColor.copy(alpha = 0.2f)),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Row(
-            modifier = Modifier.padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .background(accentColor.copy(alpha = 0.12f), CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(icon, contentDescription = null, tint = accentColor, modifier = Modifier.size(20.dp))
-            }
-            Column {
-                Text(
-                    label,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    value,
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontWeight = FontWeight.ExtraBold,
-                        color = accentColor,
-                    ),
-                )
-            }
-        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            color = accent,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
-/** 继电器控制卡片 (清爽通透) */
+/** 2 列智能设备控制磁贴 */
 @Composable
-private fun ModernRelayCard(
+private fun RelayControlTile(
     target: RelayTarget,
     device: DeviceInfo?,
     mqttConnected: Boolean,
@@ -668,6 +519,7 @@ private fun ModernRelayCard(
     feedback: RelayFeedback?,
     enabled: Boolean,
     onControlRelay: (String, String, Boolean) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val status = device?.relays?.get(target.relayId)?.uppercase()
     val isKnown = status == "ON" || status == "OFF"
@@ -676,135 +528,130 @@ private fun ModernRelayCard(
     val switchEnabled = enabled && canOperate && available && isKnown && !busy
     var pendingEnabled by remember(target.deviceId, target.relayId) { mutableStateOf<Boolean?>(null) }
 
-    val targetBg = if (isOn) target.activeBgGradient.first.copy(alpha = 0.55f) else glassCardColor()
     val animatedBg by animateColorAsState(
-        targetValue = targetBg,
+        targetValue = if (isOn) target.activeContainer else glassCardColor(),
         animationSpec = MotionTokens.standardTween(),
-        label = "relay-bg",
+        label = "relay-tile-bg",
+    )
+    val animatedBorder by animateColorAsState(
+        targetValue = if (isOn) target.activeBorder else Color.Transparent,
+        animationSpec = MotionTokens.standardTween(),
+        label = "relay-tile-border",
+    )
+    val iconContainer by animateColorAsState(
+        targetValue = if (isOn) target.activeAccent else MaterialTheme.colorScheme.surfaceContainerHigh,
+        animationSpec = MotionTokens.standardTween(),
+        label = "relay-icon-bg",
+    )
+    val iconTint by animateColorAsState(
+        targetValue = if (isOn) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+        animationSpec = MotionTokens.standardTween(),
+        label = "relay-icon-tint",
     )
 
-    // 关闭时与普通卡片一致不带描边；开启时描边淡入设备强调色。
-    val animatedBorder by animateColorAsState(
-        targetValue = target.activeAccent.copy(alpha = if (isOn) 0.35f else 0f),
-        animationSpec = MotionTokens.standardTween(),
-        label = "relay-border",
-    )
-    val animatedDivider by animateColorAsState(
-        targetValue = (if (isOn) target.activeAccent else MaterialTheme.colorScheme.outlineVariant).copy(alpha = 0.3f),
-        animationSpec = MotionTokens.standardTween(),
-        label = "relay-divider",
-    )
+    val statusLabel = when {
+        busy -> if (feedback == RelayFeedback.Waiting) "等待上报" else "发送中..."
+        feedback == RelayFeedback.Unconfirmed -> "状态未确认"
+        !isKnown -> "暂无状态"
+        !available -> "设备离线"
+        isOn -> "已开启"
+        else -> "已关闭"
+    }
+    val statusColor = when {
+        feedback == RelayFeedback.Unconfirmed -> ColorTokens.Amber.foreground
+        isOn -> target.activeAccent
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
 
     AppPanel(
+        modifier = modifier,
         onClick = { pendingEnabled = !isOn },
         enabled = switchEnabled,
         containerColor = animatedBg,
-        border = BorderStroke(1.dp, animatedBorder),
+        border = if (isOn) BorderStroke(1.dp, animatedBorder) else null,
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Box(
                     modifier = Modifier
-                        .size(44.dp)
-                        .background(
-                            color = if (isOn) target.activeAccent else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                            shape = RoundedCornerShape(14.dp),
-                        ),
+                        .size(40.dp)
+                        .background(iconContainer, RoundedCornerShape(12.dp)),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = target.icon,
                         contentDescription = null,
-                        tint = if (isOn) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(22.dp),
+                        tint = iconTint,
+                        modifier = Modifier.size(20.dp),
                     )
                 }
-
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        target.name,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    )
-                    Text(
-                        target.description,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-
                 AppSwitch(
                     checked = isOn,
                     onCheckedChange = if (switchEnabled) {
-                        { enabled -> pendingEnabled = enabled }
+                        { requested -> pendingEnabled = requested }
                     } else null,
                     enabled = switchEnabled,
                     tint = target.activeAccent,
                 )
             }
 
-            HorizontalDivider(color = animatedDivider)
+            Spacer(Modifier.height(14.dp))
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = target.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = target.description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(4.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .background(
-                                color = if (isOn) target.activeAccent else MaterialTheme.colorScheme.onSurfaceVariant,
-                                shape = CircleShape,
-                            )
-                    )
-                    Text(
-                        text = when {
-                            !isKnown -> "暂无设备状态"
-                            feedback != null -> if (isOn) "上次上报：开启" else "上次上报：关闭"
-                            isOn -> "已开启 (ON)"
-                            else -> "已关闭 (OFF)"
-                        },
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color = if (isOn) target.activeAccent else MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-
-                if (busy) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
+                    if (busy) {
                         AppCircularProgressIndicator(
-                            modifier = Modifier.size(14.dp),
+                            modifier = Modifier.size(12.dp),
                             color = target.activeAccent,
                         )
-                        Text(
-                            if (feedback == RelayFeedback.Waiting) "等待设备上报" else "发送中...",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = target.activeAccent,
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .background(statusColor, CircleShape),
                         )
                     }
-                } else if (feedback == RelayFeedback.Unconfirmed) {
-                    AppStatusBadge("warning", label = "状态未确认")
-                } else {
-                    AppStatusBadge(
-                        status = if (isOn) "online" else "healthy",
-                        label = if (isOn) "工作中" else "待命",
+                    Text(
+                        text = statusLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = statusColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
         }
     }
+
     pendingEnabled?.let { requestedEnabled ->
         AppConfirmDialog(
             title = if (requestedEnabled) "开启${target.name}？" else "关闭${target.name}？",
@@ -822,47 +669,468 @@ private fun ModernRelayCard(
     }
 }
 
-/** 快捷场景行 */
+/** 快捷场景横向胶囊条 */
 @Composable
-private fun ModernSceneRow(
-    scene: IotScene,
+private fun QuickScenesStrip(
+    scenes: List<IotScene>,
     canOperate: Boolean,
     busy: Boolean,
     enabled: Boolean,
-    onRun: () -> Unit,
+    onRunScene: (IotScene) -> Unit,
+    onOpenScenes: () -> Unit,
 ) {
+    if (scenes.isEmpty()) {
+        AppPanel {
+            AppActionRow(
+                title = "配置场景与自动化",
+                subtitle = "暂无快捷场景，前往创建一键联动或定时规则",
+                icon = Icons.Outlined.AutoMode,
+                onClick = onOpenScenes,
+            )
+        }
+        return
+    }
+
+    val accents = listOf(
+        ColorTokens.Amber,
+        ColorTokens.Blue,
+        ColorTokens.Purple,
+        ColorTokens.Teal,
+    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 13.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        AppIconTile(Icons.Outlined.AutoMode, ColorTokens.Purple.foreground, ColorTokens.Purple.container)
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                scene.name,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-            )
-            Text(
-                "${scene.actionCount} 个设备动作联动" + if (scene.updatedAt.isNullOrBlank()) "" else " · ${formatPlatformTime(scene.updatedAt)}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        scenes.take(6).forEachIndexed { index, scene ->
+            val accent = accents[index % accents.size]
+            AppPanel(
+                modifier = Modifier.widthIn(min = 152.dp, max = 216.dp),
+                onClick = { onRunScene(scene) },
+                enabled = canOperate && enabled && !busy,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                        .heightIn(min = 40.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .background(accent.container, RoundedCornerShape(10.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (busy) {
+                            AppCircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                color = accent.foreground,
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Outlined.Bolt,
+                                contentDescription = null,
+                                tint = accent.foreground,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = scene.name,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "${scene.actionCount} 个动作 · 点击触发",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
         }
-        AppSecondaryButton(
-            text = "触发场景",
-            icon = Icons.Outlined.PlayArrow,
-            onClick = onRun,
-            enabled = canOperate && enabled,
-            loading = busy,
-            height = 36.dp,
-            compact = true,
-        )
     }
 }
 
-/** CT8 自动化面板 */
+/** 一体化环境感知 + 24 小时平滑趋势卡片 */
+@Composable
+private fun UnifiedEnvironmentCard(
+    device: DeviceInfo?,
+    insight: DeviceTelemetryInsight?,
+    refreshing: Boolean,
+    selectedMetric: EnvironmentMetricTab,
+    onSelectMetric: (EnvironmentMetricTab) -> Unit,
+) {
+    val online = device?.online == true
+    val temp = device?.temperature
+    val hum = device?.humidity
+    val tempStr = temp?.let { "%.1f".format(it) } ?: "--"
+    val humStr = hum?.let { "%.0f".format(it) } ?: "--"
+
+    val comfortLabel = when {
+        temp == null -> "温湿度传感器"
+        temp in 18.0..26.0 -> "环境宜人 · 舒适度极佳"
+        temp < 18.0 -> "环境偏冷 · 注意保暖"
+        else -> "环境偏热 · 注意降温"
+    }
+
+    val temperatureValues = remember(insight?.series) {
+        insight?.series.orEmpty().mapNotNull(TelemetrySeriesPoint::temperature)
+    }
+    val humidityValues = remember(insight?.series) {
+        insight?.series.orEmpty().mapNotNull(TelemetrySeriesPoint::humidity)
+    }
+
+    val badgeStatus = when (insight?.state) {
+        "healthy" -> "healthy"
+        "degraded" -> "warning"
+        null -> if (online) "online" else "unknown"
+        else -> "offline"
+    }
+    val badgeLabel = when (insight?.state) {
+        "healthy" -> "运行健康"
+        "degraded" -> "发现异常"
+        null -> if (online) "实时连线" else "未同步"
+        else -> "设备离线"
+    }
+
+    AppPanel {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                AppIconTile(
+                    icon = if (online) Icons.Outlined.Sensors else Icons.Outlined.WifiOff,
+                    tint = if (online) ColorTokens.Green.foreground else ColorTokens.Amber.foreground,
+                    background = if (online) ColorTokens.Green.container else ColorTokens.Amber.container,
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = device?.name?.takeIf { it.isNotBlank() } ?: "室内环境监测",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = comfortLabel,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (online) ColorTokens.Green.foreground else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                AppStatusBadge(status = badgeStatus, label = badgeLabel)
+            }
+
+            // 双列实色 AppInsetPanel 实时读数格（点击可直接联动下方曲线）
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                SensorMetricInsetCell(
+                    label = "室内温度",
+                    value = if (tempStr != "--") "$tempStr°C" else "--",
+                    icon = Icons.Outlined.Thermostat,
+                    accentColor = ColorTokens.Orange.foreground,
+                    selected = selectedMetric == EnvironmentMetricTab.Temperature,
+                    selectedContainer = ColorTokens.Orange.container,
+                    onClick = { onSelectMetric(EnvironmentMetricTab.Temperature) },
+                    modifier = Modifier.weight(1f),
+                )
+                SensorMetricInsetCell(
+                    label = "相对湿度",
+                    value = if (humStr != "--") "$humStr%" else "--",
+                    icon = Icons.Outlined.WaterDrop,
+                    accentColor = ColorTokens.Sky.foreground,
+                    selected = selectedMetric == EnvironmentMetricTab.Humidity,
+                    selectedContainer = ColorTokens.Sky.container,
+                    onClick = { onSelectMetric(EnvironmentMetricTab.Humidity) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            if (insight != null) {
+                val isTemp = selectedMetric == EnvironmentMetricTab.Temperature
+                val activeSummary: TelemetryMetricSummary = if (isTemp) insight.temperature else insight.humidity
+                val activeValues = if (isTemp) temperatureValues else humidityValues
+                val activeSuffix = if (isTemp) "°C" else "%"
+                val activeColor = if (isTemp) ColorTokens.Orange.foreground else ColorTokens.Sky.foreground
+
+                AppInsetPanel {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "24 小时${selectedMetric.label}趋势",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Text(
+                                    text = activeSummary.average?.let { "均值 %.1f%s".format(it, activeSuffix) } ?: "暂无有效采样",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = activeColor,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                            Box(modifier = Modifier.widthIn(max = 148.dp)) {
+                                AppSegmentedControl(
+                                    options = EnvironmentMetricTab.entries,
+                                    selected = selectedMetric,
+                                    onSelect = onSelectMetric,
+                                    label = EnvironmentMetricTab::label,
+                                    singleLineLabels = true,
+                                )
+                            }
+                        }
+
+                        if (activeValues.size < 2) {
+                            Text(
+                                text = "当前时段数据不足，暂时无法生成曲线。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        } else {
+                            TelemetrySmoothAreaChart(values = activeValues, color = activeColor)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "最低 %.1f%s · 最高 %.1f%s".format(
+                                        activeSummary.minimum ?: activeValues.min(),
+                                        activeSuffix,
+                                        activeSummary.maximum ?: activeValues.max(),
+                                        activeSuffix,
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    text = "${insight.sampleCount} 次采样",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.End,
+                                )
+                            }
+                        }
+
+                        if (insight.anomalyCount > 0) {
+                            Text(
+                                text = "检测到 ${insight.anomalyCount} 个异常采样，请结合设备状态检查。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ColorTokens.Amber.foreground,
+                            )
+                        }
+                    }
+                }
+            } else if (device != null && !refreshing) {
+                AppInsetPanel {
+                    Text(
+                        text = "24 小时历史趋势暂不可用；实时温湿度与设备控制不受影响。",
+                        modifier = Modifier.padding(12.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SensorMetricInsetCell(
+    label: String,
+    value: String,
+    icon: ImageVector,
+    accentColor: Color,
+    selected: Boolean,
+    selectedContainer: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val container by animateColorAsState(
+        targetValue = if (selected) selectedContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+        animationSpec = MotionTokens.standardTween(),
+        label = "sensor-metric-bg",
+    )
+    AppInsetPanel(
+        modifier = modifier
+            .clip(MaterialTheme.shapes.small)
+            .clickable(role = Role.Tab, onClick = onClick),
+        containerColor = container,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 68.dp)
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = accentColor,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Text(
+                text = value,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.ExtraBold,
+                color = if (selected) accentColor else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** 平滑贝塞尔曲线 + 渐变面积填充 + 参考虚线 + 极值与当前点标记 */
+@Composable
+private fun TelemetrySmoothAreaChart(
+    values: List<Double>,
+    color: Color,
+) {
+    val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+    val surfaceColor = MaterialTheme.colorScheme.surfaceContainerLow
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(84.dp)
+            .drawWithCache {
+                val padX = 6.dp.toPx()
+                val padY = 10.dp.toPx()
+                val usableWidth = (size.width - padX * 2).coerceAtLeast(1f)
+                val usableHeight = (size.height - padY * 2).coerceAtLeast(1f)
+                val minimum = values.minOrNull() ?: 0.0
+                val maximum = values.maxOrNull() ?: minimum
+                val span = (maximum - minimum).takeIf { it > 0.0001 } ?: 1.0
+                val step = usableWidth / (values.size - 1).coerceAtLeast(1)
+
+                val points = values.mapIndexed { index, sample ->
+                    val x = padX + index * step
+                    val y = size.height - padY - ((sample - minimum) / span * usableHeight).toFloat()
+                    Offset(x, y)
+                }
+
+                val linePath = Path().apply {
+                    moveTo(points.first().x, points.first().y)
+                    for (i in 0 until points.lastIndex) {
+                        val p0 = points[i]
+                        val p1 = points[i + 1]
+                        val midX = (p0.x + p1.x) / 2f
+                        cubicTo(midX, p0.y, midX, p1.y, p1.x, p1.y)
+                    }
+                }
+                val areaPath = Path().apply {
+                    addPath(linePath)
+                    lineTo(points.last().x, size.height - padY)
+                    lineTo(points.first().x, size.height - padY)
+                    close()
+                }
+                val areaBrush = Brush.verticalGradient(
+                    colors = listOf(color.copy(alpha = 0.24f), color.copy(alpha = 0f)),
+                    startY = padY,
+                    endY = size.height - padY,
+                )
+                val strokeStyle = Stroke(
+                    width = 2.4.dp.toPx(),
+                    cap = StrokeCap.Round,
+                    join = StrokeJoin.Round,
+                )
+                val dashEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f)
+                val gridStroke = 0.8.dp.toPx()
+                val maxIndex = values.indexOfFirst { it == maximum }.coerceAtLeast(0)
+                val minIndex = values.indexOfFirst { it == minimum }.coerceAtLeast(0)
+                val lastPoint = points.last()
+                val markerRadius = 3.dp.toPx()
+                val markerStroke = 2.dp.toPx()
+                val currentRadius = 4.dp.toPx()
+                val haloRadius = 8.dp.toPx()
+
+                onDrawBehind {
+                    drawLine(
+                        color = gridColor,
+                        start = Offset(padX, padY),
+                        end = Offset(size.width - padX, padY),
+                        strokeWidth = gridStroke,
+                        pathEffect = dashEffect,
+                    )
+                    drawLine(
+                        color = gridColor,
+                        start = Offset(padX, size.height / 2f),
+                        end = Offset(size.width - padX, size.height / 2f),
+                        strokeWidth = gridStroke,
+                        pathEffect = dashEffect,
+                    )
+                    drawLine(
+                        color = gridColor,
+                        start = Offset(padX, size.height - padY),
+                        end = Offset(size.width - padX, size.height - padY),
+                        strokeWidth = gridStroke,
+                    )
+                    drawPath(path = areaPath, brush = areaBrush)
+                    drawPath(path = linePath, color = color, style = strokeStyle)
+
+                    // 最高 / 最低点空心标记
+                    listOf(points[maxIndex], points[minIndex]).forEach { pt ->
+                        drawCircle(color = surfaceColor, radius = markerRadius, center = pt)
+                        drawCircle(
+                            color = color,
+                            radius = markerRadius,
+                            center = pt,
+                            style = Stroke(width = markerStroke),
+                        )
+                    }
+                    // 最新采样点光晕与实心圆
+                    drawCircle(color = color.copy(alpha = 0.22f), radius = haloRadius, center = lastPoint)
+                    drawCircle(color = color, radius = currentRadius, center = lastPoint)
+                }
+            },
+    )
+}
+
+private fun formatCompactCount(count: Long): String = when {
+    count >= 10000L -> "%.1fw".format(count / 10000.0)
+    count >= 1000L -> "%.1fk".format(count / 1000.0)
+    else -> count.toString()
+}
+
 @Composable
 private fun ToolConfirmDialog(
     title: String,

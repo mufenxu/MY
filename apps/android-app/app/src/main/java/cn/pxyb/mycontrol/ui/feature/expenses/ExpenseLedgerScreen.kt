@@ -58,8 +58,13 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.InterceptPlatformTextInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import cn.pxyb.mycontrol.cancelExpenseCaptureNotification
+import cn.pxyb.mycontrol.data.ExpenseCaptureCandidate
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -154,6 +159,7 @@ internal fun ExpenseLedgerScreen(
   var selectedDay by rememberSaveable { mutableStateOf<String?>(null) }
   var view by rememberSaveable { mutableStateOf(ExpenseView.Details) }
   val listState = rememberLazyListState()
+  val context = LocalContext.current
   val feedback = LocalAppFeedback.current
   val today = LocalDate.now()
   val currentMonth = YearMonth.from(today)
@@ -222,10 +228,29 @@ internal fun ExpenseLedgerScreen(
     selectedYear = next.year
   }
 
+  LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+    if (page == ExpenseLedgerPage.Home) {
+      ledger.refreshCapturedExpenses()
+    }
+  }
   LaunchedEffect(state.loaded, state.pendingOpenRecord, page) {
     if (page == ExpenseLedgerPage.Home && state.loaded && state.pendingOpenRecord) {
       ledger.consumeOpenRecord()
       openEditor(null)
+    }
+  }
+  LaunchedEffect(state.loaded, state.pendingCaptureId, page) {
+    val captureId = state.pendingCaptureId
+    if (page == ExpenseLedgerPage.Home && state.loaded && captureId != null) {
+      ledger.refreshCapturedExpenses()
+      val candidate = ledger.state.value.capturedExpenses.firstOrNull { it.id == captureId }
+      ledger.consumeOpenCapture()
+      if (candidate != null) {
+        ledger.clearFeedback()
+        draft = candidate.toExpenseDraft(defaultAccountId)
+      } else {
+        feedback.show("该笔捕获记录已处理或已忽略。", false)
+      }
     }
   }
   DisposableEffect(ledger) {
@@ -328,6 +353,25 @@ internal fun ExpenseLedgerScreen(
             budgetWarnings = settings.budgetWarnings,
             onOpenBudgets = { onOpenTools(ExpenseTool.Budgets, month) },
           )
+        }
+        if (state.capturedExpenses.isNotEmpty()) {
+          item(key = "captured-expenses") {
+            ExpenseCapturedPanel(
+              items = state.capturedExpenses,
+              categories = categories,
+              enabled = !state.busy,
+              onEdit = { candidate ->
+                ledger.clearFeedback()
+                draft = candidate.toExpenseDraft(defaultAccountId)
+              },
+              onApprove = { candidate ->
+                ledger.approveCapturedExpense(context, candidate, defaultAccountId)
+              },
+              onDismiss = { candidate ->
+                ledger.dismissCapturedExpense(context, candidate.id)
+              },
+            )
+          }
         }
         if (due.isNotEmpty()) {
           item(key = "due-bills") {
@@ -537,6 +581,12 @@ internal fun ExpenseLedgerScreen(
       onClose = { draft = null },
       onTrackReceivable = { entry -> onOpenReview(ExpenseReviewSection.Receivables, YearMonth.from(entry.date), entry.backupId) },
       onSaved = { entry ->
+        val captureId = entry.sourceKey?.removePrefix("capture:")?.takeIf {
+          entry.sourceKey.startsWith("capture:") && it.isNotBlank()
+        }
+        if (captureId != null) {
+          cancelExpenseCaptureNotification(context, cn.pxyb.mycontrol.data.SessionStore(context).readActiveUsername(), captureId)
+        }
         if (entry.kind == ExpenseKind.Transfer) feedback.show("已记录转账，可在资金账户查看。", false)
         selectMonth(YearMonth.from(entry.date))
         selectedDay = entry.date.toString()

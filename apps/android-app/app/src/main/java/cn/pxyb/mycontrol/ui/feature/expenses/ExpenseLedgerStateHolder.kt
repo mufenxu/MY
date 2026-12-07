@@ -1,10 +1,15 @@
 package cn.pxyb.mycontrol.ui.feature.expenses
 
+import android.content.Context
 import android.net.Uri
+import cn.pxyb.mycontrol.AlertNotifier
+import cn.pxyb.mycontrol.cancelExpenseCaptureNotification
 import cn.pxyb.mycontrol.data.ApiException
 import cn.pxyb.mycontrol.data.ExpenseAccount
+import cn.pxyb.mycontrol.data.ExpenseAutoCaptureConfig
 import cn.pxyb.mycontrol.data.ExpenseBackupTooLarge
 import cn.pxyb.mycontrol.data.ExpenseBalanceCheck
+import cn.pxyb.mycontrol.data.ExpenseCaptureCandidate
 import cn.pxyb.mycontrol.data.ExpenseCreditBill
 import cn.pxyb.mycontrol.data.ExpenseDailyReminderConfig
 import cn.pxyb.mycontrol.data.ExpenseDraft
@@ -28,6 +33,7 @@ import cn.pxyb.mycontrol.data.mergeBackup
 import cn.pxyb.mycontrol.data.removeExpense
 import cn.pxyb.mycontrol.data.removeCreditBill
 import cn.pxyb.mycontrol.data.removeReceivable
+import cn.pxyb.mycontrol.data.sampleExpenseCaptureCandidate
 import cn.pxyb.mycontrol.data.saveAccount
 import cn.pxyb.mycontrol.data.saveBalanceCheck
 import cn.pxyb.mycontrol.data.saveCreditBill
@@ -74,6 +80,9 @@ internal data class ExpenseLedgerUiState(
   val recordDraft: ExpenseDraft? = null,
   val lastAccountId: String? = null,
   val dailyReminder: ExpenseDailyReminderConfig = ExpenseDailyReminderConfig(),
+  val autoCapture: ExpenseAutoCaptureConfig = ExpenseAutoCaptureConfig(),
+  val capturedExpenses: List<ExpenseCaptureCandidate> = emptyList(),
+  val pendingCaptureId: String? = null,
   val pendingOpenRecord: Boolean = false,
   val pendingDeleteEntry: ExpenseEntry? = null,
 ) {
@@ -97,10 +106,63 @@ internal class ExpenseLedgerStateHolder(
 
   fun consumeOpenRecord() = mutableState.update { it.copy(pendingOpenRecord = false) }
 
+  fun requestOpenCapture(captureId: String?) {
+    if (captureId.isNullOrBlank()) {
+      requestOpenRecord()
+    } else {
+      mutableState.update { it.copy(pendingCaptureId = captureId) }
+    }
+  }
+
+  fun consumeOpenCapture() = mutableState.update { it.copy(pendingCaptureId = null) }
+
   fun updateDailyReminder(config: ExpenseDailyReminderConfig) {
     val accountId = account() ?: return
     store.writeDailyReminder(accountId, config)
     mutableState.update { it.copy(dailyReminder = config) }
+  }
+
+  fun updateAutoCapture(config: ExpenseAutoCaptureConfig) {
+    val accountId = account() ?: return
+    store.writeAutoCaptureConfig(accountId, config)
+    mutableState.update { it.copy(autoCapture = config) }
+  }
+
+  fun refreshCapturedExpenses() {
+    val accountId = account() ?: return
+    val items = store.readCapturedExpenses(accountId)
+    val config = store.readAutoCaptureConfig(accountId)
+    mutableState.update { it.copy(capturedExpenses = items, autoCapture = config) }
+  }
+
+  fun dismissCapturedExpense(context: Context, captureId: String) {
+    val accountId = account() ?: return
+    val remaining = store.removeCapturedExpense(accountId, captureId)
+    cancelExpenseCaptureNotification(context, accountId, captureId)
+    mutableState.update { it.copy(capturedExpenses = remaining) }
+  }
+
+  fun approveCapturedExpense(context: Context, candidate: ExpenseCaptureCandidate, defaultAccountId: String?, onSaved: () -> Unit = {}) {
+    val accountId = account() ?: return
+    val validAccountId = defaultAccountId?.takeIf { id ->
+      mutableState.value.settings.accounts.any { it.id == id && !it.archived }
+    }
+    val entry = candidate.toExpenseEntry(validAccountId)
+    editLedger("一键入账失败，请检查网络后重试。", {
+      val remaining = store.removeCapturedExpense(accountId, candidate.id)
+      cancelExpenseCaptureNotification(context, accountId, candidate.id)
+      mutableState.update { it.copy(capturedExpenses = remaining, message = "已快速入账：${candidate.note}") }
+      onSaved()
+    }) { saveExpense(entry) }
+  }
+
+  fun triggerSampleCapture(context: Context): Boolean {
+    val accountId = account() ?: return false
+    val sample = sampleExpenseCaptureCandidate()
+    store.appendCapturedExpense(accountId, sample)
+    val updated = store.readCapturedExpenses(accountId)
+    mutableState.update { it.copy(capturedExpenses = updated) }
+    return AlertNotifier(context).apply { setAccount(accountId) }.notifyExpenseCapture(sample)
   }
 
   fun stageDelete(entry: ExpenseEntry) {
@@ -155,18 +217,22 @@ internal class ExpenseLedgerStateHolder(
       isBusy = { busy },
       start = { copy(busy = true, refreshing = loaded, error = null) },
       action = {
-        val (draft, lastAccountId, reminder) = withContext(Dispatchers.IO) {
-          Triple(
-            store.readRecordDraft(accountId),
-            store.readLastAccountId(accountId),
-            store.readDailyReminder(accountId),
+        val local = withContext(Dispatchers.IO) {
+          ExpenseLocalState(
+            draft = store.readRecordDraft(accountId),
+            lastAccountId = store.readLastAccountId(accountId),
+            dailyReminder = store.readDailyReminder(accountId),
+            autoCapture = store.readAutoCaptureConfig(accountId),
+            capturedExpenses = store.readCapturedExpenses(accountId),
           )
         }
         mutableState.update {
           it.copy(
-            recordDraft = it.recordDraft ?: draft,
-            lastAccountId = lastAccountId,
-            dailyReminder = reminder,
+            recordDraft = it.recordDraft ?: local.draft,
+            lastAccountId = local.lastAccountId,
+            dailyReminder = local.dailyReminder,
+            autoCapture = local.autoCapture,
+            capturedExpenses = local.capturedExpenses,
           )
         }
         repository.load(accountId)
@@ -196,6 +262,13 @@ internal class ExpenseLedgerStateHolder(
       if (accountId != null && !entry.accountId.isNullOrBlank()) {
         store.writeLastAccountId(accountId, entry.accountId)
         mutableState.update { it.copy(lastAccountId = entry.accountId) }
+      }
+      val captureId = entry.sourceKey?.removePrefix("capture:")?.takeIf {
+        entry.sourceKey.startsWith("capture:") && it.isNotBlank()
+      }
+      if (accountId != null && captureId != null) {
+        val remaining = store.removeCapturedExpense(accountId, captureId)
+        mutableState.update { it.copy(capturedExpenses = remaining) }
       }
       onSaved()
     }) { saveExpense(entry, tags, newRecordId = recordId) }
@@ -456,6 +529,14 @@ internal class ExpenseLedgerStateHolder(
     return current.copy(busy = false, fileBusy = false, refreshing = false, pendingDeleteEntry = null)
   }
 }
+
+private data class ExpenseLocalState(
+  val draft: ExpenseDraft?,
+  val lastAccountId: String?,
+  val dailyReminder: ExpenseDailyReminderConfig,
+  val autoCapture: ExpenseAutoCaptureConfig,
+  val capturedExpenses: List<ExpenseCaptureCandidate>,
+)
 
 private fun Throwable.ledgerMessage(fallback: String): String = when {
   this is ExpenseLedgerException -> message ?: fallback

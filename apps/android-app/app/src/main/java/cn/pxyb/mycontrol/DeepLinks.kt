@@ -12,7 +12,9 @@ object DeepLinks {
     const val EXTRA_TASK_ID = "taskId"
     const val EXTRA_DESTINATION = "destination"
     const val EXTRA_SCENE_ID = "sceneId"
+    const val EXTRA_CAPTURE_ID = "captureId"
     const val DESTINATION_EXPENSE_RECORD = "expense-record"
+    const val DESTINATION_EXPENSE_CAPTURE = "expense-capture"
 
     fun openIntent(
         context: Context,
@@ -20,6 +22,7 @@ object DeepLinks {
         taskId: String? = null,
         destination: String? = null,
         sceneId: String? = null,
+        captureId: String? = null,
     ): Intent {
         val uri = Uri.Builder()
             .scheme(SCHEME)
@@ -29,6 +32,7 @@ object DeepLinks {
                 taskId?.takeIf { it.isNotBlank() }?.let { appendQueryParameter(EXTRA_TASK_ID, it) }
                 destination?.takeIf { it.isNotBlank() }?.let { appendQueryParameter(EXTRA_DESTINATION, it) }
                 sceneId?.takeIf { it.isNotBlank() }?.let { appendQueryParameter(EXTRA_SCENE_ID, it) }
+                captureId?.takeIf { it.isNotBlank() }?.let { appendQueryParameter(EXTRA_CAPTURE_ID, it) }
             }
             .build()
         return Intent(context, MainActivity::class.java).apply {

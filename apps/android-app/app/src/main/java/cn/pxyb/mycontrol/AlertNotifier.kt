@@ -13,7 +13,11 @@ import androidx.core.content.ContextCompat
 import cn.pxyb.mycontrol.assistant.DailyBriefPeriod
 import cn.pxyb.mycontrol.assistant.PersonalAssistantSnapshot
 import cn.pxyb.mycontrol.assistant.shouldSuppressNotification
+import cn.pxyb.mycontrol.data.ExpenseCaptureCandidate
 import cn.pxyb.mycontrol.data.IncidentInfo
+import cn.pxyb.mycontrol.data.defaultExpenseCategories
+import cn.pxyb.mycontrol.data.additionalDefaultExpenseCategories
+import cn.pxyb.mycontrol.data.formatExpenseAmount
 import cn.pxyb.mycontrol.data.AppAlertRecord
 import cn.pxyb.mycontrol.data.NotificationKind
 import cn.pxyb.mycontrol.data.PersonalWorkspaceStore
@@ -391,6 +395,73 @@ class AlertNotifier(context: Context) {
         }
     }
 
+    internal fun notifyExpenseCapture(candidate: ExpenseCaptureCandidate): Boolean {
+        val scope = accountScope ?: return false
+        ensureChannel()
+        val notificationId = expenseCaptureNotificationId(scope, candidate.id)
+        val amountText = "¥${formatExpenseAmount(candidate.amountCents)}"
+        val categoryName = (defaultExpenseCategories + additionalDefaultExpenseCategories)
+            .firstOrNull { it.id == candidate.categoryId }?.label ?: "其他"
+        val title = "捕获到一笔${candidate.kind.label}：$amountText"
+        val body = listOf(candidate.note, categoryName, candidate.sourceLabel)
+            .filter(String::isNotBlank)
+            .joinToString(" · ")
+        val openIntent = DeepLinks.openIntent(
+            appContext,
+            destination = DeepLinks.DESTINATION_EXPENSE_CAPTURE,
+            captureId = candidate.id,
+        )
+        return notify(
+            notificationId = notificationId,
+            title = title,
+            body = body,
+            intent = openIntent,
+            channelId = CHANNEL_SCHEDULE,
+            configure = { builder, id ->
+                builder.addAction(
+                    R.drawable.ic_stat_my_notification,
+                    "一键入账",
+                    expenseCaptureActionPendingIntent(
+                        action = NotificationActionReceiver.ACTION_APPROVE_EXPENSE_CAPTURE,
+                        notificationId = id,
+                        captureId = candidate.id,
+                        scope = scope,
+                        requestOffset = 1,
+                    ),
+                )
+                builder.addAction(
+                    R.drawable.ic_stat_my_notification,
+                    "忽略",
+                    expenseCaptureActionPendingIntent(
+                        action = NotificationActionReceiver.ACTION_DISMISS_EXPENSE_CAPTURE,
+                        notificationId = id,
+                        captureId = candidate.id,
+                        scope = scope,
+                        requestOffset = 2,
+                    ),
+                )
+            },
+        )
+    }
+
+    private fun expenseCaptureActionPendingIntent(
+        action: String,
+        notificationId: Int,
+        captureId: String,
+        scope: String,
+        requestOffset: Int,
+    ): PendingIntent = PendingIntent.getBroadcast(
+        appContext,
+        notificationId * 31 + requestOffset,
+        android.content.Intent(appContext, NotificationActionReceiver::class.java).apply {
+            this.action = action
+            putExtra(NotificationActionReceiver.EXTRA_CAPTURE_ID, captureId)
+            putExtra(NotificationActionReceiver.EXTRA_ACCOUNT_SCOPE, scope)
+            putExtra(NotificationActionReceiver.EXTRA_NOTIFICATION_ID, notificationId)
+        },
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+
     private fun notify(
         notificationId: Int,
         title: String,
@@ -398,6 +469,7 @@ class AlertNotifier(context: Context) {
         intent: android.content.Intent,
         channelId: String = CHANNEL_ID,
         alert: AppAlertRecord? = null,
+        configure: ((NotificationCompat.Builder, Int) -> Unit)? = null,
     ): Boolean {
         if (
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -434,6 +506,7 @@ class AlertNotifier(context: Context) {
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
         alert?.let { addNotificationActions(builder, notificationId, it) }
+        configure?.invoke(builder, notificationId)
         val notification = builder.build()
         return try {
             NotificationManagerCompat.from(appContext).notify(notificationId, notification)

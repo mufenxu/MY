@@ -258,8 +258,8 @@ internal fun AuthenticatedShell(
 
     // 响应由 ViewModel 显式打开的二级子界面。
     val expenseLedgerState by viewModel.expenseLedger.state.collectAsStateWithLifecycle()
-    LaunchedEffect(expenseLedgerState.pendingOpenRecord, currentRoute) {
-        if (expenseLedgerState.pendingOpenRecord && currentRoute != AppRoute.ExpenseLedger) {
+    LaunchedEffect(expenseLedgerState.pendingOpenRecord, expenseLedgerState.pendingCaptureId, currentRoute) {
+        if ((expenseLedgerState.pendingOpenRecord || expenseLedgerState.pendingCaptureId != null) && currentRoute != AppRoute.ExpenseLedger) {
             navigateToSubScreen(AppRoute.ExpenseLedger)
         }
     }

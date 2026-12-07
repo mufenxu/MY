@@ -1142,6 +1142,11 @@ class AppViewModel(
                 expenseLedger.requestOpenRecord()
                 return
             }
+            if (uri.getQueryParameter(DeepLinks.EXTRA_DESTINATION) == DeepLinks.DESTINATION_EXPENSE_CAPTURE) {
+                val captureId = uri.getQueryParameter(DeepLinks.EXTRA_CAPTURE_ID)?.trim()?.takeIf(String::isNotBlank)
+                expenseLedger.requestOpenCapture(captureId)
+                return
+            }
             val workspace = parseWorkspaceDestination(uri.getQueryParameter(DeepLinks.EXTRA_DESTINATION))
             if (workspace != null) {
                 val sceneId = uri.getQueryParameter(DeepLinks.EXTRA_SCENE_ID)
