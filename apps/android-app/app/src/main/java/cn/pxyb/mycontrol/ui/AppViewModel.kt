@@ -22,7 +22,6 @@ import cn.pxyb.mycontrol.data.AndroidReleaseRecord
 import cn.pxyb.mycontrol.data.ApiException
 import cn.pxyb.mycontrol.data.AppAlertRecord
 import cn.pxyb.mycontrol.data.AppNotificationAction
-import cn.pxyb.mycontrol.data.AssistantChatTurn
 import cn.pxyb.mycontrol.data.AssistantPreferences
 import cn.pxyb.mycontrol.data.AutomationCondition
 import cn.pxyb.mycontrol.data.BackupQuality
@@ -49,16 +48,11 @@ import cn.pxyb.mycontrol.data.TodoTask
 import cn.pxyb.mycontrol.data.activeUnreadCount
 import cn.pxyb.mycontrol.data.isSnoozedAt
 import cn.pxyb.mycontrol.data.mergeHydratedAlerts
-import cn.pxyb.mycontrol.data.newTodoTask
 import cn.pxyb.mycontrol.ui.feature.account.AccountSecurityStateHolder
 import cn.pxyb.mycontrol.ui.feature.account.toAccountManagementUiState
-import cn.pxyb.mycontrol.ui.feature.assistant.AssistantChatMessageUi
-import cn.pxyb.mycontrol.ui.feature.assistant.AssistantActionStatus
-import cn.pxyb.mycontrol.ui.feature.assistant.AssistantActionUi
-import cn.pxyb.mycontrol.ui.feature.assistant.AssistantMessageLimit
-import cn.pxyb.mycontrol.ui.feature.assistant.AssistantTodoTitleLimit
+import cn.pxyb.mycontrol.ui.feature.assistant.AssistantChatController
 import cn.pxyb.mycontrol.ui.feature.assistant.AssistantChatUiState
-import cn.pxyb.mycontrol.ui.feature.assistant.buildAssistantChatContext
+import cn.pxyb.mycontrol.ui.feature.auth.QrLoginController
 import cn.pxyb.mycontrol.ui.feature.auth.toEntryUiState
 import cn.pxyb.mycontrol.ui.feature.auth.toQrLoginUiState
 import cn.pxyb.mycontrol.ui.feature.campus.CampusDataStateHolder
@@ -91,7 +85,6 @@ import cn.pxyb.mycontrol.ui.feature.search.GlobalSearchItem
 import cn.pxyb.mycontrol.ui.feature.search.SearchDestination
 import cn.pxyb.mycontrol.ui.feature.search.toGlobalSearchUiState
 import cn.pxyb.mycontrol.ui.feature.todos.TodoController
-import cn.pxyb.mycontrol.ui.feature.todos.TodoSaveStatus
 import cn.pxyb.mycontrol.ui.feature.tools.RelayFeedback
 import cn.pxyb.mycontrol.ui.feature.tools.RelayFeedbackStateHolder
 import cn.pxyb.mycontrol.ui.feature.tools.toToolsUiState
@@ -111,7 +104,6 @@ import cn.pxyb.mycontrol.widget.CourseWidgetProvider
 import cn.pxyb.mycontrol.widget.MyControlWidgetProvider
 import java.io.File
 import java.io.IOException
-import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -138,7 +130,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 enum class QrScanDestination { Login, Authenticator, WaterValve, Unsupported }
 
-private val AssistantFollowUp = Regex("""(?:那)?(?:今天|明天|现在)?(?:呢|在哪(?:里|儿)?|几点|是什么|还有吗|具体呢)""")
 // debounce 仍是 FlowPreview API，集中在这里声明一次，避免每个调用点各自标注。
 @OptIn(FlowPreview::class)
 class AppViewModel(
@@ -263,9 +254,17 @@ class AppViewModel(
     }
     private val searchTargetMutable = MutableStateFlow<GlobalSearchItem?>(null)
     val searchTarget = searchTargetMutable.asStateFlow()
-    private val assistantChatMutable = MutableStateFlow(AssistantChatUiState())
-    private var assistantReplyJob: Job? = null
-    val assistantChatState: StateFlow<AssistantChatUiState> = assistantChatMutable.asStateFlow()
+    private val accountRequestScope = CoroutineScope(viewModelScope.coroutineContext + SupervisorJob(viewModelScope.coroutineContext[Job]))
+    private val assistantChat = AssistantChatController(
+        scope = accountRequestScope,
+        api = api,
+        currentAppState = { mutableState.value },
+        currentCampusState = { campusData.state.value },
+        todos = todos,
+        notifications = { notifications },
+        forceReauthentication = ::forceReauthentication,
+    )
+    val assistantChatState: StateFlow<AssistantChatUiState> = assistantChat.state
     val todayState = deriveState(campusData.state) { state, campus -> state.toTodayUiState(campus) }
     val agenda = cn.pxyb.mycontrol.ui.feature.agenda.AgendaStateHolder(viewModelScope, api.campus, ::forceReauthentication, requestSchoolLogin)
     val study = cn.pxyb.mycontrol.ui.feature.study.StudyStateHolder(viewModelScope, application, { mutableState.value.user?.username }, ::forceReauthentication)
@@ -317,7 +316,13 @@ class AppViewModel(
     val notificationCenterState = deriveState(AppUiState::toNotificationCenterUiState)
     private val scenes = ScenesController(viewModelScope, api.iot, actions, mutableState, { refreshIot(force = true) }, ::publishWidget)
     val scenesState = scenes.state
-    private var pendingQrLogin: Pair<String, String>? = null
+    private val qrLogin = QrLoginController(
+        scope = accountRequestScope,
+        api = api,
+        appState = mutableState,
+        onBindWaterValve = ::bindWaterValve,
+        forceReauthentication = ::forceReauthentication,
+    )
     private var passwordLoginChallenge: cn.pxyb.mycontrol.data.LoginChallenge? = null
     private var pendingLoginResult: cn.pxyb.mycontrol.data.LoginResult? = null
     private var botChallengeToken = ""
@@ -325,8 +330,6 @@ class AppViewModel(
     private var pollJob: Job? = null
     private var deviceLoginJob: Job? = null
     private var loginCapabilitiesJob: Job? = null
-    private val accountRequestScope = CoroutineScope(viewModelScope.coroutineContext + SupervisorJob(viewModelScope.coroutineContext[Job]))
-    private var qrLoginJob: Job? = null
 
     private var appInForeground = false
     private var activeWorkspaceSection: WorkspaceDestination? = null
@@ -426,15 +429,7 @@ class AppViewModel(
         viewModelScope.launch {
             mutableState.map { it.pendingTodoMutations }.distinctUntilChanged().collect { pending ->
                 if (pending == 0 && mutableState.value.user != null && !mutableState.value.locked) {
-                    assistantChatMutable.update { chat ->
-                        chat.copy(messages = chat.messages.map { message ->
-                            if (message.actions.none { it.status == AssistantActionStatus.PendingSync }) message
-                            else message.copy(actions = message.actions.map {
-                                if (it.status == AssistantActionStatus.PendingSync) it.withTodoStatus(TodoSaveStatus.Synced)
-                                else it
-                            })
-                        })
-                    }
+                    assistantChat.onTodosSynced()
                 }
             }
         }
@@ -939,7 +934,7 @@ class AppViewModel(
             cancelRefreshes()
             clearRefreshCache()
             cancelAccountRequests()
-            assistantChatMutable.value = AssistantChatUiState()
+            assistantChat.reset()
             googleAccounts.reset()
             accountSecurity.reset()
             todos.cancelPending()
@@ -978,8 +973,8 @@ class AppViewModel(
         cancelAccountRequests()
         // 学校账号登录弹窗里的手机号与验证码属于个人信息，退出或切换账号时必须一并清掉。
         schoolAccount.cancelPending()
-        assistantChatMutable.value = AssistantChatUiState()
-        pendingQrLogin = null
+        assistantChat.reset()
+        qrLogin.clearPendingTarget()
         clearRefreshCache()
         googleAccounts.reset()
         todos.cancelPending()
@@ -1010,7 +1005,7 @@ class AppViewModel(
         grades.cancelPending()
         screenshot.cancelPending()
         accountRequestScope.coroutineContext.cancelChildren()
-        qrLoginJob = null
+        qrLogin.clearPendingJob()
         githubProjects.cancelPending()
         waterValves.cancelPending()
         chaoxing.cancelPending()
@@ -1018,8 +1013,7 @@ class AppViewModel(
         mediaDownload.cancelPending()
         operationalEffectsJob?.cancel()
         operationalEffectsJob = null
-        assistantReplyJob = null
-        assistantChatMutable.update { it.copy(requestId = null, partialReply = "", canRetry = false) }
+        assistantChat.clearPendingState()
         mutableState.update { it.copy(qrLoginBusy = false) }
     }
 
@@ -1047,7 +1041,7 @@ class AppViewModel(
         if (mutableState.value.busyAction == "logout") return
         mutableState.update { it.copy(busyAction = "logout", error = null) }
         cancelAccountRequests()
-        assistantChatMutable.value = AssistantChatUiState()
+        assistantChat.reset()
         googleAccounts.cancelPending()
         todos.cancelPending()
         notifications.cancelPending()
@@ -1353,173 +1347,20 @@ class AppViewModel(
         }
     }
 
-    fun sendAssistantMessage(text: String) {
-        val trimmed = text.trim()
-        val chat = assistantChatMutable.value
-        if (trimmed.isEmpty() || trimmed.length > AssistantMessageLimit || chat.sending) return
-        val messages = if (chat.partialReply.isBlank()) chat.messages else chat.messages +
-            AssistantChatMessageUi(role = "assistant", content = chat.partialReply, includeInModel = false)
-        requestAssistantReply(messages + AssistantChatMessageUi(role = "user", content = trimmed))
-    }
+    fun sendAssistantMessage(text: String) = assistantChat.sendMessage(text)
 
-    fun retryAssistantMessage() {
-        val chat = assistantChatMutable.value
-        if (!chat.sending && chat.canRetry) requestAssistantReply(chat.messages)
-    }
+    fun retryAssistantMessage() = assistantChat.retryMessage()
 
-    fun stopAssistantReply() {
-        val chat = assistantChatMutable.value
-        if (!chat.sending) return
-        assistantChatMutable.value = chat.copy(requestId = null, canRetry = true)
-        assistantReplyJob?.cancel()
-    }
+    fun stopAssistantReply() = assistantChat.stopReply()
 
-    fun newAssistantConversation() {
-        assistantReplyJob?.cancel()
-        assistantChatMutable.value = AssistantChatUiState()
-    }
+    fun newAssistantConversation() = assistantChat.newConversation()
 
-    private fun requestAssistantReply(messages: List<AssistantChatMessageUi>) {
-        val current = mutableState.value
-        if (current.user == null || current.locked || current.busyAction == "logout") {
-            assistantChatMutable.update { it.copy(error = "请先登录后再使用 AI 助手。") }
-            return
-        }
-        val question = messages.lastOrNull { it.role == "user" }?.content ?: return
-        val relatedQuestion = if (AssistantFollowUp.matches(question.trimEnd('？', '?', '。'))) {
-            messages.asReversed().filter { it.role == "user" }.getOrNull(1)?.content
-        } else null
-        val requestId = UUID.randomUUID().toString()
-        assistantChatMutable.update {
-            it.copy(messages = messages, requestId = requestId, partialReply = "", canRetry = false, error = null)
-        }
-        fun updateRequest(transform: (AssistantChatUiState) -> AssistantChatUiState) {
-            assistantChatMutable.update { chat -> if (chat.requestId == requestId) transform(chat) else chat }
-        }
-        assistantReplyJob = accountRequestScope.launch {
-            try {
-                val context = buildAssistantChatContext(question, current, campusData.state.value, relatedQuestion = relatedQuestion)
-                val message = if (context.directReply != null) {
-                    AssistantChatMessageUi(
-                        role = "assistant",
-                        content = context.directReply,
-                        sources = context.sources,
-                        includeInModel = false,
-                    )
-                } else {
-                    val turns = messages.filter(AssistantChatMessageUi::includeInModel).takeLast(12)
-                        .map { AssistantChatTurn(role = it.role, content = it.content) }
-                    val reply = api.withRequestMetadata(allowCache = false) {
-                        api.assistantChat(turns, context.data) { delta ->
-                            updateRequest { state -> state.copy(partialReply = state.partialReply + delta) }
-                        }
-                    }.value
-                    AssistantChatMessageUi(
-                        role = "assistant",
-                        content = reply.reply,
-                        suggestions = reply.suggestions.filterNot { suggestion ->
-                            context.sources.any { it.destination == suggestion.destination }
-                        },
-                        actions = reply.actions.distinct().map { AssistantActionUi(it) },
-                        sources = context.sources,
-                    )
-                }
-                updateRequest {
-                    it.copy(messages = it.messages + message, requestId = null, partialReply = "")
-                }
-            } catch (error: Exception) {
-                handleFeatureRequestFailure(error, ::forceReauthentication)
-                updateRequest { it.copy(requestId = null, canRetry = true, error = mapAssistantError(error)) }
-            }
-        }
-    }
+    fun assistantTodoTargets(title: String): List<TodoTask> = assistantChat.todoTargets(title)
 
-    fun assistantTodoTargets(title: String): List<TodoTask> = mutableState.value.todoSnapshot.tasks
-        .filter { it.title.trim() == title.trim() }
+    fun performAssistantAction(actionId: String, title: String?, targetId: String?) =
+        assistantChat.performAction(actionId, title, targetId)
 
-    fun performAssistantAction(actionId: String, title: String?, targetId: String?) {
-        val current = mutableState.value
-        val chat = assistantChatMutable.value
-        if (current.user == null || current.user.role == "viewer" || current.locked || current.busyAction == "logout") return
-        val proposal = chat.messages.asSequence().flatMap { it.actions.asSequence() }.find { it.id == actionId } ?: return
-        if (proposal.status != AssistantActionStatus.Ready && proposal.status != AssistantActionStatus.Failed) return
-        val editedTitle = title?.trim()
-        val target = when (proposal.action.type) {
-            "create_todo" -> {
-                if (editedTitle.isNullOrBlank() || editedTitle.length > AssistantTodoTitleLimit) return
-                null
-            }
-            "complete_todo" -> assistantTodoTargets(proposal.action.title).find { it.id == targetId }
-            "mark_alerts_read" -> null
-            else -> return
-        }
-        fun updateAction(status: AssistantActionStatus, result: String) =
-            updateAssistantAction(chat.conversationId, actionId) { it.copy(
-                status = status, result = result, editedTitle = editedTitle, targetId = targetId,
-            ) }
-        if (proposal.action.type == "complete_todo" && target == null) {
-            updateAction(AssistantActionStatus.Failed, "待办已不存在，请重新选择。")
-            return
-        }
-        if (target?.completed == true) {
-            updateAction(AssistantActionStatus.Done, "这项待办已经完成。")
-            return
-        }
-        updateAction(AssistantActionStatus.Running, "正在执行…")
-        val onTodoResult: (TodoSaveStatus) -> Unit = { result ->
-            updateAssistantAction(chat.conversationId, actionId) { it.withTodoStatus(result) }
-        }
-        when (proposal.action.type) {
-            "create_todo" -> todos.save(newTodoTask(requireNotNull(editedTitle)).copy(id = actionId), onTodoResult)
-            "complete_todo" -> todos.setCompleted(requireNotNull(target).id, true, onResult = onTodoResult)
-            "mark_alerts_read" -> notifications.markAllRead { failure ->
-                if (failure == null) updateAction(AssistantActionStatus.Done, "已将通知标为已读。")
-                else updateAction(AssistantActionStatus.Failed, failure)
-            }
-        }
-    }
-
-    fun retryAssistantTodoSync(actionId: String) {
-        val chat = assistantChatMutable.value
-        if (chat.messages.none { message ->
-                message.actions.any { it.id == actionId && it.status == AssistantActionStatus.PendingSync }
-            }) return
-        todos.retryPending { status ->
-            updateAssistantAction(chat.conversationId, actionId) { it.withTodoStatus(status) }
-        }
-    }
-
-    private fun updateAssistantAction(
-        conversationId: String,
-        actionId: String,
-        transform: (AssistantActionUi) -> AssistantActionUi,
-    ) {
-        assistantChatMutable.update { state ->
-            if (state.conversationId != conversationId) state else state.copy(
-                messages = state.messages.map { message ->
-                    if (message.actions.none { it.id == actionId }) message else message.copy(
-                        actions = message.actions.map { if (it.id == actionId) transform(it) else it },
-                    )
-                },
-            )
-        }
-    }
-
-    private fun AssistantActionUi.withTodoStatus(status: TodoSaveStatus): AssistantActionUi = when (status) {
-        TodoSaveStatus.Saved -> copy(status = AssistantActionStatus.Saved, result = "已保存到本机，正在同步…")
-        TodoSaveStatus.Synced -> copy(status = AssistantActionStatus.Done, result = "待办已同步。")
-        TodoSaveStatus.PendingSync -> copy(status = AssistantActionStatus.PendingSync, result = "已保存到本机，等待待办同步。")
-        TodoSaveStatus.Failed -> copy(status = AssistantActionStatus.Failed, result = "待办保存失败，请重试。")
-    }
-
-    private fun mapAssistantError(error: Throwable): String = when {
-        error is ApiException && error.code == "AI_RATE_LIMITED" -> "AI 助手请求过于频繁，请稍后再试。"
-        error is ApiException && error.code == "AI_NOT_CONFIGURED" -> "AI 助手服务未配置，请联系管理员。"
-        error is ApiException && error.code == "PLATFORM_SESSION_REQUIRED" -> "登录会话已失效，请重新登录。"
-        error is ApiException -> error.message ?: "请求失败，请稍后再试。"
-        error is IOException -> error.message ?: "网络异常，请稍后再试。"
-        else -> "网络异常，请稍后再试。"
-    }
+    fun retryAssistantTodoSync(actionId: String) = assistantChat.retryTodoSync(actionId)
 
     fun openGlobalSearchResult(item: GlobalSearchItem) {
         searchTargetMutable.value = item
@@ -1575,99 +1416,19 @@ class AppViewModel(
     fun closeGoogleAccountDesk() {
         mutableState.update { it.copy(googleAccountDeskOpen = false) }
     }
-    fun handleQrLoginUrl(rawUrl: String?) {
-        if (rawUrl.isNullOrBlank()) return
-        val parsed = parseQrLoginUrl(rawUrl)
-        if (parsed == null) {
-            mutableState.update {
-                it.copy(qrLoginOpen = true, qrLoginTarget = null, qrLoginError = "二维码不是有效的 MY Platform 登录请求。")
-            }
-            return
-        }
-        pendingQrLogin = parsed
-        if (mutableState.value.user != null && !mutableState.value.locked) {
-            scanPendingQrLogin()
-        }
-    }
+    fun handleQrLoginUrl(rawUrl: String?) = qrLogin.handleQrLoginUrl(rawUrl)
 
-    fun scanQrCode(rawValue: String): QrScanDestination {
-        if (mutableState.value.qrLoginBusy || mutableState.value.qrLoginTarget != null) {
-            return QrScanDestination.Login
-        }
-        if (parseQrLoginUrl(rawValue) != null) {
-            handleQrLoginUrl(rawValue)
-            return QrScanDestination.Login
-        }
-        if (rawValue.trim().startsWith("otpauth://", ignoreCase = true)) {
-            mutableState.update {
-                it.copy(
-                    qrLoginOpen = false,
-                    pendingAuthenticatorUri = rawValue,
-                    qrLoginBusy = false,
-                    qrLoginTarget = null,
-                    qrLoginError = null,
-                )
-            }
-            return QrScanDestination.Authenticator
-        }
-        if (parseWaterValveSeqNo(rawValue) != null) {
-            mutableState.update {
-                it.copy(
-                    qrLoginOpen = false,
-                    qrLoginBusy = false,
-                    qrLoginTarget = null,
-                    qrLoginError = null,
-                )
-            }
-            bindWaterValve(rawValue)
-            return QrScanDestination.WaterValve
-        }
-        mutableState.update {
-            it.copy(qrLoginOpen = true, qrLoginTarget = null, qrLoginError = "未识别的二维码，请扫描网页登录、验证器或饮水机二维码。")
-        }
-        return QrScanDestination.Unsupported
-    }
+    fun scanQrCode(rawValue: String): QrScanDestination = qrLogin.scanQrCode(rawValue)
 
     fun consumePendingAuthenticatorUri() {
         mutableState.update { it.copy(pendingAuthenticatorUri = null) }
     }
 
-    fun resetQrScanner() {
-        qrLoginJob?.cancel()
-        qrLoginJob = null
-        pendingQrLogin = null
-        mutableState.update {
-            it.copy(qrLoginOpen = true, qrLoginBusy = false, qrLoginTarget = null, qrLoginError = null)
-        }
-    }
+    fun resetQrScanner() = qrLogin.resetQrScanner()
 
-    fun closeQrLogin() {
-        qrLoginJob?.cancel()
-        qrLoginJob = null
-        pendingQrLogin = null
-        mutableState.update {
-            it.copy(qrLoginOpen = false, qrLoginBusy = false, qrLoginTarget = null, qrLoginError = null)
-        }
-    }
+    fun closeQrLogin() = qrLogin.closeQrLogin()
 
-    fun rejectQrLogin() {
-        val target = mutableState.value.qrLoginTarget ?: return closeQrLogin()
-        if (mutableState.value.let { it.qrLoginBusy || it.user == null || it.locked || it.busyAction == "logout" }) return
-        qrLoginJob = accountRequestScope.launch {
-            mutableState.update { it.copy(qrLoginBusy = true, qrLoginError = null) }
-            try {
-                api.withRequestMetadata(allowCache = false) { api.auth.rejectQrLogin(target.requestId) }
-                mutableState.update {
-                    it.copy(qrLoginOpen = false, qrLoginTarget = null, message = "已拒绝本次网页登录。")
-                }
-            } catch (error: Throwable) {
-                handleFeatureRequestFailure(error, ::forceReauthentication)
-                mutableState.update { it.copy(qrLoginError = qrErrorMessage(error)) }
-            } finally {
-                if (isActive) mutableState.update { it.copy(qrLoginBusy = false) }
-            }
-        }
-    }
+    fun rejectQrLogin() = qrLogin.rejectQrLogin()
 
     suspend fun createPlatformWebLoginUrl(redirectUrl: String): String {
         val link = api.auth.createWebLoginLink(redirectUrl)
@@ -1693,105 +1454,15 @@ class AppViewModel(
         }
 
     suspend fun createExternalApplicationLaunch(applicationId: String): ExternalApplicationLaunch {
-        val launch = api.launchExternalApplication(applicationId)
+        val launch = api.workspace.launchExternalApplication(applicationId)
         if (launch.loginUrl.isBlank()) throw IllegalStateException("服务端未返回外部应用登录地址。")
         return launch
     }
 
-    fun approveQrLogin(
-        requestCredential: suspend (String) -> String,
-    ) {
-        val target = mutableState.value.qrLoginTarget ?: return
-        if (mutableState.value.let { it.qrLoginBusy || it.user == null || it.locked || it.busyAction == "logout" } || target.status == "approved") return
-        if (
-            target.confirmationMethod != "passkey" || !mutableState.value.androidPasskeySupported
-        ) {
-            mutableState.update { it.copy(qrLoginError = "服务器尚未关联当前 Android App 的签名证书。") }
-            return
-        }
-        qrLoginJob = accountRequestScope.launch {
-            mutableState.update { it.copy(qrLoginBusy = true, qrLoginError = null) }
-            try {
-                val approved = api.withRequestMetadata(allowCache = false) {
-                    val challenge = api.auth.beginQrPasskey(target.requestId)
-                    api.auth.approveQrWithPasskey(
-                        target.requestId,
-                        challenge,
-                        requestCredential(challenge.optionsJson),
-                    )
-                }.value
-                mutableState.update {
-                    it.copy(qrLoginTarget = approved, message = "网页登录已安全批准。")
-                }
-            } catch (error: Throwable) {
-                handleFeatureRequestFailure(error, ::forceReauthentication)
-                mutableState.update { it.copy(qrLoginError = qrErrorMessage(error)) }
-            } finally {
-                if (isActive) mutableState.update { it.copy(qrLoginBusy = false) }
-            }
-        }
-    }
+    fun approveQrLogin(requestCredential: suspend (String) -> String) =
+        qrLogin.approveQrLogin(requestCredential)
 
-    private fun scanPendingQrLogin() {
-        val pending = pendingQrLogin ?: return
-        if (mutableState.value.let { it.user == null || it.locked || it.qrLoginBusy || it.busyAction == "logout" }) return
-        qrLoginJob = accountRequestScope.launch {
-            mutableState.update {
-                it.copy(qrLoginOpen = true, qrLoginBusy = true, qrLoginTarget = null, qrLoginError = null)
-            }
-            try {
-                val target = api.withRequestMetadata(allowCache = false) { api.auth.scanQrLogin(pending.first, pending.second) }.value
-                pendingQrLogin = null
-                mutableState.update { it.copy(qrLoginTarget = target) }
-            } catch (error: Throwable) {
-                handleFeatureRequestFailure(error, ::forceReauthentication)
-                pendingQrLogin = null
-                mutableState.update { it.copy(qrLoginError = qrErrorMessage(error)) }
-            } finally {
-                if (isActive) mutableState.update { it.copy(qrLoginBusy = false) }
-            }
-        }
-    }
-
-    private fun parseQrLoginUrl(rawUrl: String): Pair<String, String>? {
-        return runCatching {
-            val uri = Uri.parse(rawUrl)
-            val expectedHost = Uri.parse(BuildConfig.PLATFORM_BASE_URL).host
-            if (uri.scheme != "https" || uri.host != expectedHost || uri.path != "/app/qr-login") return null
-            val requestId = uri.getQueryParameter("requestId").orEmpty()
-            val fragment = Uri.parse("https://local.invalid/?${uri.fragment.orEmpty()}")
-            val scanToken = fragment.getQueryParameter("scanToken").orEmpty()
-            if (!requestId.matches(Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$")) || scanToken.length !in 32..128) return null
-            requestId to scanToken
-        }.getOrNull()
-    }
-
-    private fun parseWaterValveSeqNo(rawCode: String): String? {
-        val value = rawCode.trim()
-        if (value.isEmpty()) return null
-        if (value.startsWith("http://", ignoreCase = true) || value.startsWith("https://", ignoreCase = true)) {
-            return runCatching {
-                val uri = Uri.parse(value)
-                val hashQuery = uri.fragment.orEmpty().substringAfter('?', "")
-                val fragmentUri = Uri.parse("https://local.invalid/?$hashQuery")
-                uri.getQueryParameter("sn") ?: fragmentUri.getQueryParameter("sn")
-            }.getOrNull()?.takeIf { it.length == 12 }
-        }
-        if (value.matches(Regex("^[A-Za-z0-9]{12}$"))) return value
-        val parts = value.split("_")
-        return parts.getOrNull(2)?.takeIf { it.length == 12 }
-    }
-
-    private fun qrErrorMessage(error: Throwable): String {
-        val apiError = error as? ApiException
-        return when (apiError?.code) {
-            "QR_LOGIN_UNAVAILABLE", "QR_LOGIN_EXPIRED" -> "二维码已过期或已被使用，请在网页刷新后重试。"
-            "QR_PASSKEY_REQUIRED" -> "超级管理员需先在账号安全设置中绑定 Passkey。"
-            "QR_ANDROID_PASSKEY_UNAVAILABLE" -> "服务器尚未关联当前 Android App 的签名证书。"
-            "QR_PASSKEY_INVALID" -> "Passkey 验证失败，未批准网页登录。"
-            else -> error.message ?: "扫码登录操作失败，请稍后重试。"
-        }
-    }
+    private fun scanPendingQrLogin() = qrLogin.scanPendingQrLogin()
 
     fun refreshCurrentTab(force: Boolean = true) {
         refreshCurrentDestination(force)

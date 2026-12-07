@@ -24,6 +24,7 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Today
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -146,6 +147,9 @@ internal fun ExpenseLedgerScreen(
   val dailyNet = remember(summary.entriesByDate) {
     summary.entriesByDate.mapValues { (_, entries) -> entries.sumOf(ExpenseEntry::netCents) }
   }
+  val dailyCalendarSummaries = remember(summary.entriesByDate) {
+    expenseCalendarDaySummaries(summary.entriesByDate)
+  }
   val due = remember(settings, state.entries, today) { dueExpenseBills(settings, state.entries, today) }
   val budgets = remember(settings, summary, month) { expenseBudgetUsage(settings, summary, month) }
   val openEditor: (ExpenseEntry?) -> Unit = { entry ->
@@ -166,8 +170,19 @@ internal fun ExpenseLedgerScreen(
     listState = listState,
     refreshing = state.refreshing,
     onRefresh = (ledger::load).takeIf { state.loaded },
-    actions = if (state.loaded && !showCalendar) ({
-      if (showMonthDetails) {
+    actions = if (state.loaded) ({
+      if (showCalendar) {
+        if (month != currentMonth || date != today) {
+          AppHeaderIconButton(
+            Icons.Outlined.Today, "回到今天",
+            onClick = {
+              selectedMonth = null
+              selectedDay = null
+            },
+            enabled = !state.busy,
+          )
+        }
+      } else if (showMonthDetails) {
         AppHeaderIconButton(Icons.Outlined.Add, recordLabel, onClick = { openEditor(null) }, enabled = canRecord)
         ExpenseCsvExportAction(ledger, summary.entriesByDate.values.flatten(), "MY-月度明细-$month.csv", !state.busy)
       } else {
@@ -245,13 +260,16 @@ internal fun ExpenseLedgerScreen(
         val dayEntries = summary.entriesByDate[date].orEmpty()
         item(key = "calendar") {
           ExpenseCalendarMonth(
-            month, today, date, dailyNet, enabled = !state.busy,
+            month = month,
+            today = today,
+            selectedDate = date,
+            summary = summary,
+            dailySummaries = dailyCalendarSummaries,
+            enabled = !state.busy,
             onMonthChange = ::selectMonth,
             onDateChange = { selectedDay = it.toString() },
+            onOpenDetails = { onOpenMonthDetails(month) },
           )
-        }
-        item(key = "calendar-month-total") {
-          ExpenseCalendarMonthTotal(summary.monthCents, enabled = !state.busy) { onOpenMonthDetails(month) }
         }
         item(key = "calendar-record") {
           if (state.recordDraft != null) {

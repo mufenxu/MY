@@ -178,7 +178,7 @@ private fun ExpenseHomeStatLine(
 
 /** 票据撕口：贯穿卡片的圆点虚线，替代实色分割线。 */
 @Composable
-private fun ExpenseTearDivider(modifier: Modifier = Modifier) {
+internal fun ExpenseTearDivider(modifier: Modifier = Modifier) {
   val color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)
   Canvas(modifier.fillMaxWidth().height(2.dp)) {
     val y = size.height / 2

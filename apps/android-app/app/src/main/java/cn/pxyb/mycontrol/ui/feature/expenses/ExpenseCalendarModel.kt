@@ -1,7 +1,33 @@
 package cn.pxyb.mycontrol.ui.feature.expenses
 
+import cn.pxyb.mycontrol.data.ExpenseEntry
+import cn.pxyb.mycontrol.data.ExpenseKind
 import java.time.LocalDate
 import java.time.YearMonth
+
+internal data class ExpenseCalendarDaySummary(
+  val netExpenseCents: Long = 0L,
+  val incomeCents: Long = 0L,
+  val entryCount: Int = 0,
+) {
+  val hasRecords: Boolean get() = entryCount > 0
+}
+
+internal fun expenseCalendarDaySummaries(
+  entriesByDate: Map<LocalDate, List<ExpenseEntry>>,
+): Map<LocalDate, ExpenseCalendarDaySummary> = entriesByDate.mapValues { (_, entries) ->
+  var netExpenseCents = 0L
+  var incomeCents = 0L
+  entries.forEach { entry ->
+    netExpenseCents += entry.netCents
+    if (entry.kind == ExpenseKind.Income) incomeCents += entry.amountCents
+  }
+  ExpenseCalendarDaySummary(
+    netExpenseCents = netExpenseCents,
+    incomeCents = incomeCents,
+    entryCount = entries.size,
+  )
+}
 
 internal fun expenseCalendarWeeks(month: YearMonth): List<List<LocalDate?>> {
   val offset = month.atDay(1).dayOfWeek.value - 1
