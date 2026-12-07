@@ -164,4 +164,21 @@ test('health checks are bounded and report HTTP state without throwing', async (
 
   const unmonitored = await checkExternalApplicationHealth({ healthUrl: null, enabled: true });
   assert.equal(unmonitored.state, 'unmonitored');
+
+  let called = false;
+  const blockedMetadata = await checkExternalApplicationHealth(
+    { healthUrl: 'http://169.254.169.254/latest/meta-data/', enabled: true },
+    { fetchImpl: async () => { called = true; return { ok: true, status: 200 }; } },
+  );
+  assert.equal(blockedMetadata.state, 'offline');
+  assert.equal(blockedMetadata.reason, 'blocked_target');
+  assert.equal(called, false);
+
+  const blockedLoopbackProd = await checkExternalApplicationHealth(
+    { healthUrl: 'http://127.0.0.1:22100/livez', enabled: true },
+    { isProduction: true, fetchImpl: async () => { called = true; return { ok: true, status: 200 }; } },
+  );
+  assert.equal(blockedLoopbackProd.state, 'offline');
+  assert.equal(blockedLoopbackProd.reason, 'blocked_target');
+  assert.equal(called, false);
 });

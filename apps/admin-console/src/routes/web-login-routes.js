@@ -64,6 +64,7 @@ export function registerWebLoginRoutes(app, {
 
   app.get('/app-login', webLoginLimiter, async (req, res, next) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+    res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('Content-Security-Policy', "default-src 'self' 'unsafe-inline' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'self'");
     const ticket = String(req.query?.ticket || '');
     const requestedRedirect = normalizeWebLoginRedirect(req.query?.redirect, publicUrl);

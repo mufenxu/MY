@@ -18,7 +18,7 @@
 
 ```bash
 # 在仓库根执行
-node --env-file=.env services/exam-api/server.js
+node --env-file=.env services/exam-api/src/server.js
 ```
 
 `campus-service` 与 `notification-service` 自带 dotenv，会读**当前工作目录**的 `.env`。从仓库根启动时，用 `ENV_FILE` 指过去：
@@ -38,7 +38,7 @@ ENV_FILE=../../.env npm --prefix services/notification-service run dev
 | `core-api` | `server.js` / `npm start` | `CORE_JWT_SECRET`、`CORE_ENCRYPTION_KEY`、`MONGO_URI`（单机可指向 `mongodb://127.0.0.1:27017/core_app`）、`CORE_PORT`（默认 3045） |
 | `exam-api` | `src/server.js` / `npm start` | `EXAM_JWT_SECRET`、`MONGODB_URI`、`EXAM_CORS_ORIGINS`、`PORT`（默认 3110）；生产环境另需 `EXAM_WECHAT_APP_ID` / `EXAM_WECHAT_APP_SECRET` |
 | `campus-service` | `server.js` | `HGU_ADMIN_PASSWORD`、`HGU_APP_SESSION_SECRET`、`HGU_DATA_ENCRYPTION_KEY`、`CAMPUS_MONGODB_URI`、`PORT`（默认 22101） |
-| `iot-service` | `src/server.js` | `MQTT_URL`、`IOT_ADMIN_PASSWORD`、`IOT_SESSION_SECRET`、`IOT_PORT`（默认 22102）；不启用登录时设 `IOT_AUTH_ENABLED=false` |
+| `iot-service` | `src/index.js` | `MQTT_URL`、`IOT_ADMIN_PASSWORD`、`IOT_SESSION_SECRET`、`IOT_PORT`（默认 22102）；不启用登录时设 `IOT_AUTH_ENABLED=false` |
 | `notification-service` | `src/server.js` | `WECOM_CORP_ID`、`WECOM_AGENT_ID`、`WECOM_SECRET`、`NOTIFY_API_KEY`、`NOTIFY_HISTORY_ENCRYPTION_KEY`、`NOTIFICATION_MONGODB_URI` |
 | `platform-api` | `src/server.mjs` | 见根 `.env.example` 的 `PLATFORM_*` 段；`PLATFORM_EXTERNAL_SERVICES=false` 时会把 core / exam 一并加载 |
 
@@ -46,4 +46,5 @@ ENV_FILE=../../.env npm --prefix services/notification-service run dev
 
 - **`MONGODB_URI` / `MONGO_URI` 会回退到 `MONGODB_URI`**：`campus-service`、`iot-service` 在缺自己的库地址时会读通用的 `MONGODB_URI`。同时在本地跑多个服务时，务必显式给每个服务设置自己的库地址，否则会连到同一个库。
 - **`AUTH_*`、`WX_APP_ID`、`ENCRYPTION_KEY`、`CORS_ORIGINS`** 这些旧名仍被代码接受（作为 `新名 || 旧名` 的回退），但**只在本地有意义**，不要写进部署 `.env`。新增名字一律按 §11 的规则加服务前缀。
+- **本地联调网关 SSO 需额外提供 `PLATFORM_INTERNAL_AUTH_PUBLIC_KEY`**：`core-api`、`exam-api`、`campus-service`、`iot-service`、`notification-service` 单跑时若未配置该公钥，`verifyPlatformSsoRequest` 会直接返回 `null` 并回退到业务本地鉴权。
 - 需要验证部署变量是否完整，用 `npm run env:check`（校验强度、占位值、跨键重复），或 `npm run compose:config`（含 compose 解析）。

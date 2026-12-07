@@ -245,6 +245,7 @@ test('Mongo native refresh uses compare-and-swap and revokes children on reuse o
   });
   const collection = {
     async createIndex() {}, async updateMany() {}, async estimatedDocumentCount() { return rows.length; },
+    async countDocuments(query) { return rows.filter((row) => matches(row, query)).length; },
     async insertOne(row) { rows.push(structuredClone(row)); },
     async findOne(query) { return structuredClone(rows.find((row) => matches(row, query)) || null); },
     async updateOne(query, update) {
@@ -289,4 +290,18 @@ test('Mongo native refresh uses compare-and-swap and revokes children on reuse o
   const winners = (await Promise.all([1, 2].map(() => sessions.refreshNative(racing.refreshToken, { thumbprint: 'device-key', now })))).filter(Boolean);
   assert.equal(winners.length, 1);
   assert.equal(await sessions.verify(winners[0].token, now), null);
+});
+
+test('per-user session cap evicts only the same user oldest sessions', () => {
+  const secret = 's'.repeat(32);
+  const registry = createSessionRegistry({ secret, maxSessions: 10, maxSessionsPerUser: 2 });
+  const now = Date.now();
+  const adminToken = registry.issue({ username: 'superadmin', role: 'super_admin', ttlHours: 24, now });
+  const viewer1 = registry.issue({ username: 'viewer1', role: 'viewer', ttlHours: 1, now: now + 10 });
+  const viewer2 = registry.issue({ username: 'viewer1', role: 'viewer', ttlHours: 1, now: now + 20 });
+  const viewer3 = registry.issue({ username: 'viewer1', role: 'viewer', ttlHours: 1, now: now + 30 });
+  assert.ok(registry.verify(adminToken, now + 40));
+  assert.equal(registry.verify(viewer1, now + 40), null);
+  assert.ok(registry.verify(viewer2, now + 40));
+  assert.ok(registry.verify(viewer3, now + 40));
 });

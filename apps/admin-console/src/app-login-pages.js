@@ -219,7 +219,7 @@ export function renderAppLoginTransitionHtml(redirectUrl) {
   </div>
   <script>
     (function() {
-      var target = ${JSON.stringify(redirectUrl)};
+      var target = ${JSON.stringify(redirectUrl).replace(/</g, '\\u003c')};
       setTimeout(function() {
         var status = document.getElementById('statusDesc');
         if (status) status.textContent = '正在进入系统...';

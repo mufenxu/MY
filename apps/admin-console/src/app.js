@@ -319,6 +319,8 @@ export function createApp({
     privateKey: config.externalAuthPrivateKey,
     publicKey: config.externalAuthPublicKey,
     keyId: config.externalAuthKeyId,
+    previousPublicKey: config.externalAuthPreviousPublicKey,
+    previousKeyId: config.externalAuthPreviousKeyId,
     tokenTtlSeconds: config.externalAuthTokenTtlSeconds,
   });
   const passkeyOrigins = [publicUrl.origin, ...(config.androidPasskeyOrigins || [])];
@@ -412,7 +414,7 @@ export function createApp({
 
   function readSessionToken(req) {
     const cookies = parseCookies(req.headers.cookie);
-    return cookies[sessionCookieName(config.isProduction)] || cookies[SESSION_COOKIE_NAME];
+    return cookies[sessionCookieName(config.isProduction)];
   }
 
   async function readSession(req) {
@@ -1260,6 +1262,7 @@ export function createApp({
     clearSessionCookies,
     config,
     confirmSensitiveAuthentication,
+    loginLimiter,
     passkeys,
     recordAudit,
     requireConsoleRequest,

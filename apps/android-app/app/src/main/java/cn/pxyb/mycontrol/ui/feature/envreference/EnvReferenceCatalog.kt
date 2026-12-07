@@ -143,6 +143,8 @@ internal val envReferenceGroups: List<EnvGroup> = listOf(
             required("PLATFORM_EXTERNAL_AUTH_PRIVATE_KEY", "外部登录签名私钥", "给外部项目提供单点登录（OIDC）时签发令牌的独立 Ed25519 私钥。用 npm run keys:external-auth 生成，禁止复用内部票据密钥。", secret = true),
             required("PLATFORM_EXTERNAL_AUTH_PUBLIC_KEY", "外部登录签名公钥", "外部项目验证令牌用的公钥，必须与上面的私钥是同一对。"),
             keep("PLATFORM_EXTERNAL_AUTH_KEY_ID", "外部登录密钥编号", "写进令牌头部的密钥标识。轮换外部登录密钥时改成新编号，方便外部项目区分新旧密钥。", example = "external-auth-v1"),
+            optional("PLATFORM_EXTERNAL_AUTH_PREVIOUS_PUBLIC_KEY", "外部登录旧签名公钥", "轮换外部登录密钥的过渡期内保留的上一代 Ed25519 公钥，会与新公钥一起发布到 JWKS 实现零停机切换；过渡结束后清空。"),
+            optional("PLATFORM_EXTERNAL_AUTH_PREVIOUS_KEY_ID", "外部登录旧密钥编号", "与旧签名公钥配对的上一代密钥编号，不能与当前密钥编号相同；过渡结束后清空。", example = "external-auth-v1"),
             keep("PLATFORM_EXTERNAL_AUTH_TOKEN_TTL_SECONDS", "外部登录令牌有效期", "签发给外部项目的登录令牌多少秒后过期，允许 60–3600。", example = "300"),
             keep("PLATFORM_EXTERNAL_AUTH_TOKEN_RATE_LIMIT_PER_MINUTE", "外部登录换令牌限流", "外部项目每分钟最多换取令牌的次数，允许 5–1000，防止被刷。", example = "60"),
             keep("PLATFORM_SESSION_TTL_HOURS", "网页会话最长有效期", "网页端登录后最长保持多少小时，到期必须重新登录，允许 1–168。", example = "12"),

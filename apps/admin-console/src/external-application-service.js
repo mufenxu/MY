@@ -115,14 +115,60 @@ export function sanitizeExternalApplication(application, { role = 'viewer', incl
   return sanitized;
 }
 
+function isBlockedIpv4(host, { allowLoopback = false } = {}) {
+  const parts = host.split('.').map((part) => Number.parseInt(part, 10));
+  if (parts.length !== 4 || parts.some((part) => !Number.isInteger(part) || part < 0 || part > 255)) return false;
+  const [a, b] = parts;
+  if (a === 169 && b === 254) return true; // link-local & cloud metadata
+  if (a === 127) return !allowLoopback;
+  if (a === 0 || a === 10) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
+  return false;
+}
+
+export function isBlockedHealthTarget(healthUrl, { isProduction = false } = {}) {
+  let parsed;
+  try {
+    parsed = new URL(String(healthUrl || ''));
+  } catch {
+    return true;
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return true;
+  const rawHost = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (!rawHost) return true;
+  if (rawHost === 'metadata.google.internal' || rawHost === 'metadata.goog' || rawHost.endsWith('.internal')) {
+    return true;
+  }
+  const allowLoopback = !isProduction;
+  if (rawHost === 'localhost' || rawHost.endsWith('.localhost')) return !allowLoopback;
+  if (rawHost === '::1' || rawHost === '0:0:0:0:0:0:0:1') return !allowLoopback;
+  if (rawHost === '::' || rawHost.startsWith('fc') || rawHost.startsWith('fd') || rawHost.startsWith('fe80:')) {
+    return true;
+  }
+  if (rawHost.startsWith('::ffff:')) {
+    return isBlockedIpv4(rawHost.slice(7), { allowLoopback });
+  }
+  if (/^\d+(?:\.\d+){3}$/.test(rawHost)) {
+    return isBlockedIpv4(rawHost, { allowLoopback });
+  }
+  if (isProduction && rawHost.endsWith('.local')) return true;
+  return false;
+}
+
 export async function checkExternalApplicationHealth(application, {
   fetchImpl = fetch,
   timeoutMs = 5_000,
+  isProduction = false,
   now = () => Date.now(),
 } = {}) {
   const checkedAt = new Date().toISOString();
   if (!application?.enabled || !application?.healthUrl) {
     return { state: 'unmonitored', httpStatus: null, latencyMs: null, checkedAt };
+  }
+  if (isBlockedHealthTarget(application.healthUrl, { isProduction })) {
+    return { state: 'offline', httpStatus: null, latencyMs: 0, checkedAt, reason: 'blocked_target' };
   }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), Math.min(Math.max(Number(timeoutMs) || 5_000, 500), 15_000));

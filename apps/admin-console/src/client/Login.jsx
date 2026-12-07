@@ -607,7 +607,7 @@ export function LoginScreen({ onAuthenticated, externalAuth = false }) {
                       autoComplete="one-time-code"
                       value={recoveryCode}
                       onChange={(event) => setRecoveryCode(event.target.value.toUpperCase().slice(0, 32))}
-                      placeholder="输入 32 位恢复码"
+                      placeholder="输入 20 位恢复码（如 XXXXX-XXXXX-XXXXX-XXXXX）"
                       required
                       autoFocus
                     />

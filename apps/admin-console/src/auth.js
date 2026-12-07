@@ -107,11 +107,13 @@ export function nativeAccessMatches(active, token, now = Date.now()) {
 export function createSessionRegistry({
   secret,
   maxSessions = 1024,
+  maxSessionsPerUser = 32,
   idleTimeoutMinutes = 30,
   touchIntervalMs = 60_000,
 } = {}) {
   const activeSessions = new Map();
   const defaultIdleTimeoutMinutes = Math.max(Number(idleTimeoutMinutes) || 30, 1);
+  const perUserLimit = Math.max(Math.min(Number(maxSessionsPerUser) || 32, maxSessions), 1);
 
   function sessionIdleTimeoutMs(session) {
     return Math.max(Number(session?.idleTimeoutMinutes) || defaultIdleTimeoutMinutes, 1) * 60_000;
@@ -150,6 +152,13 @@ export function createSessionRegistry({
     now = Date.now(),
   }) {
     prune(now);
+    const userNonces = [];
+    for (const [nonce, active] of activeSessions) {
+      if (active.sub === username) userNonces.push(nonce);
+    }
+    while (userNonces.length >= perUserLimit) {
+      activeSessions.delete(userNonces.shift());
+    }
     while (activeSessions.size >= maxSessions) {
       activeSessions.delete(activeSessions.keys().next().value);
     }

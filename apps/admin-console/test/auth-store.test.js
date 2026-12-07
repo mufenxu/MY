@@ -122,3 +122,17 @@ test('the Mongo-backed store claims each device proof once, even over leftover d
   assert.equal(await recovered.claimDeviceProof('thumbprint:jti-1', expiresAt), true);
   assert.equal(await recovered.claimDeviceProof('thumbprint:jti-1', expiresAt), false);
 });
+
+test('pending TOTP enrollment invalidates after five failed confirmation attempts', async () => {
+  const store = createMemoryAuthStore({
+    encryptionKey: encryptionKey(6),
+    bootstrap: { username: 'admin', passwordHash: 'unused', role: 'super_admin' },
+  });
+  const enrollment = await store.beginTotpEnrollment('admin');
+  assert.ok(enrollment?.secret);
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    assert.equal(await store.confirmTotpEnrollment('admin', '000000'), null);
+  }
+  const validCode = totp(enrollment.secret, Date.now());
+  assert.equal(await store.confirmTotpEnrollment('admin', validCode), null);
+});

@@ -71,6 +71,8 @@ MY/
 | 发布中心 / 构建产物 | [docs/release-center.md](docs/release-center.md) |
 | 镜像仓库与发布流程 | [docs/aliyun-acr.md](docs/aliyun-acr.md) |
 | 外部项目接入 SSO | [docs/external-project-sso.md](docs/external-project-sso.md) |
+| 内部服务/前端接入统一认证 | [docs/internal-auth-integration.md](docs/internal-auth-integration.md) |
+| 统一认证密钥轮换 | [docs/auth-key-rotation.md](docs/auth-key-rotation.md) |
 | 外部项目接入通知 API | [docs/notification-api-usage.md](docs/notification-api-usage.md) |
 | 小程序发布前合规 | `apps/exam-miniapp/README.md`（发布清单） |
 

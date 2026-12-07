@@ -39,7 +39,7 @@ app.get('/', (req, res) => {
   }
   return res.type('html').send(
     `<p>已登录：${escapeHtml(req.session.user.username)} (${escapeHtml(req.session.user.role)})</p>`
-      + '<form method="post" action="/logout"><button type="submit">退出本项目</button></form>',
+      + '<form method="post" action="/auth/logout"><button type="submit">退出本项目</button></form>',
   );
 });
 
@@ -80,6 +80,7 @@ app.get('/auth/my/callback', async (req, res, next) => {
   const pending = req.session.myOauth;
   delete req.session.myOauth;
   try {
+    if (pending) await saveSession(req);
     if (req.query.error) {
       throw new Error(`MY authorization failed: ${String(req.query.error)}`);
     }
@@ -110,7 +111,7 @@ app.get('/auth/my/callback', async (req, res, next) => {
   }
 });
 
-app.post('/logout', async (req, res, next) => {
+app.post('/auth/logout', async (req, res, next) => {
   try {
     await destroySession(req);
     res.clearCookie('external_project_session', {
@@ -226,9 +227,15 @@ async function verifyIdToken(discovery, token, expectedNonce) {
     issuer: config.issuer,
     audience: config.clientId,
     algorithms: ['EdDSA'],
+    clockTolerance: 60,
+    maxTokenAge: '10m',
   });
   if (protectedHeader.alg !== 'EdDSA' || payload.token_use !== 'id') {
     throw new Error('ID Token type is invalid.');
+  }
+  const nowSeconds = Math.floor(Date.now() / 1000);
+  if (typeof payload.iat !== 'number' || !Number.isFinite(payload.iat) || payload.iat > nowSeconds + 60) {
+    throw new Error('ID Token iat is invalid.');
   }
   if (!safeEqual(payload.nonce, expectedNonce)) throw new Error('ID Token nonce mismatch.');
   if (typeof payload.sub !== 'string' || !payload.sub) throw new Error('ID Token subject is missing.');

@@ -18,6 +18,42 @@ export function registerExternalAppRoutes(app, {
   requireRole,
   webLoginTickets,
 }) {
+  const HEALTH_CACHE_TTL_MS = 30_000;
+  const healthCache = new Map();
+
+  async function cachedHealthCheck(application) {
+    if (!application?.enabled || !application?.healthUrl) {
+      return checkExternalApplicationHealth(application, {
+        fetchImpl,
+        timeoutMs: config.serviceTimeoutMs,
+        isProduction: config.isProduction,
+      });
+    }
+    const cacheKey = `${application.id}:${application.healthUrl}`;
+    const now = Date.now();
+    const cached = healthCache.get(cacheKey);
+    if (cached && cached.expiresAt > now) return cached.result;
+    const result = await checkExternalApplicationHealth(application, {
+      fetchImpl,
+      timeoutMs: config.serviceTimeoutMs,
+      isProduction: config.isProduction,
+    });
+    healthCache.set(cacheKey, { result, expiresAt: now + HEALTH_CACHE_TTL_MS });
+    if (healthCache.size > 128) {
+      for (const [key, entry] of healthCache) {
+        if (entry.expiresAt <= now) healthCache.delete(key);
+      }
+    }
+    return result;
+  }
+
+  function invalidateHealthCache(applicationId) {
+    const prefix = `${applicationId}:`;
+    for (const key of healthCache.keys()) {
+      if (key.startsWith(prefix)) healthCache.delete(key);
+    }
+  }
+
   app.get('/api/external-apps', async (req, res, next) => {
     try {
       const applications = await externalApplications.listApplications();
@@ -27,10 +63,7 @@ export function registerExternalAppRoutes(app, {
           role: req.consoleUser.role,
           includeClient: req.consoleUser.role === 'super_admin',
         }),
-        health: await checkExternalApplicationHealth(application, {
-          fetchImpl,
-          timeoutMs: config.serviceTimeoutMs,
-        }),
+        health: await cachedHealthCheck(application),
       })));
       return res.json({ applications: rows });
     } catch (error) {
@@ -68,6 +101,7 @@ export function registerExternalAppRoutes(app, {
         actor: req.consoleUser.username,
       });
       if (!application) return res.status(404).json({ error: '外部应用不存在。', code: 'EXTERNAL_APPLICATION_NOT_FOUND' });
+      invalidateHealthCache(application.id);
       await recordAudit(req, {
         action: 'external_application.updated',
         targetType: 'external_application',
@@ -101,6 +135,7 @@ export function registerExternalAppRoutes(app, {
     try {
       const deleted = await externalApplications.deleteApplication(req.params.id);
       if (!deleted) return res.status(404).json({ error: '外部应用不存在。', code: 'EXTERNAL_APPLICATION_NOT_FOUND' });
+      invalidateHealthCache(req.params.id);
       await recordAudit(req, {
         action: 'external_application.deleted',
         targetType: 'external_application',
@@ -131,8 +166,10 @@ export function registerExternalAppRoutes(app, {
         if ((credentialUrl.protocol !== 'https:' && !plainTextAllowed) || credentialUrl.username || credentialUrl.password) {
           return res.status(409).json({ error: '该外部应用未配置安全的 HTTPS 登录地址，已阻止发送账号密码。', code: 'INSECURE_AUTO_LOGIN' });
         }
-        const secrets = await externalApplications.revealApplicationSecrets(application.id);
-        autoLogin = secrets?.autoLogin || null;
+        if (isAndroidAppRequest(req)) {
+          const secrets = await externalApplications.revealApplicationSecrets(application.id);
+          autoLogin = secrets?.autoLogin || null;
+        }
         loginUrl = application.autoLogin.loginUrl;
       } else {
         const redirect = new URL(`/oauth/external-launch/${encodeURIComponent(application.id)}`, publicUrl.origin).toString();

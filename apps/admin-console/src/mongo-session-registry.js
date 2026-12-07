@@ -1,5 +1,12 @@
+import crypto from 'node:crypto';
 import { MongoClient } from 'mongodb';
 import { issueSession, verifySession, createNativeCredentials, nativeAccessMatches, sessionTokenHash } from './auth.js';
+
+function safeHashEqual(left, right) {
+  const actual = Buffer.from(String(left || ''));
+  const expected = Buffer.from(String(right || ''));
+  return actual.length === expected.length && crypto.timingSafeEqual(actual, expected);
+}
 
 export async function createMongoSessionRegistry({
   uri,
@@ -7,6 +14,7 @@ export async function createMongoSessionRegistry({
   secret,
   databaseName = process.env.PLATFORM_MONGODB_DATABASE || 'platform_app',
   maxSessions = 1024,
+  maxSessionsPerUser = 32,
   idleTimeoutMinutes = 30,
   touchIntervalMs = 60_000,
 } = {}) {
@@ -16,6 +24,7 @@ export async function createMongoSessionRegistry({
   const db = client.db(databaseName);
   const sessions = db.collection('sessions');
   const defaultIdleTimeoutMinutes = Math.max(Number(idleTimeoutMinutes) || 30, 1);
+  const perUserLimit = Math.max(Math.min(Number(maxSessionsPerUser) || 32, maxSessions), 1);
   const sessionIdleTimeoutMs = (session) => (
     Math.max(Number(session?.idleTimeoutMinutes) || defaultIdleTimeoutMinutes, 1) * 60_000
   );
@@ -47,6 +56,17 @@ export async function createMongoSessionRegistry({
       accessTtlSeconds = 900,
       now = Date.now(),
     }) {
+      const userCount = typeof sessions.countDocuments === 'function'
+        ? await sessions.countDocuments({ subject: username })
+        : 0;
+      if (userCount >= perUserLimit) {
+        const userOverflow = userCount - perUserLimit + 1;
+        const oldestForUser = await sessions.find({ subject: username }, { projection: { _id: 1 } })
+          .sort({ createdAt: 1 })
+          .limit(userOverflow)
+          .toArray();
+        if (oldestForUser.length > 0) await sessions.deleteMany({ _id: { $in: oldestForUser.map((row) => row._id) } });
+      }
       const count = await sessions.estimatedDocumentCount();
       if (count >= maxSessions) {
         const overflow = count - maxSessions + 1;
@@ -159,7 +179,7 @@ export async function createMongoSessionRegistry({
       const active = await sessions.findOne({ nonce, nativeKeyThumbprint: thumbprint, expiresAt: { $gt: new Date(now) } });
       if (!active?.nativeKeyThumbprint || active.lastSeenAt.getTime() + sessionIdleTimeoutMs(active) <= now) return null;
       const refreshTokenHash = sessionTokenHash(refreshToken);
-      if (active.refreshTokenHash !== refreshTokenHash) {
+      if (!safeHashEqual(active.refreshTokenHash, refreshTokenHash)) {
         await this.revokeByNonce(nonce);
         return null;
       }

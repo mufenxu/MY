@@ -211,7 +211,16 @@ export function registerAuthRoutes(app, {
   app.post('/api/auth/recovery', loginLimiter, requireConsoleRequest, async (req, res) => {
     const pending = await accounts.findChallenge(req.body?.recoveryToken, 'account_recovery');
     const account = pending ? await accounts.findAccount(pending.username) : null;
-    const invalid = () => res.status(400).json({ error: '账号恢复凭据无效或已过期。', code: 'ACCOUNT_RECOVERY_INVALID' });
+    const invalid = async () => {
+      await recordAudit(req, {
+        actor: account?.username || pending?.username || 'anonymous',
+        action: 'security.account_recovered',
+        outcome: 'failure',
+        targetType: 'account',
+        targetId: account?.username || pending?.username || '',
+      });
+      return res.status(400).json({ error: '账号恢复凭据无效或已过期。', code: 'ACCOUNT_RECOVERY_INVALID' });
+    };
     if (!account?.active || account.id !== pending.challenge.accountId || (account.authVersion || 0) !== pending.challenge.authVersion) return invalid();
     const newPassword = String(req.body?.newPassword || '');
     if (newPassword.length < 15 || newPassword.length > 256) return res.status(400).json({ error: '新密码长度需要在 15 到 256 个字符之间。', code: 'INVALID_PASSWORD' });

@@ -4,6 +4,7 @@ const OAUTH_ERROR_CODES = new Set([
   'invalid_request',
   'invalid_client',
   'invalid_grant',
+  'invalid_token',
   'unauthorized_client',
   'unsupported_grant_type',
   'invalid_scope',
@@ -63,6 +64,8 @@ export function createExternalIdentityService({
   privateKey,
   publicKey,
   keyId = 'external-auth',
+  previousPublicKey = '',
+  previousKeyId = '',
   now = () => Date.now(),
   tokenTtlSeconds = 300,
 } = {}) {
@@ -70,12 +73,27 @@ export function createExternalIdentityService({
   if (!normalizedIssuer) throw new TypeError('External identity issuer is required.');
   const signingKey = privateKeyObject(privateKey);
   const verificationKey = publicKeyObject(publicKey);
+  const activeKeyId = String(keyId || 'external-auth');
   const publicJwk = {
     ...verificationKey.export({ format: 'jwk' }),
-    kid: String(keyId || 'external-auth'),
+    kid: activeKeyId,
     use: 'sig',
     alg: 'EdDSA',
   };
+  const verificationKeys = new Map([[activeKeyId, verificationKey]]);
+  const publishedJwks = [publicJwk];
+  const normalizedPreviousKey = String(previousPublicKey || '').trim();
+  const normalizedPreviousKeyId = String(previousKeyId || '').trim();
+  if (normalizedPreviousKey && normalizedPreviousKeyId && normalizedPreviousKeyId !== activeKeyId) {
+    const previousKey = publicKeyObject(normalizedPreviousKey);
+    verificationKeys.set(normalizedPreviousKeyId, previousKey);
+    publishedJwks.push({
+      ...previousKey.export({ format: 'jwk' }),
+      kid: normalizedPreviousKeyId,
+      use: 'sig',
+      alg: 'EdDSA',
+    });
+  }
   const ttl = Math.min(Math.max(Number(tokenTtlSeconds) || 300, 60), 3600);
 
   function signToken(claims) {
@@ -91,11 +109,12 @@ export function createExternalIdentityService({
     if (!headerValue || !payloadValue || !signatureValue || extra) return null;
     try {
       const header = JSON.parse(Buffer.from(headerValue, 'base64url').toString('utf8'));
-      if (header.alg !== 'EdDSA' || header.kid !== publicJwk.kid) return null;
+      const matchedKey = header.alg === 'EdDSA' ? verificationKeys.get(String(header.kid || '')) : null;
+      if (!matchedKey) return null;
       const valid = crypto.verify(
         null,
         Buffer.from(`${headerValue}.${payloadValue}`),
-        verificationKey,
+        matchedKey,
         Buffer.from(signatureValue, 'base64url'),
       );
       if (!valid) return null;
@@ -131,7 +150,7 @@ export function createExternalIdentityService({
     },
 
     jwks() {
-      return { keys: [{ ...publicJwk }] };
+      return { keys: publishedJwks.map((entry) => ({ ...entry })) };
     },
 
     issueTokens({ clientId, username, role = 'viewer', scope = 'openid', nonce = '' }) {
@@ -144,15 +163,16 @@ export function createExternalIdentityService({
         role: String(role || 'viewer'),
         iat: issuedAt,
         exp: issuedAt + ttl,
-        jti: crypto.randomUUID(),
       };
       const accessToken = signToken({
         ...baseClaims,
+        jti: crypto.randomUUID(),
         token_use: 'access',
         scope: String(scope || 'openid'),
       });
       const idToken = signToken({
         ...baseClaims,
+        jti: crypto.randomUUID(),
         token_use: 'id',
         ...(nonce ? { nonce: String(nonce).slice(0, 256) } : {}),
       });

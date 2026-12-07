@@ -21,13 +21,15 @@ PLATFORM_PUBLIC_ORIGIN=https://pxyb.cn
 PLATFORM_EXTERNAL_AUTH_PRIVATE_KEY=...
 PLATFORM_EXTERNAL_AUTH_PUBLIC_KEY=...
 PLATFORM_EXTERNAL_AUTH_KEY_ID=external-auth-v1
+PLATFORM_EXTERNAL_AUTH_PREVIOUS_PUBLIC_KEY=
+PLATFORM_EXTERNAL_AUTH_PREVIOUS_KEY_ID=
 PLATFORM_EXTERNAL_AUTH_TOKEN_TTL_SECONDS=300
 PLATFORM_EXTERNAL_AUTH_TOKEN_RATE_LIMIT_PER_MINUTE=60
 ```
 
 `/oauth/token` 默认按客户端 IP 每分钟限制 60 次请求。达到限制时返回 `429 temporarily_unavailable`，并由限流器提供 `Retry-After`；可通过上述变量在安全范围内调整。
 
-密钥轮换时应先让外部项目能够刷新 JWKS，再切换 `PLATFORM_EXTERNAL_AUTH_KEY_ID` 和密钥对。当前实现只发布一个活动签名密钥，因此不要在旧 Token 仍需被接受时直接覆盖旧密钥。
+密钥轮换支持双公钥平滑过渡：先将旧的 `PLATFORM_EXTERNAL_AUTH_PUBLIC_KEY` / `KEY_ID` 移入 `PLATFORM_EXTERNAL_AUTH_PREVIOUS_PUBLIC_KEY` / `PREVIOUS_KEY_ID`，再把新生成的密钥对和新的 `KEY_ID` 写入活动变量并重启服务。过渡期间 `/oauth/jwks.json` 会同时发布新旧两个 `kid` 的公钥，`/oauth/userinfo` 也能同时验签旧 Token。等待超过 `max(JWKS 缓存 5 分钟, TOKEN_TTL)` 后再清空 `PREVIOUS_*` 变量。完整运维步骤见 [auth-key-rotation.md](auth-key-rotation.md)。
 
 ## 注册外部应用
 
@@ -43,7 +45,12 @@ PLATFORM_EXTERNAL_AUTH_TOKEN_RATE_LIMIT_PER_MINUTE=60
 
 创建成功后会显示 `client_id` 和 `client_secret`。`client_secret` 只显示一次，外部项目必须立即写入自己的密钥管理系统。遗失后只能在控制台轮换，旧 Secret 会立即失效。
 
-回调地址采用完全匹配，不支持通配符。生产环境的启动、回调和健康检查地址必须为 HTTPS；开发环境仅允许 loopback HTTP。
+回调地址采用完全匹配，不支持通配符。标准 OIDC 应用在生产环境的启动、回调和健康检查地址必须为 HTTPS；开发环境仅允许 loopback HTTP。
+
+除标准 OIDC 模式外，控制台还支持两种轻量接入模式（面向尚未改造 OIDC 的旧系统）：
+
+- **直链模式（`direct`）**：仅作为统一入口导航与角色过滤，不签发 OIDC Token；生产环境可按需配置内网/自定义启动地址与健康检查地址（健康检查会自动拦截回环、私网与云元数据地址，防止 SSRF）。
+- **自动填充模式（`autoLogin`）**：凭据在平台库内使用 `PLATFORM_AUTH_ENCRYPTION_KEY` 加密存储，且**仅在已通过设备绑定校验的 Android App 请求 `POST /api/external-apps/:id/launch` 时下发**；Web 浏览器控制台永远不会收到明文密码。默认要求 HTTPS 登录地址，除非显式开启 `allowInsecure`。
 
 ## 既有项目升级
 
@@ -77,7 +84,9 @@ GET  /oauth/userinfo
 - `exp` 未过期、`iat` 合理、`token_use` 等于 `id`。
 - `nonce` 与本次登录开始时保存的值完全一致。
 
-用户身份字段为 `sub`、`preferred_username` 和 `role`。目前 `sub` 为 MY 用户名；外部项目仍应把它作为不透明标识保存，不要依赖用户名格式。
+用户身份字段为 `sub`、`preferred_username` 和 `role`。目前 `sub` 为 MY 用户名；外部项目仍应把它作为不透明标识保存，不要依赖用户名格式。调用 `/oauth/userinfo` 时会按 Access Token 的 `scope` 返回声明（`sub` 必返、`profile` 返回 `preferred_username`、`roles` 返回 `role`），令牌无效、过期、应用停用或账号被禁用时返回 `401` + `WWW-Authenticate: Bearer realm="MY External Identity", error="invalid_token"` + `{ "error": "invalid_token" }`。
+
+由于 MY 中央主会话 Cookie 启用 `SameSite=Strict`，从外部域名首次跳往 `/oauth/authorize` 时浏览器不会自动携带主会话 Cookie；服务端会先 `302` 重定向至 `/auth/login?returnTo=...` 完成同源会话识别后自动跳回授权端点，属于预期安全行为，外部项目无需额外处理。
 
 ## 标准登录流程
 
@@ -123,7 +132,7 @@ POST /api/external-apps/:id/launch
 
 中央 Token 默认有效期为 5 分钟，仅用于建立外部项目本地会话。外部项目应使用合理的空闲超时和绝对过期时间，对敏感操作可重新发起 OIDC 登录。
 
-第一阶段不提供跨域单点退出。用户退出 MY 不会自动删除所有外部项目 Cookie，外部项目退出也不会撤销 MY 会话。外部项目必须提供自己的退出路由并销毁本地会话，界面上不要宣称“已退出全部系统”。
+第一阶段不提供跨域单点退出。用户退出 MY 不会自动删除所有外部项目 Cookie，外部项目退出也不会撤销 MY 会话。外部项目必须提供自己的退出路由（推荐使用 `POST /auth/logout`）并销毁本地会话，界面上不要宣称“已退出全部系统”。
 
 ## 网络与安全要求
 
@@ -151,6 +160,8 @@ POST /api/external-apps/:id/launch
 `invalid_request`：检查 `response_type=code`、`scope`、`state`、`nonce`、`code_challenge` 和精确回调地址。
 
 `access_denied`：当前 MY 账号角色低于应用注册的最低角色，或应用已经停用。
+
+`invalid_token`（`/oauth/userinfo` 返回 `401`）：Access Token 签名无效、已过期、密钥已轮换且未保留旧 `kid`，或对应应用/用户已被停用。
 
 回调后又要求登录：确认外部项目的 Session Cookie 使用 HTTPS、`SameSite=Lax`，反向代理已传递正确协议，且多实例部署使用共享 Session Store。
 

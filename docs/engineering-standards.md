@@ -148,9 +148,11 @@ CI（[ci.yml](../.github/workflows/ci.yml)）在 `main` 推送与 PR 上运行�
 
 ### 服务间通信（安全关键）
 
-- 浏览器 → 网关 → 业务服务的用户身份走 **`x-my-platform-sso`**：Ed25519 签名票据、绑定目标服务/方法/路径/查询参数、默认 15 秒有效。各服务有一个 7 行的验签包装器，只有 `audience` 不同（`core`/`exam`/`campus`/`iot`/`notify`）。
-- 服务 → 服务（`core-api`、`campus-service` → `notification-service`）走 **HMAC-SHA256 服务请求签名**：`x-my-service-caller`/`-nonce`/`-signature`/`-timestamp`，有效期 30 秒并校验 nonce 防重放。
-- 平台私钥只在主容器；独立容器（campus/iot/notification）**只持有公钥**。
+- 浏览器 → 网关 → 业务服务的用户身份走 **`x-my-platform-sso`**：Ed25519 签名票据、绑定目标服务/方法/路径/查询参数、默认 15 秒有效。各服务有一个 7 行的验签包装器，只有 `audience` 不同（`core`/`exam`/`campus`/`iot`/`notify`）。接入规范见 [docs/internal-auth-integration.md](internal-auth-integration.md)。
+- 服务 → 服务走 **HMAC-SHA256 服务请求签名**：`x-my-service-caller`/`-nonce`/`-signature`/`-timestamp`，有效期 30 秒并校验 nonce 防重放。包括：
+  - `core-api`、`campus-service` → `notification-service` 发送接口（使用 `NOTIFY_API_KEY`）；
+  - `admin-console` → `notification-service` 管理接口 `/management/*`（使用 `NOTIFY_MANAGEMENT_API_KEY`，未单配时回退 `NOTIFY_API_KEY`）。
+- 平台私钥只在主容器；独立容器（campus/iot/notification）**只持有公钥**。密钥轮换步骤见 [docs/auth-key-rotation.md](auth-key-rotation.md)。
 - **严禁**绕过网关让公网请求直连业务容器；**严禁**在新增代码里自造第二套内部认证头。
 
 ---

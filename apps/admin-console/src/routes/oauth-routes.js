@@ -39,16 +39,31 @@ export function registerOAuthRoutes(app, {
     },
   });
 
+  function singleQueryParam(query, name) {
+    const value = query?.[name];
+    return typeof value === 'string' ? value : '';
+  }
+
   app.get('/oauth/authorize', async (req, res, next) => {
     res.setHeader('Cache-Control', 'no-store');
-    const clientId = String(req.query?.client_id || '');
-    const redirectUri = String(req.query?.redirect_uri || '');
-    const responseType = String(req.query?.response_type || '');
-    const state = String(req.query?.state || '');
-    const nonce = String(req.query?.nonce || '');
-    const codeChallenge = String(req.query?.code_challenge || '');
-    const codeChallengeMethod = String(req.query?.code_challenge_method || '');
-    const requestedScopes = String(req.query?.scope || '').split(/\s+/).filter(Boolean);
+    const clientId = singleQueryParam(req.query, 'client_id');
+    const redirectUri = singleQueryParam(req.query, 'redirect_uri');
+    const responseType = singleQueryParam(req.query, 'response_type');
+    const state = singleQueryParam(req.query, 'state');
+    const nonce = singleQueryParam(req.query, 'nonce');
+    const codeChallenge = singleQueryParam(req.query, 'code_challenge');
+    const codeChallengeMethod = singleQueryParam(req.query, 'code_challenge_method');
+    const requestedScopes = singleQueryParam(req.query, 'scope').split(/\s+/).filter(Boolean);
+    const hasDuplicateParam = [
+      'client_id',
+      'redirect_uri',
+      'response_type',
+      'state',
+      'nonce',
+      'code_challenge',
+      'code_challenge_method',
+      'scope',
+    ].some((name) => Array.isArray(req.query?.[name]));
     try {
       const application = await externalApplications.findApplicationByClientId(clientId);
       if (!application?.enabled || !application.redirectUris.includes(redirectUri)) {
@@ -56,7 +71,8 @@ export function registerOAuthRoutes(app, {
       }
       const allowedScopes = new Set(['openid', 'profile', 'roles']);
       if (
-        responseType !== 'code'
+        hasDuplicateParam
+        || responseType !== 'code'
         || !state
         || state.length > 512
         || !nonce
@@ -212,14 +228,25 @@ export function registerOAuthRoutes(app, {
     const token = authorization.startsWith('Bearer ') ? authorization.slice(7) : '';
     const claims = externalIdentity.verifyToken(token, { type: 'access' });
     const application = claims ? await externalApplications.findApplicationByClientId(claims.aud) : null;
-    if (!claims || !application?.enabled) {
-      return res.status(401).json(oauthError('invalid_grant', '访问令牌无效或已过期。'));
+    const currentAccount = claims
+      ? (config.authDisabled
+        ? { username: claims.sub, role: claims.role, active: true }
+        : await accounts.findAccount(claims.sub))
+      : null;
+    if (
+      !claims
+      || !application?.enabled
+      || !currentAccount?.active
+      || !roleCanAccessExternalApplication(currentAccount.role, application)
+    ) {
+      res.setHeader('WWW-Authenticate', 'Bearer realm="MY External Identity", error="invalid_token"');
+      return res.status(401).json(oauthError('invalid_token', '访问令牌无效或已过期。'));
     }
-    return res.json({
-      sub: claims.sub,
-      preferred_username: claims.preferred_username,
-      role: claims.role,
-    });
+    const grantedScopes = new Set(String(claims.scope || 'openid').split(/\s+/).filter(Boolean));
+    const responseBody = { sub: claims.sub };
+    if (grantedScopes.has('profile')) responseBody.preferred_username = claims.preferred_username;
+    if (grantedScopes.has('roles')) responseBody.role = currentAccount.role;
+    return res.json(responseBody);
   });
 
   app.get('/oauth/external-launch/:id', async (req, res, next) => {
@@ -231,7 +258,7 @@ export function registerOAuthRoutes(app, {
       ]);
       if (!principal) {
         const returnTo = encodeURIComponent(`/oauth/external-launch/${encodeURIComponent(req.params.id)}`);
-        return res.redirect(302, `/console?returnTo=${returnTo}`);
+        return res.redirect(302, `/auth/login?returnTo=${returnTo}`);
       }
       if (!application?.enabled) return res.status(404).send(renderAppLoginErrorHtml('应用不可用', '外部应用不存在或已经停用。'));
       if (!roleCanAccessExternalApplication(principal.account.role, application)) {

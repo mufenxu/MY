@@ -92,8 +92,60 @@ test('oauth errors expose only known protocol codes', () => {
     error: 'invalid_grant',
     error_description: '授权码无效',
   });
+  assert.deepEqual(oauthError('invalid_token', '访问令牌无效'), {
+    error: 'invalid_token',
+    error_description: '访问令牌无效',
+  });
   assert.deepEqual(oauthError('database_stack', 'secret detail'), {
     error: 'server_error',
     error_description: '身份服务暂时不可用。',
   });
+});
+
+test('identity service supports dual-kid JWKS rotation and distinct jti per token', () => {
+  const oldPair = crypto.generateKeyPairSync('ed25519');
+  const newPair = crypto.generateKeyPairSync('ed25519');
+  const oldPrivate = oldPair.privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64url');
+  const oldPublic = oldPair.publicKey.export({ format: 'der', type: 'spki' }).toString('base64url');
+  const newPrivate = newPair.privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64url');
+  const newPublic = newPair.publicKey.export({ format: 'der', type: 'spki' }).toString('base64url');
+  const now = Date.parse('2026-08-15T00:00:00.000Z');
+
+  const previousService = createExternalIdentityService({
+    issuer: 'https://pxyb.cn',
+    privateKey: oldPrivate,
+    publicKey: oldPublic,
+    keyId: 'external-v1',
+    now: () => now,
+  });
+  const oldTokens = previousService.issueTokens({
+    clientId: 'client-a',
+    username: 'alice',
+    role: 'operator',
+    scope: 'openid profile roles',
+    nonce: 'nonce-1',
+  });
+  const oldAccess = previousService.verifyToken(oldTokens.access_token, { type: 'access' });
+  const oldId = previousService.verifyToken(oldTokens.id_token, { type: 'id' });
+  assert.notEqual(oldAccess.jti, oldId.jti);
+
+  const rotatedService = createExternalIdentityService({
+    issuer: 'https://pxyb.cn',
+    privateKey: newPrivate,
+    publicKey: newPublic,
+    keyId: 'external-v2',
+    previousPublicKey: oldPublic,
+    previousKeyId: 'external-v1',
+    now: () => now,
+  });
+  assert.deepEqual(rotatedService.jwks().keys.map((key) => key.kid), ['external-v2', 'external-v1']);
+  assert.equal(rotatedService.verifyToken(oldTokens.access_token, { audience: 'client-a', type: 'access' })?.sub, 'alice');
+  const newTokens = rotatedService.issueTokens({
+    clientId: 'client-a',
+    username: 'bob',
+    role: 'viewer',
+    scope: 'openid',
+    nonce: 'nonce-2',
+  });
+  assert.equal(rotatedService.verifyToken(newTokens.id_token, { audience: 'client-a', type: 'id' })?.sub, 'bob');
 });

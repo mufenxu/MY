@@ -33,7 +33,7 @@ const parseInteger = (value, name) => {
 };
 
 function parseInternalCallers(value) {
-  const callers = String(value || "platform-api,core-api")
+  const callers = String(value || "platform-api,core-api,campus-service")
     .split(",")
     .map((item) => item.trim())
     .filter((item) => /^[a-z0-9][a-z0-9._-]{0,63}$/i.test(item));

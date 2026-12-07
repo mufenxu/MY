@@ -272,7 +272,7 @@ export function createMemoryAuthStore({ bootstrap, encryptionKey, issuer = 'MY P
       const uri = totpUri({ issuer, username: account.username, secret });
       const id = crypto.randomUUID();
       const expiresAt = now() + 10 * 60_000;
-      account.pendingTotp = { id, secretEncrypted: encryptSecret(secret, key), expiresAt };
+      account.pendingTotp = { id, secretEncrypted: encryptSecret(secret, key), expiresAt, attempts: 0 };
       return { id, secret, uri, qrDataUrl: await QRCode.toDataURL(uri, { errorCorrectionLevel: 'M', margin: 1, width: 240 }), expiresAt: new Date(expiresAt).toISOString() };
     },
     async confirmTotpEnrollment(username, token, { enrollmentId, authVersion } = {}) {
@@ -281,7 +281,11 @@ export function createMemoryAuthStore({ bootstrap, encryptionKey, issuer = 'MY P
         || (enrollmentId && enrollmentId !== account.pendingTotp.id) || (authVersion !== undefined && authVersion !== account.authVersion)) return null;
       const secret = decryptSecret(account.pendingTotp.secretEncrypted, key);
       const counter = matchTotp(token, secret, now(), { window: 1 });
-      if (counter === null) return null;
+      if (counter === null) {
+        account.pendingTotp.attempts = (account.pendingTotp.attempts || 0) + 1;
+        if (account.pendingTotp.attempts >= 5) delete account.pendingTotp;
+        return null;
+      }
       const recoveryCodes = createRecoveryCodes();
       account.totpSecretEncrypted = encryptSecret(secret, key);
       account.lastTotpCounter = counter;
@@ -564,7 +568,7 @@ export async function createMongoAuthStore({
       const expiresAt = new Date(now() + 10 * 60_000);
       const id = crypto.randomUUID();
       const result = await accounts.updateOne({ _id: account._id, active: true, authVersion: account.authVersion || 0 }, { $set: {
-        pendingTotp: { id, secretEncrypted: encryptSecret(secret, key), expiresAt },
+        pendingTotp: { id, secretEncrypted: encryptSecret(secret, key), expiresAt, attempts: 0 },
         updatedAt: nowDate(now()),
       } });
       if (!result.matchedCount) return null;
@@ -576,7 +580,21 @@ export async function createMongoAuthStore({
         || (enrollmentId && enrollmentId !== account.pendingTotp.id) || (authVersion !== undefined && authVersion !== account.authVersion)) return null;
       const secret = decryptSecret(account.pendingTotp.secretEncrypted, key);
       const counter = matchTotp(token, secret, now(), { window: 1 });
-      if (counter === null) return null;
+      if (counter === null) {
+        const nextAttempts = (account.pendingTotp.attempts || 0) + 1;
+        if (nextAttempts >= 5) {
+          await accounts.updateOne(
+            { _id: account._id, 'pendingTotp.id': account.pendingTotp.id },
+            { $unset: { pendingTotp: '' }, $set: { updatedAt: nowDate(now()) } },
+          );
+        } else {
+          await accounts.updateOne(
+            { _id: account._id, 'pendingTotp.id': account.pendingTotp.id },
+            { $set: { 'pendingTotp.attempts': nextAttempts, updatedAt: nowDate(now()) } },
+          );
+        }
+        return null;
+      }
       const recoveryCodes = createRecoveryCodes();
       const result = await accounts.updateOne({ _id: account._id, active: true, authVersion: account.authVersion || 0, 'pendingTotp.id': account.pendingTotp.id, 'pendingTotp.expiresAt': account.pendingTotp.expiresAt }, {
         $set: {

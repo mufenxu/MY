@@ -167,6 +167,8 @@ export function loadConfig(env = process.env) {
     externalAuthPrivateKey: env.PLATFORM_EXTERNAL_AUTH_PRIVATE_KEY || (isProduction ? '' : localExternalAuthPrivateKey),
     externalAuthPublicKey: env.PLATFORM_EXTERNAL_AUTH_PUBLIC_KEY || (isProduction ? '' : localExternalAuthPublicKey),
     externalAuthKeyId: String(env.PLATFORM_EXTERNAL_AUTH_KEY_ID || 'external-auth-v1').trim(),
+    externalAuthPreviousPublicKey: String(env.PLATFORM_EXTERNAL_AUTH_PREVIOUS_PUBLIC_KEY || '').trim(),
+    externalAuthPreviousKeyId: String(env.PLATFORM_EXTERNAL_AUTH_PREVIOUS_KEY_ID || '').trim(),
     externalAuthTokenTtlSeconds: parseInteger(env.PLATFORM_EXTERNAL_AUTH_TOKEN_TTL_SECONDS, 300, { min: 60, max: 3600 }),
     externalAuthTokenRateLimitPerMinute: parseInteger(
       env.PLATFORM_EXTERNAL_AUTH_TOKEN_RATE_LIMIT_PER_MINUTE,
@@ -287,6 +289,16 @@ export function loadConfig(env = process.env) {
       && validEd25519Key(config.externalAuthPublicKey, 'public')
       && !matchingEd25519KeyPair(config.externalAuthPrivateKey, config.externalAuthPublicKey)
     ) missing.push('PLATFORM_EXTERNAL_AUTH_KEY_PAIR_MISMATCH');
+    if (Boolean(config.externalAuthPreviousPublicKey) !== Boolean(config.externalAuthPreviousKeyId)) {
+      missing.push('PLATFORM_EXTERNAL_AUTH_PREVIOUS_KEY_AND_ID');
+    } else if (config.externalAuthPreviousPublicKey) {
+      if (!validEd25519Key(config.externalAuthPreviousPublicKey, 'public')) {
+        missing.push('PLATFORM_EXTERNAL_AUTH_PREVIOUS_PUBLIC_KEY');
+      }
+      if (config.externalAuthPreviousKeyId === config.externalAuthKeyId) {
+        missing.push('PLATFORM_EXTERNAL_AUTH_PREVIOUS_KEY_ID_DUPLICATE');
+      }
+    }
     if (!config.publicOrigin) missing.push('PLATFORM_PUBLIC_ORIGIN');
     if (!config.mongoUri) missing.push('PLATFORM_MONGODB_URI');
     if (config.metricsToken.length < 32 || isTemplatePlaceholder(config.metricsToken)) missing.push('PLATFORM_METRICS_TOKEN');

@@ -6,6 +6,7 @@ export function registerSecurityRoutes(app, {
   clearSessionCookies,
   config,
   confirmSensitiveAuthentication,
+  loginLimiter,
   passkeys,
   recordAudit,
   requireConsoleRequest,
@@ -36,6 +37,7 @@ export function registerSecurityRoutes(app, {
 
   app.delete('/api/security/sessions', requireConsoleRequest, async (req, res, next) => {
     try {
+      if (!await confirmSensitiveAuthentication(req, res, 'security.other_sessions_revoked')) return undefined;
       const revoked = await app.locals.revokeConsoleSessions({ subject: req.consoleUser.username, exceptNonce: req.consoleSession.nonce });
       await recordAudit(req, { action: 'security.other_sessions_revoked', targetType: 'account', targetId: req.consoleUser.username, details: { revoked } });
       return res.json({ revoked });
@@ -44,6 +46,7 @@ export function registerSecurityRoutes(app, {
 
   app.delete('/api/security/sessions/:nonce', requireConsoleRequest, async (req, res, next) => {
     try {
+      if (!await confirmSensitiveAuthentication(req, res, 'security.session_revoked')) return undefined;
       const revoked = await app.locals.revokeConsoleSessions({
         nonce: req.params.nonce,
         subject: req.consoleUser.role === 'super_admin' ? undefined : req.consoleUser.username,
@@ -160,7 +163,8 @@ export function registerSecurityRoutes(app, {
     }
   });
 
-  app.post('/api/security/totp/confirm', requireConsoleRequest, async (req, res, next) => {
+  const totpConfirmMiddlewares = loginLimiter ? [loginLimiter, requireConsoleRequest] : [requireConsoleRequest];
+  app.post('/api/security/totp/confirm', ...totpConfirmMiddlewares, async (req, res, next) => {
     try {
       const result = await accounts.confirmTotpEnrollment(req.consoleUser.username, req.body?.totp);
       if (!result) return res.status(400).json({ error: '动态验证码无效或注册已过期。', code: 'TOTP_ENROLLMENT_INVALID' });
