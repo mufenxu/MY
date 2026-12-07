@@ -1315,14 +1315,15 @@ private fun ExpenseRecordCategories(
           row.forEach { category ->
             key(category.id) {
               Box(Modifier.weight(1f)) {
+                val isSelected = category.id == rootId
                 ExpenseSubcategoryTile(
                   title = category.label,
                   detail = "已停用".takeIf { category.archived },
-                  selected = category.id == rootId,
+                  selected = isSelected,
                   enabled = enabled,
                   onClick = { onSelect(category.id) },
                 ) {
-                  ExpenseCategoryIcon(category.id, category.label, circular = true)
+                  ExpenseCategoryIcon(category.id, category.label, circular = true, selected = isSelected)
                 }
               }
             }
@@ -1335,14 +1336,15 @@ private fun ExpenseRecordCategories(
               children, ExpenseCategory::id,
               modifier = Modifier.padding(top = 8.dp).selectableGroup(),
             ) { child ->
+              val isSelected = child.id == selectedId
               ExpenseSubcategoryTile(
                 title = child.label,
                 detail = "已停用".takeIf { child.archived || selectedRoot?.archived == true },
-                selected = child.id == selectedId,
+                selected = isSelected,
                 enabled = enabled,
                 onClick = { onSelect(child.id) },
               ) {
-                ExpenseCategoryIcon(child.id, child.label, child.parentId, circular = true)
+                ExpenseCategoryIcon(child.id, child.label, child.parentId, circular = true, selected = isSelected)
               }
             }
           }

@@ -1,79 +1,85 @@
 package cn.pxyb.mycontrol.ui.feature.expenses
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.EventNote
-import androidx.compose.material.icons.automirrored.rounded.MenuBook
-import androidx.compose.material.icons.rounded.Apartment
-import androidx.compose.material.icons.rounded.BakeryDining
-import androidx.compose.material.icons.rounded.Bathtub
-import androidx.compose.material.icons.rounded.BeachAccess
-import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.BookmarkAdd
-import androidx.compose.material.icons.rounded.CarRepair
-import androidx.compose.material.icons.rounded.CardGiftcard
-import androidx.compose.material.icons.rounded.Casino
-import androidx.compose.material.icons.rounded.Category
-import androidx.compose.material.icons.rounded.Celebration
-import androidx.compose.material.icons.rounded.Chair
-import androidx.compose.material.icons.rounded.Checkroom
-import androidx.compose.material.icons.rounded.CleaningServices
-import androidx.compose.material.icons.rounded.Cookie
-import androidx.compose.material.icons.rounded.CrueltyFree
-import androidx.compose.material.icons.rounded.Devices
-import androidx.compose.material.icons.rounded.DinnerDining
-import androidx.compose.material.icons.rounded.DirectionsSubway
-import androidx.compose.material.icons.rounded.DirectionsTransit
-import androidx.compose.material.icons.rounded.Eco
-import androidx.compose.material.icons.rounded.EvStation
-import androidx.compose.material.icons.rounded.FaceRetouchingNatural
-import androidx.compose.material.icons.rounded.FitnessCenter
-import androidx.compose.material.icons.rounded.Flight
-import androidx.compose.material.icons.rounded.FlightTakeoff
-import androidx.compose.material.icons.rounded.Garage
-import androidx.compose.material.icons.rounded.Handyman
-import androidx.compose.material.icons.rounded.HealthAndSafety
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.HomeWork
-import androidx.compose.material.icons.rounded.Inventory2
-import androidx.compose.material.icons.rounded.LocalDrink
-import androidx.compose.material.icons.rounded.LocalGasStation
-import androidx.compose.material.icons.rounded.LocalHospital
-import androidx.compose.material.icons.rounded.LocalOffer
-import androidx.compose.material.icons.rounded.LocalParking
-import androidx.compose.material.icons.rounded.LocalShipping
-import androidx.compose.material.icons.rounded.LocalTaxi
-import androidx.compose.material.icons.rounded.LunchDining
-import androidx.compose.material.icons.rounded.MedicalServices
-import androidx.compose.material.icons.rounded.Medication
-import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.Movie
-import androidx.compose.material.icons.rounded.OutdoorGrill
-import androidx.compose.material.icons.rounded.Payments
-import androidx.compose.material.icons.rounded.Pets
-import androidx.compose.material.icons.rounded.Redeem
-import androidx.compose.material.icons.rounded.Restaurant
-import androidx.compose.material.icons.rounded.RiceBowl
-import androidx.compose.material.icons.rounded.Router
-import androidx.compose.material.icons.rounded.School
-import androidx.compose.material.icons.rounded.SetMeal
-import androidx.compose.material.icons.rounded.ShoppingBag
-import androidx.compose.material.icons.rounded.ShoppingCartCheckout
-import androidx.compose.material.icons.rounded.Soap
-import androidx.compose.material.icons.rounded.SoupKitchen
-import androidx.compose.material.icons.rounded.SportsEsports
-import androidx.compose.material.icons.rounded.Storefront
-import androidx.compose.material.icons.rounded.TableRestaurant
-import androidx.compose.material.icons.rounded.Toll
-import androidx.compose.material.icons.rounded.Train
-import androidx.compose.material.icons.rounded.Vaccines
-import androidx.compose.material.icons.rounded.VideogameAsset
-import androidx.compose.material.icons.rounded.Watch
+import androidx.compose.material.icons.automirrored.outlined.EventNote
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.outlined.Apartment
+import androidx.compose.material.icons.outlined.BakeryDining
+import androidx.compose.material.icons.outlined.Bathtub
+import androidx.compose.material.icons.outlined.BeachAccess
+import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.BookmarkAdd
+import androidx.compose.material.icons.outlined.CarRepair
+import androidx.compose.material.icons.outlined.CardGiftcard
+import androidx.compose.material.icons.outlined.Casino
+import androidx.compose.material.icons.outlined.Category
+import androidx.compose.material.icons.outlined.Celebration
+import androidx.compose.material.icons.outlined.Chair
+import androidx.compose.material.icons.outlined.Checkroom
+import androidx.compose.material.icons.outlined.CleaningServices
+import androidx.compose.material.icons.outlined.Cookie
+import androidx.compose.material.icons.outlined.CrueltyFree
+import androidx.compose.material.icons.outlined.Devices
+import androidx.compose.material.icons.outlined.DinnerDining
+import androidx.compose.material.icons.outlined.DirectionsSubway
+import androidx.compose.material.icons.outlined.DirectionsTransit
+import androidx.compose.material.icons.outlined.Eco
+import androidx.compose.material.icons.outlined.EvStation
+import androidx.compose.material.icons.outlined.FaceRetouchingNatural
+import androidx.compose.material.icons.outlined.FitnessCenter
+import androidx.compose.material.icons.outlined.Flight
+import androidx.compose.material.icons.outlined.FlightTakeoff
+import androidx.compose.material.icons.outlined.Garage
+import androidx.compose.material.icons.outlined.Handyman
+import androidx.compose.material.icons.outlined.HealthAndSafety
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.HomeWork
+import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material.icons.outlined.LocalDrink
+import androidx.compose.material.icons.outlined.LocalGasStation
+import androidx.compose.material.icons.outlined.LocalHospital
+import androidx.compose.material.icons.outlined.LocalOffer
+import androidx.compose.material.icons.outlined.LocalParking
+import androidx.compose.material.icons.outlined.LocalShipping
+import androidx.compose.material.icons.outlined.LocalTaxi
+import androidx.compose.material.icons.outlined.LunchDining
+import androidx.compose.material.icons.outlined.MedicalServices
+import androidx.compose.material.icons.outlined.Medication
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Movie
+import androidx.compose.material.icons.outlined.OutdoorGrill
+import androidx.compose.material.icons.outlined.Payments
+import androidx.compose.material.icons.outlined.Pets
+import androidx.compose.material.icons.outlined.Redeem
+import androidx.compose.material.icons.outlined.Restaurant
+import androidx.compose.material.icons.outlined.RiceBowl
+import androidx.compose.material.icons.outlined.Router
+import androidx.compose.material.icons.outlined.School
+import androidx.compose.material.icons.outlined.SetMeal
+import androidx.compose.material.icons.outlined.ShoppingBag
+import androidx.compose.material.icons.outlined.ShoppingCartCheckout
+import androidx.compose.material.icons.outlined.Soap
+import androidx.compose.material.icons.outlined.SoupKitchen
+import androidx.compose.material.icons.outlined.SportsEsports
+import androidx.compose.material.icons.outlined.Storefront
+import androidx.compose.material.icons.outlined.TableRestaurant
+import androidx.compose.material.icons.outlined.Toll
+import androidx.compose.material.icons.outlined.Train
+import androidx.compose.material.icons.outlined.Vaccines
+import androidx.compose.material.icons.outlined.VideogameAsset
+import androidx.compose.material.icons.outlined.Watch
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import cn.pxyb.mycontrol.data.DefaultExpenseSubcategory
 import cn.pxyb.mycontrol.data.EDUCATION_EXPENSE_CATEGORY
@@ -85,12 +91,10 @@ import cn.pxyb.mycontrol.data.MEALS_EXPENSE_CATEGORY
 import cn.pxyb.mycontrol.data.OTHER_EXPENSE_CATEGORY
 import cn.pxyb.mycontrol.data.PETS_EXPENSE_CATEGORY
 import cn.pxyb.mycontrol.data.RENT_EXPENSE_CATEGORY
-import cn.pxyb.mycontrol.ui.components.display.AppAvatar
-import cn.pxyb.mycontrol.ui.components.display.AppIconTile
 import cn.pxyb.mycontrol.ui.theme.AccentColors
 import cn.pxyb.mycontrol.ui.theme.ColorTokens
 
-/** 内置分类的成组状态色；图标底衬与月度总览的分类环共用同一份映射，自定义分类返回 null。 */
+/** 月度分类环用不同的颜色区分各分类的支出占比。 */
 @Composable
 internal fun expenseCategoryAccent(categoryId: String): AccentColors? = when (categoryId) {
   "Food" -> ColorTokens.Orange
@@ -107,67 +111,67 @@ internal fun expenseCategoryAccent(categoryId: String): AccentColors? = when (ca
 }
 
 private fun defaultSubcategoryIcon(category: DefaultExpenseSubcategory) = when (category) {
-  DefaultExpenseSubcategory.Breakfast -> Icons.Rounded.BakeryDining
-  DefaultExpenseSubcategory.Lunch -> Icons.Rounded.LunchDining
-  DefaultExpenseSubcategory.Dinner -> Icons.Rounded.DinnerDining
-  DefaultExpenseSubcategory.LateNightMeal -> Icons.Rounded.OutdoorGrill
-  DefaultExpenseSubcategory.Snacks -> Icons.Rounded.Cookie
-  DefaultExpenseSubcategory.Drinks -> Icons.Rounded.LocalDrink
-  DefaultExpenseSubcategory.Staples -> Icons.Rounded.RiceBowl
+  DefaultExpenseSubcategory.Breakfast -> Icons.Outlined.BakeryDining
+  DefaultExpenseSubcategory.Lunch -> Icons.Outlined.LunchDining
+  DefaultExpenseSubcategory.Dinner -> Icons.Outlined.DinnerDining
+  DefaultExpenseSubcategory.LateNightMeal -> Icons.Outlined.OutdoorGrill
+  DefaultExpenseSubcategory.Snacks -> Icons.Outlined.Cookie
+  DefaultExpenseSubcategory.Drinks -> Icons.Outlined.LocalDrink
+  DefaultExpenseSubcategory.Staples -> Icons.Outlined.RiceBowl
 
-  DefaultExpenseSubcategory.OnlineShopping -> Icons.Rounded.ShoppingCartCheckout
-  DefaultExpenseSubcategory.Supermarket -> Icons.Rounded.Storefront
-  DefaultExpenseSubcategory.Produce -> Icons.Rounded.Eco
-  DefaultExpenseSubcategory.Clothing -> Icons.Rounded.Checkroom
-  DefaultExpenseSubcategory.DailyGoods -> Icons.Rounded.Soap
-  DefaultExpenseSubcategory.Beauty -> Icons.Rounded.FaceRetouchingNatural
-  DefaultExpenseSubcategory.Electronics -> Icons.Rounded.Devices
-  DefaultExpenseSubcategory.Accessories -> Icons.Rounded.Watch
+  DefaultExpenseSubcategory.OnlineShopping -> Icons.Outlined.ShoppingCartCheckout
+  DefaultExpenseSubcategory.Supermarket -> Icons.Outlined.Storefront
+  DefaultExpenseSubcategory.Produce -> Icons.Outlined.Eco
+  DefaultExpenseSubcategory.Clothing -> Icons.Outlined.Checkroom
+  DefaultExpenseSubcategory.DailyGoods -> Icons.Outlined.Soap
+  DefaultExpenseSubcategory.Beauty -> Icons.Outlined.FaceRetouchingNatural
+  DefaultExpenseSubcategory.Electronics -> Icons.Outlined.Devices
+  DefaultExpenseSubcategory.Accessories -> Icons.Outlined.Watch
 
-  DefaultExpenseSubcategory.MoviesAndShows -> Icons.Rounded.Movie
-  DefaultExpenseSubcategory.Games -> Icons.Rounded.VideogameAsset
-  DefaultExpenseSubcategory.Karaoke -> Icons.Rounded.Mic
-  DefaultExpenseSubcategory.Gatherings -> Icons.Rounded.Celebration
-  DefaultExpenseSubcategory.BoardGames -> Icons.Rounded.Casino
-  DefaultExpenseSubcategory.Vacations -> Icons.Rounded.BeachAccess
-  DefaultExpenseSubcategory.Subscriptions -> Icons.Rounded.BookmarkAdd
+  DefaultExpenseSubcategory.MoviesAndShows -> Icons.Outlined.Movie
+  DefaultExpenseSubcategory.Games -> Icons.Outlined.VideogameAsset
+  DefaultExpenseSubcategory.Karaoke -> Icons.Outlined.Mic
+  DefaultExpenseSubcategory.Gatherings -> Icons.Outlined.Celebration
+  DefaultExpenseSubcategory.BoardGames -> Icons.Outlined.Casino
+  DefaultExpenseSubcategory.Vacations -> Icons.Outlined.BeachAccess
+  DefaultExpenseSubcategory.Subscriptions -> Icons.Outlined.BookmarkAdd
 
-  DefaultExpenseSubcategory.RentAndMortgage -> Icons.Rounded.HomeWork
-  DefaultExpenseSubcategory.Furniture -> Icons.Rounded.Chair
-  DefaultExpenseSubcategory.KitchenSupplies -> Icons.Rounded.SoupKitchen
-  DefaultExpenseSubcategory.Utilities -> Icons.Rounded.Bolt
-  DefaultExpenseSubcategory.InternetAndPhone -> Icons.Rounded.Router
-  DefaultExpenseSubcategory.ParkingSpace -> Icons.Rounded.Garage
-  DefaultExpenseSubcategory.PropertyRepairs -> Icons.Rounded.Handyman
-  DefaultExpenseSubcategory.Cleaning -> Icons.Rounded.CleaningServices
-  DefaultExpenseSubcategory.ParcelDelivery -> Icons.Rounded.LocalShipping
+  DefaultExpenseSubcategory.RentAndMortgage -> Icons.Outlined.HomeWork
+  DefaultExpenseSubcategory.Furniture -> Icons.Outlined.Chair
+  DefaultExpenseSubcategory.KitchenSupplies -> Icons.Outlined.SoupKitchen
+  DefaultExpenseSubcategory.Utilities -> Icons.Outlined.Bolt
+  DefaultExpenseSubcategory.InternetAndPhone -> Icons.Outlined.Router
+  DefaultExpenseSubcategory.ParkingSpace -> Icons.Outlined.Garage
+  DefaultExpenseSubcategory.PropertyRepairs -> Icons.Outlined.Handyman
+  DefaultExpenseSubcategory.Cleaning -> Icons.Outlined.CleaningServices
+  DefaultExpenseSubcategory.ParcelDelivery -> Icons.Outlined.LocalShipping
 
-  DefaultExpenseSubcategory.PublicTransit -> Icons.Rounded.DirectionsTransit
-  DefaultExpenseSubcategory.Taxi -> Icons.Rounded.LocalTaxi
-  DefaultExpenseSubcategory.HighSpeedRail -> Icons.Rounded.Train
-  DefaultExpenseSubcategory.Flights -> Icons.Rounded.Flight
-  DefaultExpenseSubcategory.Fuel -> Icons.Rounded.LocalGasStation
-  DefaultExpenseSubcategory.Charging -> Icons.Rounded.EvStation
-  DefaultExpenseSubcategory.Parking -> Icons.Rounded.LocalParking
-  DefaultExpenseSubcategory.HighwayTolls -> Icons.Rounded.Toll
-  DefaultExpenseSubcategory.CarMaintenance -> Icons.Rounded.CarRepair
+  DefaultExpenseSubcategory.PublicTransit -> Icons.Outlined.DirectionsTransit
+  DefaultExpenseSubcategory.Taxi -> Icons.Outlined.LocalTaxi
+  DefaultExpenseSubcategory.HighSpeedRail -> Icons.Outlined.Train
+  DefaultExpenseSubcategory.Flights -> Icons.Outlined.Flight
+  DefaultExpenseSubcategory.Fuel -> Icons.Outlined.LocalGasStation
+  DefaultExpenseSubcategory.Charging -> Icons.Outlined.EvStation
+  DefaultExpenseSubcategory.Parking -> Icons.Outlined.LocalParking
+  DefaultExpenseSubcategory.HighwayTolls -> Icons.Outlined.Toll
+  DefaultExpenseSubcategory.CarMaintenance -> Icons.Outlined.CarRepair
 
-  DefaultExpenseSubcategory.PetFood -> Icons.Rounded.SetMeal
-  DefaultExpenseSubcategory.PetSupplies -> Icons.Rounded.CrueltyFree
-  DefaultExpenseSubcategory.PetHealthcare -> Icons.Rounded.Vaccines
-  DefaultExpenseSubcategory.PetGrooming -> Icons.Rounded.Bathtub
+  DefaultExpenseSubcategory.PetFood -> Icons.Outlined.SetMeal
+  DefaultExpenseSubcategory.PetSupplies -> Icons.Outlined.CrueltyFree
+  DefaultExpenseSubcategory.PetHealthcare -> Icons.Outlined.Vaccines
+  DefaultExpenseSubcategory.PetGrooming -> Icons.Outlined.Bathtub
 
-  DefaultExpenseSubcategory.Courses -> Icons.AutoMirrored.Rounded.EventNote
-  DefaultExpenseSubcategory.Training -> Icons.AutoMirrored.Rounded.MenuBook
-  DefaultExpenseSubcategory.Fitness -> Icons.Rounded.FitnessCenter
+  DefaultExpenseSubcategory.Courses -> Icons.AutoMirrored.Outlined.EventNote
+  DefaultExpenseSubcategory.Training -> Icons.AutoMirrored.Outlined.MenuBook
+  DefaultExpenseSubcategory.Fitness -> Icons.Outlined.FitnessCenter
 
-  DefaultExpenseSubcategory.CashGifts -> Icons.Rounded.Payments
-  DefaultExpenseSubcategory.Gifts -> Icons.Rounded.CardGiftcard
-  DefaultExpenseSubcategory.TreatingGuests -> Icons.Rounded.TableRestaurant
+  DefaultExpenseSubcategory.CashGifts -> Icons.Outlined.Payments
+  DefaultExpenseSubcategory.Gifts -> Icons.Outlined.CardGiftcard
+  DefaultExpenseSubcategory.TreatingGuests -> Icons.Outlined.TableRestaurant
 
-  DefaultExpenseSubcategory.Hospital -> Icons.Rounded.LocalHospital
-  DefaultExpenseSubcategory.Medicine -> Icons.Rounded.Medication
-  DefaultExpenseSubcategory.Supplements -> Icons.Rounded.HealthAndSafety
+  DefaultExpenseSubcategory.Hospital -> Icons.Outlined.LocalHospital
+  DefaultExpenseSubcategory.Medicine -> Icons.Outlined.Medication
+  DefaultExpenseSubcategory.Supplements -> Icons.Outlined.HealthAndSafety
 }
 
 @Composable
@@ -176,39 +180,53 @@ internal fun ExpenseCategoryIcon(
   label: String,
   parentId: String? = null,
   circular: Boolean = false,
+  selected: Boolean = false,
 ) {
-  val name = label.trim()
+  val colors = MaterialTheme.colorScheme
   val shape = if (circular) CircleShape else MaterialTheme.shapes.small
+  val tint = if (selected) colors.primary else colors.onSurfaceVariant
+  val background = if (selected) colors.primaryContainer else colors.surfaceVariant
+  val compact = circular && parentId != null
+  val initial = label.trim().firstOrNull()?.takeIf { parentId == null && it.isLetterOrDigit() }
   val icon = DefaultExpenseSubcategory.fromId(categoryId)?.let(::defaultSubcategoryIcon) ?: when (categoryId) {
-    "Food" -> Icons.Rounded.Restaurant
-    "Transport" -> Icons.Rounded.DirectionsSubway
-    "Shopping" -> Icons.Rounded.ShoppingBag
-    "Daily" -> Icons.Rounded.Inventory2
-    "Entertainment" -> Icons.Rounded.SportsEsports
-    HOUSING_EXPENSE_CATEGORY -> Icons.Rounded.Home
-    HEALTH_EXPENSE_CATEGORY -> Icons.Rounded.MedicalServices
-    EDUCATION_EXPENSE_CATEGORY -> Icons.Rounded.School
-    GIFTS_EXPENSE_CATEGORY -> Icons.Rounded.Redeem
-    PETS_EXPENSE_CATEGORY -> Icons.Rounded.Pets
-    MEALS_EXPENSE_CATEGORY -> Icons.Rounded.LunchDining
-    LONG_DISTANCE_EXPENSE_CATEGORY -> Icons.Rounded.FlightTakeoff
-    RENT_EXPENSE_CATEGORY -> Icons.Rounded.Apartment
-    OTHER_EXPENSE_CATEGORY -> Icons.Rounded.Category
-    else -> {
-      if (parentId == null && name.firstOrNull()?.isLetterOrDigit() == true) {
-        AppAvatar(name, modifier = Modifier.clearAndSetSemantics {}, shape = shape)
-        return
-      }
-      Icons.Rounded.LocalOffer
+    "Food" -> Icons.Outlined.Restaurant
+    "Transport" -> Icons.Outlined.DirectionsSubway
+    "Shopping" -> Icons.Outlined.ShoppingBag
+    "Daily" -> Icons.Outlined.Inventory2
+    "Entertainment" -> Icons.Outlined.SportsEsports
+    HOUSING_EXPENSE_CATEGORY -> Icons.Outlined.Home
+    HEALTH_EXPENSE_CATEGORY -> Icons.Outlined.MedicalServices
+    EDUCATION_EXPENSE_CATEGORY -> Icons.Outlined.School
+    GIFTS_EXPENSE_CATEGORY -> Icons.Outlined.Redeem
+    PETS_EXPENSE_CATEGORY -> Icons.Outlined.Pets
+    MEALS_EXPENSE_CATEGORY -> Icons.Outlined.LunchDining
+    LONG_DISTANCE_EXPENSE_CATEGORY -> Icons.Outlined.FlightTakeoff
+    RENT_EXPENSE_CATEGORY -> Icons.Outlined.Apartment
+    OTHER_EXPENSE_CATEGORY -> Icons.Outlined.Category
+    else -> null
+  }
+  Box(
+    modifier = Modifier
+      .size(if (compact) 32.dp else 36.dp)
+      .background(background, shape),
+    contentAlignment = Alignment.Center,
+  ) {
+    if (icon == null && initial != null) {
+      Text(
+        text = initial.uppercase(),
+        modifier = Modifier.clearAndSetSemantics {},
+        color = tint,
+        style = MaterialTheme.typography.labelLarge,
+        fontWeight = FontWeight.SemiBold,
+        maxLines = 1,
+      )
+    } else {
+      Icon(
+        imageVector = icon ?: Icons.Outlined.LocalOffer,
+        contentDescription = null,
+        tint = tint,
+        modifier = Modifier.size(if (compact) 18.dp else 20.dp),
+      )
     }
   }
-  val accent = expenseCategoryAccent(parentId ?: categoryId)
-  val colors = MaterialTheme.colorScheme
-  AppIconTile(
-    icon = icon,
-    tint = accent?.foreground ?: colors.onSurfaceVariant,
-    background = accent?.container ?: colors.surfaceContainerHigh,
-    modifier = if (circular) Modifier.size(44.dp) else Modifier,
-    shape = shape,
-  )
 }

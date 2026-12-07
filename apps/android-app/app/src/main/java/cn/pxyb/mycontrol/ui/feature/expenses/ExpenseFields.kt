@@ -125,35 +125,37 @@ internal fun ExpenseCategoryChoice(
         groups[null].orEmpty().forEach { root ->
           val children = groups[root.id].orEmpty()
           val expanded = expandedId == root.id
+          val rootSelected = root.id == value
           item(key = root.id) {
-            AppPanel(selected = root.id == value) {
+            AppPanel(selected = rootSelected) {
               AppActionRow(
                 title = root.label,
-                modifier = Modifier.semantics { this.selected = root.id == value },
+                modifier = Modifier.semantics { this.selected = rootSelected },
                 subtitle = "已停用".takeIf { root.archived },
-                enabled = enabled && (showArchived || !root.archived || root.id == value),
+                enabled = enabled && (showArchived || !root.archived || rootSelected),
                 onClick = { pick(root.id) },
-                leadingContent = { ExpenseCategoryIcon(root.id, root.label, circular = true) },
+                leadingContent = { ExpenseCategoryIcon(root.id, root.label, circular = true, selected = rootSelected) },
                 trailingContent = {
                   if (children.isNotEmpty()) {
                     ExpenseCategoryExpandButton(root.label, expanded, enabled) {
                       expandedId = root.id.takeUnless { expanded }
                     }
-                  } else if (root.id == value) {
+                  } else if (rootSelected) {
                     Icon(Icons.Outlined.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                   }
                 },
               )
               if (expanded && children.isNotEmpty()) {
                 ExpenseSubcategoryGrid(children, ExpenseCategory::id, modifier = Modifier.selectableGroup()) { child ->
+                  val childSelected = child.id == value
                   ExpenseSubcategoryTile(
                     title = child.label,
                     detail = "已停用".takeIf { child.archived || root.archived },
                     enabled = enabled,
-                    selected = child.id == value,
+                    selected = childSelected,
                     onClick = { pick(child.id) },
                   ) {
-                    ExpenseCategoryIcon(child.id, child.label, root.id, circular = true)
+                    ExpenseCategoryIcon(child.id, child.label, root.id, circular = true, selected = childSelected)
                   }
                 }
               }
