@@ -155,6 +155,12 @@ const router = createPlatformRouter({
   campusHosts: process.env.CAMPUS_HOSTS || '',
   mqttHosts: process.env.MQTT_HOSTS || '',
   getPlatformSession,
+  isPlatformSessionActive: async (session) => {
+    if (portalConfig.authDisabled) return true;
+    const isActive = (nonce) => sessionRegistry.isActive({ nonce, subject: session.sub });
+    return await isActive(session.nonce)
+      && (!session.parentSessionNonce || await isActive(session.parentSessionNonce));
+  },
   internalAuthPrivateKey: portalConfig.internalAuthPrivateKey,
   platformPublicOrigin: portalConfig.publicOrigin,
   // 与门户共用同一份 PLATFORM_TRUST_PROXY：网关转给下游的客户端地址要和门户看到的一致。

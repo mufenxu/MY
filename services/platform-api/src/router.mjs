@@ -25,7 +25,18 @@ import {
   readDownloadConfig,
   resolveDownloadTarget,
 } from './download-parse.mjs';
+import { createFileTransferHub, FILE_TRANSFER_PAGE, FILE_TRANSFER_SOCKET } from './file-transfer.mjs';
 import { writeError, writeRateLimited } from './http-errors.mjs';
+
+const FILE_TRANSFER_ASSETS = new Map([
+  [FILE_TRANSFER_PAGE, ['index.html', 'text/html']],
+  [FILE_TRANSFER_PAGE + '/style.css', ['style.css', 'text/css']],
+  [FILE_TRANSFER_PAGE + '/page.mjs', ['page.mjs', 'text/javascript']],
+  [FILE_TRANSFER_PAGE + '/channel.mjs', ['channel.mjs', 'text/javascript']],
+  [FILE_TRANSFER_PAGE + '/endpoint.mjs', ['endpoint.mjs', 'text/javascript']],
+].map(([pathname, [file, type]]) => [
+  pathname, { type, content: fs.readFileSync(new URL('./file-transfer-web/' + file, import.meta.url)) },
+]));
 
 const PROXY_CONTEXT = Symbol('platformProxyContext');
 const PROXY_TIMEOUT_MIN_MS = 1_000;
@@ -403,6 +414,7 @@ export function createPlatformRouter({
   campusHosts = '',
   mqttHosts = '',
   getPlatformSession = () => null,
+  isPlatformSessionActive,
   internalAuthPrivateKey = '',
   platformPublicOrigin = '',
   trustProxy = false,
@@ -412,6 +424,8 @@ export function createPlatformRouter({
   readinessCheck = async () => true,
   serviceVersion = '',
 }) {
+  const fileTransfer = createFileTransferHub({ isSessionActive: isPlatformSessionActive });
+  const transferSocketOrigin = platformPublicOrigin.replace(/^http/, 'ws');
   const hostSets = {
     core: parseHosts(coreHosts),
     exam: parseHosts(examHosts),
@@ -852,6 +866,24 @@ export function createPlatformRouter({
       return handleDownloadParse(req, res, requestUrl);
     }
 
+    const asset = FILE_TRANSFER_ASSETS.get(requestUrl.pathname);
+    if (asset && (req.method === 'GET' || req.method === 'HEAD')) {
+      if (requestUrl.pathname === FILE_TRANSFER_PAGE && requestUrl.searchParams.get('client') !== 'android'
+        && !await getPlatformSession(req)) {
+        return rejectUnauthenticated(req, res, requestUrl.pathname);
+      }
+      res.writeHead(200, {
+        'Content-Type': asset.type + '; charset=utf-8',
+        'Content-Length': asset.content.length,
+        'Cache-Control': 'no-store',
+        'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' "
+          + transferSocketOrigin + "; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+        'Referrer-Policy': 'no-referrer',
+        'X-Content-Type-Options': 'nosniff',
+      });
+      return res.end(req.method === 'HEAD' ? undefined : asset.content);
+    }
+
     const route = matchServiceRoute(requestUrl.pathname);
     if (route) {
       const binding = serviceBindings[route.service] || { target: '', app: null };
@@ -895,6 +927,20 @@ export function createPlatformRouter({
       if (!mqttTarget) return socket.destroy();
       return proxy.ws(req, socket, head, { target: mqttTarget, proxyTimeout: upstreamTimeout, headers: forwardedHeaders(req) });
     }
+    if (requestUrl.pathname === FILE_TRANSFER_SOCKET) {
+      const origin = req.headers.origin;
+      if (origin && !managedSocketAllowed(req, platformPublicOrigin)) return socket.destroy();
+      let session;
+      try {
+        session = await getPlatformSession(req);
+      } catch (error) {
+        if (error.name !== 'DeviceSecurityError') throw error;
+      }
+      if (!session?.sub || (!origin && session.sessionKind !== 'native_app')) {
+        return socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+      }
+      return fileTransfer.upgrade(req, socket, head, session);
+    }
     if (requestUrl.pathname === '/apps/iot/ws' || requestUrl.pathname.startsWith('/apps/iot/ws/')) {
       const session = await getPlatformSession(req);
       if (
@@ -934,6 +980,7 @@ export function createPlatformRouter({
     },
     handleUpgrade,
     close: () => {
+      fileTransfer.close();
       proxy.close();
       upstreamAgent.destroy();
     },

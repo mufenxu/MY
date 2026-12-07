@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +16,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.ChevronRight
@@ -59,6 +63,7 @@ import cn.pxyb.mycontrol.ui.components.feedback.AppLinearProgressIndicator
 import cn.pxyb.mycontrol.ui.components.input.AppSelectField
 import cn.pxyb.mycontrol.ui.components.input.AppSelectOption
 import cn.pxyb.mycontrol.ui.components.layout.AppHeaderIconButton
+import cn.pxyb.mycontrol.ui.components.layout.AppInsetPanel
 import cn.pxyb.mycontrol.ui.components.layout.AppPanel
 import cn.pxyb.mycontrol.ui.theme.ColorTokens
 import java.math.BigDecimal
@@ -68,7 +73,7 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.util.Locale
 
-// 首页月度总览卡片：上段是净支出大数字 + 分类环，虚线撕口，下段是收入 / 结余与今日、日均。
+// 首页月度总览卡片：上段是净支出大数字 + 分类环，虚线撕口，下段是收入 / 结余、今日/日均与可选本月预算进度。
 @Composable
 internal fun ExpenseHomeMonthSummary(
   month: YearMonth,
@@ -78,6 +83,9 @@ internal fun ExpenseHomeMonthSummary(
   categories: List<ExpenseCategory>,
   enabled: Boolean,
   onMonthChange: (YearMonth) -> Unit,
+  budgets: List<ExpenseBudgetUsage> = emptyList(),
+  budgetWarnings: Boolean = true,
+  onOpenBudgets: (() -> Unit)? = null,
 ) {
   val period = if (month == currentMonth) "本月" else "当月"
   val amountFormat = remember {
@@ -123,7 +131,7 @@ internal fun ExpenseHomeMonthSummary(
               append('\u202F')
               append(amountFormat.format(BigDecimal.valueOf(summary.monthCents, 2).abs()))
             },
-            style = MaterialTheme.typography.displaySmall,
+            style = MaterialTheme.typography.displaySmall.copy(fontFeatureSettings = "tnum"),
             color = MaterialTheme.colorScheme.onSurface,
           )
         }
@@ -140,6 +148,56 @@ internal fun ExpenseHomeMonthSummary(
             ExpenseHomeStatLine("今日支出", summary.todayCents, amountFormat, dot = false)
           }
           ExpenseHomeStatLine("日均", dailyAverage, amountFormat, dot = false)
+        }
+      }
+      val totalBudget = remember(budgets) { budgets.firstOrNull { it.budget.categoryId == null } }
+      if (totalBudget != null) {
+        val ratio = if (totalBudget.budget.amountCents <= 0L) 0f
+        else (totalBudget.usedCents.toFloat() / totalBudget.budget.amountCents.toFloat()).coerceIn(0f, 1f)
+        val remainingDays = if (month == currentMonth) (month.lengthOfMonth() - today.dayOfMonth + 1).coerceAtLeast(1) else 0
+        val dailyAllowance = if (remainingDays > 0 && totalBudget.remainingCents > 0L) totalBudget.remainingCents / remainingDays else null
+        val statusColor = when {
+          totalBudget.remainingCents < 0L -> ColorTokens.Red.foreground
+          budgetWarnings && totalBudget.nearLimit -> ColorTokens.Amber.foreground
+          else -> MaterialTheme.colorScheme.primary
+        }
+        val statusText = when {
+          totalBudget.remainingCents < 0L -> "已超支 ¥${formatExpenseAmount(-totalBudget.remainingCents)}"
+          dailyAllowance != null -> "剩 ¥${formatExpenseAmount(totalBudget.remainingCents)} · 日均可花 ¥${formatExpenseAmount(dailyAllowance)}"
+          else -> "剩余 ¥${formatExpenseAmount(totalBudget.remainingCents)}"
+        }
+        AppInsetPanel(
+          modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .then(
+              if (onOpenBudgets != null && enabled) {
+                Modifier.clickable(role = Role.Button, onClick = onOpenBudgets)
+              } else Modifier,
+            ),
+        ) {
+          Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+              Text(
+                "${period}总预算 ¥${formatExpenseAmount(totalBudget.budget.amountCents)}",
+                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+              Text(
+                statusText,
+                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                color = statusColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+            AppLinearProgressIndicator(
+              progress = { ratio },
+              modifier = Modifier.fillMaxWidth(),
+              color = statusColor,
+              animateProgress = false,
+            )
+          }
         }
       }
     }
@@ -287,6 +345,12 @@ internal fun ExpenseMonthSummary(
 ) {
   val colors = MaterialTheme.colorScheme
   val periodLabel = if (month == currentMonth) "本月" else "当月"
+  val amountFormat = remember {
+    NumberFormat.getNumberInstance(Locale.SIMPLIFIED_CHINESE).apply {
+      minimumFractionDigits = 2
+      maximumFractionDigits = 2
+    }
+  }
   var choosingMonth by remember { mutableStateOf(false) }
   val options = remember(months, currentMonth) {
     months.map { option ->
@@ -294,8 +358,9 @@ internal fun ExpenseMonthSummary(
       AppSelectOption(option, if (option == currentMonth) "$dateLabel · 本月" else dateLabel)
     }
   }
-  AppPanel(containerColor = colors.primaryContainer) {
-    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+  val balance = summary.monthIncomeCents - summary.monthCents
+  AppPanel {
+    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
       AppSelectField(
         label = "查账月份",
         value = month,
@@ -305,30 +370,63 @@ internal fun ExpenseMonthSummary(
         onExpandedChange = { choosingMonth = it },
         enabled = enabled,
       )
-      Text("${periodLabel}净支出", style = MaterialTheme.typography.labelLarge, color = colors.onPrimaryContainer)
-      Text("¥${formatExpenseAmount(summary.monthCents)}", style = MaterialTheme.typography.headlineLarge,
-        color = colors.onPrimaryContainer)
-      Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-          Text("${periodLabel}收入", style = MaterialTheme.typography.labelMedium, color = colors.onPrimaryContainer)
-          Text("¥${formatExpenseAmount(summary.monthIncomeCents)}", style = MaterialTheme.typography.titleSmall,
-            color = colors.onPrimaryContainer)
-        }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-          Text("${periodLabel}收支结余", style = MaterialTheme.typography.labelMedium, color = colors.onPrimaryContainer)
-          Text("¥${formatExpenseAmount(summary.monthIncomeCents - summary.monthCents)}",
-            style = MaterialTheme.typography.titleSmall, color = colors.onPrimaryContainer)
-        }
-      }
-      if (summary.monthReturnedCents > 0) {
+      Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("${periodLabel}净支出", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
         Text(
-          "支出 ¥${formatExpenseAmount(summary.monthGrossCents)} · 抵扣 ¥${formatExpenseAmount(summary.monthReturnedCents)}",
-          style = MaterialTheme.typography.bodyMedium, color = colors.onPrimaryContainer,
+          text = buildAnnotatedString {
+            withStyle(SpanStyle(color = colors.onSurfaceVariant, fontSize = MaterialTheme.typography.headlineSmall.fontSize)) {
+              if (summary.monthCents < 0L) append("−")
+              append("¥")
+            }
+            append('\u202F')
+            append(amountFormat.format(BigDecimal.valueOf(summary.monthCents, 2).abs()))
+          },
+          style = MaterialTheme.typography.displaySmall.copy(fontFeatureSettings = "tnum"),
+          color = colors.onSurface,
         )
       }
-      if (month == currentMonth) {
-        Text("今日净支出 ¥${formatExpenseAmount(summary.todayCents)}",
-          style = MaterialTheme.typography.bodyMedium, color = colors.onPrimaryContainer)
+      ExpenseTearDivider()
+      AppInsetPanel {
+        Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+          Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text("${periodLabel}收入", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+            Text(
+              "+¥${formatExpenseAmount(summary.monthIncomeCents)}",
+              style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+              color = if (summary.monthIncomeCents > 0L) ColorTokens.Green.foreground else colors.onSurfaceVariant,
+            )
+          }
+          Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text("${periodLabel}收支结余", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+            Text(
+              (if (balance < 0L) "−¥" else if (balance > 0L) "+¥" else "¥") + formatExpenseAmount(kotlin.math.abs(balance)),
+              style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+              color = when {
+                balance < 0L -> ColorTokens.Red.foreground
+                balance > 0L -> ColorTokens.Green.foreground
+                else -> colors.onSurfaceVariant
+              },
+            )
+          }
+        }
+      }
+      if (summary.monthReturnedCents > 0 || month == currentMonth) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+          if (summary.monthReturnedCents > 0) {
+            Text(
+              "原支出 ¥${formatExpenseAmount(summary.monthGrossCents)} · 抵扣 ¥${formatExpenseAmount(summary.monthReturnedCents)}",
+              style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+              color = colors.onSurfaceVariant,
+            )
+          }
+          if (month == currentMonth) {
+            Text(
+              "今日 ¥${formatExpenseAmount(summary.todayCents)}",
+              style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+              color = colors.onSurfaceVariant,
+            )
+          }
+        }
       }
     }
   }

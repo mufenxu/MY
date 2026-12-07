@@ -6,6 +6,7 @@ import cn.pxyb.mycontrol.data.ExpenseAccount
 import cn.pxyb.mycontrol.data.ExpenseBackupTooLarge
 import cn.pxyb.mycontrol.data.ExpenseBalanceCheck
 import cn.pxyb.mycontrol.data.ExpenseCreditBill
+import cn.pxyb.mycontrol.data.ExpenseDailyReminderConfig
 import cn.pxyb.mycontrol.data.ExpenseDraft
 import cn.pxyb.mycontrol.data.ExpenseEntry
 import cn.pxyb.mycontrol.data.ExpenseImportPreview
@@ -38,7 +39,10 @@ import java.time.YearMonth
 import cn.pxyb.mycontrol.ui.state.FeatureStateHolder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal data class ExpenseLedgerUiState(
@@ -68,8 +72,15 @@ internal data class ExpenseLedgerUiState(
   val reviewAccountId: String? = null,
   val searchFilter: ExpenseSearchFilter = ExpenseSearchFilter(),
   val recordDraft: ExpenseDraft? = null,
+  val lastAccountId: String? = null,
+  val dailyReminder: ExpenseDailyReminderConfig = ExpenseDailyReminderConfig(),
+  val pendingOpenRecord: Boolean = false,
+  val pendingDeleteEntry: ExpenseEntry? = null,
 ) {
-  val entries get() = snapshot.entries
+  val entries get() = snapshot.entries.let { list ->
+    val hiddenId = pendingDeleteEntry?.backupId
+    if (hiddenId.isNullOrEmpty()) list else list.filterNot { it.backupId == hiddenId }
+  }
   val settings get() = snapshot.settings
 }
 
@@ -80,6 +91,46 @@ internal class ExpenseLedgerStateHolder(
   private val account: () -> String?,
   onSessionExpired: (String) -> Unit,
 ) : FeatureStateHolder<ExpenseLedgerUiState>(scope, ExpenseLedgerUiState(), onSessionExpired) {
+  private var pendingDeleteJob: Job? = null
+
+  fun requestOpenRecord() = mutableState.update { it.copy(pendingOpenRecord = true) }
+
+  fun consumeOpenRecord() = mutableState.update { it.copy(pendingOpenRecord = false) }
+
+  fun updateDailyReminder(config: ExpenseDailyReminderConfig) {
+    val accountId = account() ?: return
+    store.writeDailyReminder(accountId, config)
+    mutableState.update { it.copy(dailyReminder = config) }
+  }
+
+  fun stageDelete(entry: ExpenseEntry) {
+    if (entry.backupId.isBlank() || mutableState.value.busy) return
+    val previous = mutableState.value.pendingDeleteEntry
+    pendingDeleteJob?.cancel()
+    pendingDeleteJob = null
+    if (previous != null && previous.backupId != entry.backupId) {
+      delete(previous.backupId)
+    }
+    mutableState.update { it.copy(pendingDeleteEntry = entry, error = null) }
+    pendingDeleteJob = scope.launch {
+      delay(5_000L)
+      flushPendingDelete()
+    }
+  }
+
+  fun undoPendingDelete() {
+    pendingDeleteJob?.cancel()
+    pendingDeleteJob = null
+    mutableState.update { it.copy(pendingDeleteEntry = null) }
+  }
+
+  fun flushPendingDelete() {
+    val entry = mutableState.value.pendingDeleteEntry ?: return
+    pendingDeleteJob?.cancel()
+    pendingDeleteJob = null
+    mutableState.update { it.copy(pendingDeleteEntry = null) }
+    delete(entry.backupId)
+  }
   fun openTool(tool: ExpenseTool, month: YearMonth, onlyDueInMonth: Boolean = false) =
     mutableState.update { it.copy(tool = tool, toolMonth = month, recurringDueMonth = month.takeIf { onlyDueInMonth }) }
 
@@ -104,8 +155,20 @@ internal class ExpenseLedgerStateHolder(
       isBusy = { busy },
       start = { copy(busy = true, refreshing = loaded, error = null) },
       action = {
-        val draft = withContext(Dispatchers.IO) { store.readRecordDraft(accountId) }
-        mutableState.update { it.copy(recordDraft = it.recordDraft ?: draft) }
+        val (draft, lastAccountId, reminder) = withContext(Dispatchers.IO) {
+          Triple(
+            store.readRecordDraft(accountId),
+            store.readLastAccountId(accountId),
+            store.readDailyReminder(accountId),
+          )
+        }
+        mutableState.update {
+          it.copy(
+            recordDraft = it.recordDraft ?: draft,
+            lastAccountId = lastAccountId,
+            dailyReminder = reminder,
+          )
+        }
         repository.load(accountId)
       },
       success = { cloud ->
@@ -129,6 +192,11 @@ internal class ExpenseLedgerStateHolder(
   fun saveRecord(entry: ExpenseEntry, tags: Set<String>, recordId: String?, onSaved: () -> Unit) =
     editLedger("保存失败，请检查网络后重试。", {
       clearRecordDraft(recordId)
+      val accountId = account()
+      if (accountId != null && !entry.accountId.isNullOrBlank()) {
+        store.writeLastAccountId(accountId, entry.accountId)
+        mutableState.update { it.copy(lastAccountId = entry.accountId) }
+      }
       onSaved()
     }) { saveExpense(entry, tags, newRecordId = recordId) }
 
@@ -382,8 +450,11 @@ internal class ExpenseLedgerStateHolder(
     }
   }
 
-  override fun clearPendingState(current: ExpenseLedgerUiState) =
-    current.copy(busy = false, fileBusy = false, refreshing = false)
+  override fun clearPendingState(current: ExpenseLedgerUiState): ExpenseLedgerUiState {
+    pendingDeleteJob?.cancel()
+    pendingDeleteJob = null
+    return current.copy(busy = false, fileBusy = false, refreshing = false, pendingDeleteEntry = null)
+  }
 }
 
 private fun Throwable.ledgerMessage(fallback: String): String = when {

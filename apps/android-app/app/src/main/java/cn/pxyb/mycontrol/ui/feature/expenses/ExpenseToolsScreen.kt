@@ -2,30 +2,40 @@ package cn.pxyb.mycontrol.ui.feature.expenses
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import cn.pxyb.mycontrol.data.ExpenseCategory
 import cn.pxyb.mycontrol.data.ExpenseDueBill
 import cn.pxyb.mycontrol.data.dueExpenseBills
 import cn.pxyb.mycontrol.data.expenseCategoryLabel
 import cn.pxyb.mycontrol.ui.components.display.AppActionRow
+import cn.pxyb.mycontrol.ui.components.display.AppSwitchRow
 import cn.pxyb.mycontrol.ui.components.feedback.AppFeedbackBanner
 import cn.pxyb.mycontrol.ui.components.feedback.AppFeedbackType
 import cn.pxyb.mycontrol.ui.components.feedback.AppLoadingState
-import cn.pxyb.mycontrol.ui.components.filter.AppSegmentedControl
+import cn.pxyb.mycontrol.ui.components.filter.AppFilterBar
+import cn.pxyb.mycontrol.ui.components.input.AppPickerField
 import cn.pxyb.mycontrol.ui.components.layout.AppPanel
 import cn.pxyb.mycontrol.ui.components.layout.AppSubPage
+import cn.pxyb.mycontrol.ui.components.picker.AppTimePickerModal
 import java.time.LocalDate
 
 internal enum class ExpenseTool(val label: String) {
-  Templates("模板"), Budgets("预算"), Categories("分类"), Recurring("周期"), Import("导入"),
+  Templates("模板"), Budgets("预算"), Categories("分类"), Recurring("周期"), Import("导入"), Reminder("提醒"),
 }
 
 @Composable
@@ -40,6 +50,7 @@ internal fun ExpenseToolsScreen(
   var categoryDraft by remember { mutableStateOf<ExpenseCategory?>(null) }
   var expandedCategory by rememberSaveable { mutableStateOf<String?>(null) }
   var duplicatesOnly by rememberSaveable(state.importPreview != null) { mutableStateOf(false) }
+  var pickingReminderTime by remember { mutableStateOf(false) }
   val list = rememberLazyListState()
   val categories = remember(state.settings.categories) { state.settings.allCategories() }
   val today = LocalDate.now()
@@ -63,12 +74,21 @@ internal fun ExpenseToolsScreen(
     }
   }) {
     item(key = "tools") {
-      AppSegmentedControl(ExpenseTool.entries, tool, {
-        tool = it
-        confirming = null
-        ledger.clearFeedback()
-        list.requestScrollToItem(0)
-      }, ExpenseTool::label, enabled = !state.busy)
+      AppFilterBar(
+        items = ExpenseTool.entries,
+        selectedItem = tool,
+        onItemSelected = {
+          if (!state.busy) {
+            tool = it
+            confirming = null
+            ledger.clearFeedback()
+            list.requestScrollToItem(0)
+          }
+        },
+        labelProvider = ExpenseTool::label,
+        contentPadding = PaddingValues(horizontal = 0.dp),
+        itemKey = ExpenseTool::name,
+      )
     }
     if (state.fileBusy) item(key = "tool-file-progress") { AppLoadingState("正在处理账本文件") }
     (state.fileError ?: state.error ?: state.message)?.let { feedback ->
@@ -128,6 +148,35 @@ internal fun ExpenseToolsScreen(
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/octet-stream"),
         )
       }
+      ExpenseTool.Reminder -> item(key = "daily-reminder") {
+        val reminder = state.dailyReminder
+        AppPanel {
+          Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            AppSwitchRow(
+              title = "每晚记账提醒",
+              subtitle = "若当天还没有记账记录，将在设定时间推送一条本地提醒",
+              checked = reminder.enabled,
+              onCheckedChange = { checked ->
+                ledger.updateDailyReminder(reminder.copy(enabled = checked))
+              },
+              enabled = !state.busy,
+            )
+            AppPickerField(
+              label = "提醒时间",
+              value = reminder.formattedTime,
+              placeholder = "21:00",
+              expanded = pickingReminderTime,
+              enabled = !state.busy && reminder.enabled,
+              onClick = { pickingReminderTime = true },
+            )
+            Text(
+              "提醒由本机定时触发，点击通知可直接打开「记一笔」。",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+        }
+      }
     }
   }
   if (tool == ExpenseTool.Categories) categoryDraft?.let {
@@ -135,5 +184,21 @@ internal fun ExpenseToolsScreen(
       categoryDraft = null
       ledger.clearFeedback()
     }
+  }
+  if (pickingReminderTime) {
+    val reminder = state.dailyReminder
+    AppTimePickerModal(
+      title = "选择每日记账提醒时间",
+      currentTime = reminder.formattedTime,
+      minuteStep = 5,
+      onDismiss = { pickingReminderTime = false },
+      onConfirm = { chosen ->
+        val parts = chosen.split(":")
+        val h = parts.getOrNull(0)?.toIntOrNull() ?: reminder.hour
+        val m = parts.getOrNull(1)?.toIntOrNull() ?: reminder.minute
+        ledger.updateDailyReminder(reminder.copy(hour = h, minute = m))
+        pickingReminderTime = false
+      },
+    )
   }
 }

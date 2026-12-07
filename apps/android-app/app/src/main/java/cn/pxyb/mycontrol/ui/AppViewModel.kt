@@ -1138,6 +1138,10 @@ class AppViewModel(
                 openLibrarySeatMyReservations()
                 return
             }
+            if (uri.getQueryParameter(DeepLinks.EXTRA_DESTINATION) == DeepLinks.DESTINATION_EXPENSE_RECORD) {
+                expenseLedger.requestOpenRecord()
+                return
+            }
             val workspace = parseWorkspaceDestination(uri.getQueryParameter(DeepLinks.EXTRA_DESTINATION))
             if (workspace != null) {
                 val sceneId = uri.getQueryParameter(DeepLinks.EXTRA_SCENE_ID)
@@ -1435,6 +1439,9 @@ class AppViewModel(
         return link.loginUrl.takeIf { it.isNotBlank() }
             ?: throw IllegalStateException("服务端未返回自动登录链接。")
     }
+
+    internal suspend fun openFileTransferSocket(listener: okhttp3.WebSocketListener) =
+        api.http.openFileTransferSocket(listener)
 
     fun openCampusReservation(onOpen: (String) -> Unit) =
         actions.run("campus-reservation", failureMessage = "研讨间预约入口打开失败，请稍后重试。") {

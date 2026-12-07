@@ -373,6 +373,24 @@ class AlertNotifier(context: Context) {
         }
     }
 
+    internal fun notifyDailyExpenseReminder(date: LocalDate) {
+        if (accountScope == null || isSuppressed("expense_daily_reminder", false)) return
+        val key = scopedKey("posted_expense_daily_reminders")
+        val token = date.toString()
+        val posted = preferences.getStringSet(key, emptySet()).orEmpty()
+        if (token in posted) return
+        ensureChannel()
+        if (notify(
+            notificationId = ("expense-daily:${accountScope}:$token").hashCode(),
+            title = "今天还没有记账",
+            body = "趁着还没忘记，花 5 秒记下今天的收支吧。",
+            intent = DeepLinks.openIntent(appContext, destination = DeepLinks.DESTINATION_EXPENSE_RECORD),
+            channelId = CHANNEL_SCHEDULE,
+        )) {
+            preferences.edit().putStringSet(key, (posted + token).toList().takeLast(60).toSet()).apply()
+        }
+    }
+
     private fun notify(
         notificationId: Int,
         title: String,

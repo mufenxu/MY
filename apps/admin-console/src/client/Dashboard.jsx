@@ -1,5 +1,6 @@
 import {
   AlignJustify,
+  ArrowLeftRight,
   Bell,
   CircleAlert,
   ExternalLink,
@@ -456,6 +457,14 @@ export function Dashboard({ session, onLogout }) {
                 </div>
               );
             })}
+            <div className="nav-group">
+              <div className="nav-list">
+                <a className="nav-item" href="/console/file-transfer" title="文件快传">
+                  <ArrowLeftRight className="nav-ico" size={16} aria-hidden="true" />
+                  <span className="nav-label">文件快传</span>
+                </a>
+              </div>
+            </div>
           </nav>
 
           <div className="rail-foot">

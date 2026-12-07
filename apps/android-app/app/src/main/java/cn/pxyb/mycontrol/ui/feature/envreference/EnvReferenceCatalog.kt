@@ -300,6 +300,8 @@ internal val envReferenceGroups: List<EnvGroup> = listOf(
             keep("AI_API_TIMEOUT_MS", "AI 助手请求超时", "本 App 的 AI 小助手等待上游 AI 回复的最长毫秒数，不影响考试模块。", example = "30000"),
             keep("PLATFORM_YTDLP_PATH", "yt-dlp 程序路径", "解析非抖音分享链接（媒体下载功能）时调用的 yt-dlp 可执行文件，默认从 PATH 查找。", example = "yt-dlp"),
             keep("PLATFORM_DOWNLOAD_TIMEOUT_MS", "分享链接解析超时", "单次解析分享链接的最长毫秒数，允许 5000–120000。", example = "20000"),
+            optional("PLATFORM_FILE_TRANSFER_ICE_URLS", "文件快传 ICE 地址", "填写 STUN/TURN 地址，多个用英文逗号分隔。配置 TURN 后，直连失败时可使用中继。"),
+            optional("PLATFORM_FILE_TRANSFER_TURN_SECRET", "文件快传 TURN 共享密钥", "至少 32 个字符，与 coturn 的 static-auth-secret 一致，用于签发短期中继凭证。", secret = true),
         ),
     ),
     EnvGroup(

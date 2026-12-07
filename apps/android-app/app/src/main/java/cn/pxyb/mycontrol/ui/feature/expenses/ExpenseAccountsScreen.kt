@@ -1,18 +1,26 @@
 package cn.pxyb.mycontrol.ui.feature.expenses
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AccountBalance
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.CreditCard
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Payments
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -20,10 +28,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import cn.pxyb.mycontrol.ui.components.layout.AppInsetPanel
+import cn.pxyb.mycontrol.ui.theme.ColorTokens
 import cn.pxyb.mycontrol.data.EXPENSE_NAME_MAX_LENGTH
 import cn.pxyb.mycontrol.data.EXPENSE_NOTE_MAX_LENGTH
 import cn.pxyb.mycontrol.data.ExpenseDraft
@@ -99,22 +114,72 @@ internal fun ExpenseAccountsScreen(
     }
     if (accounts.isNotEmpty()) {
       item(key = "net-assets") {
+        val netAssets = balances.values.sum()
+        val totalAssets = balances.values.filter { it > 0L }.sum()
+        val totalLiabilities = balances.values.filter { it < 0L }.sumOf { -it }
+        val colors = MaterialTheme.colorScheme
         AppPanel {
-          Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("账面净资产", style = MaterialTheme.typography.labelLarge)
-            Text("¥${formatExpenseAmount(balances.values.sum())}", style = MaterialTheme.typography.headlineMedium)
+          Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+              Text("账面净资产", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+              Text(
+                text = buildAnnotatedString {
+                  withStyle(SpanStyle(color = colors.onSurfaceVariant, fontSize = MaterialTheme.typography.titleMedium.fontSize)) {
+                    if (netAssets < 0L) append("−")
+                    append("¥")
+                  }
+                  append('\u202F')
+                  append(formatExpenseAmount(abs(netAssets)))
+                },
+                style = MaterialTheme.typography.displaySmall.copy(fontFeatureSettings = "tnum"),
+                color = colors.onSurface,
+              )
+            }
+            ExpenseTearDivider()
+            AppInsetPanel {
+              Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                  Text("总资产", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                  Text(
+                    "¥${formatExpenseAmount(totalAssets)}",
+                    style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                    color = ColorTokens.Green.foreground,
+                  )
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                  Text("总负债", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                  Text(
+                    "¥${formatExpenseAmount(totalLiabilities)}",
+                    style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                    color = if (totalLiabilities > 0L) ColorTokens.Red.foreground else colors.onSurfaceVariant,
+                  )
+                }
+              }
+            }
           }
         }
       }
     }
     items(accounts.sortedBy(ExpenseAccount::archived), key = ExpenseAccount::id) { account ->
+      val accountBalance = balances.getValue(account.id)
       AppPanel {
         AppActionRow(
           title = account.name,
           subtitle = account.type.label + if (account.archived) " · 已归档" else "",
           onClick = { onOpenDetails(account.id) },
           enabled = !state.busy,
-          trailingContent = { Text(accountBalanceLabel(account, balances.getValue(account.id))) },
+          leadingContent = { ExpenseAccountTypeIcon(account.type) },
+          trailingContent = {
+            Text(
+              accountBalanceLabel(account, accountBalance),
+              style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+              color = when {
+                accountBalance < 0L -> ColorTokens.Red.foreground
+                accountBalance > 0L -> MaterialTheme.colorScheme.onSurface
+                else -> MaterialTheme.colorScheme.onSurfaceVariant
+              },
+            )
+          },
         )
       }
     }
@@ -235,7 +300,11 @@ internal fun ExpenseAccountDetailsScreen(
             },
             trailingContent = {
               val sign = if (delta < 0) "−" else "+"
-              Text("$sign¥${formatExpenseAmount(abs(delta))}", style = MaterialTheme.typography.titleSmall)
+              Text(
+                "$sign¥${formatExpenseAmount(abs(delta))}",
+                style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                color = if (delta < 0) MaterialTheme.colorScheme.onSurface else ColorTokens.Green.foreground,
+              )
             },
           )
         }
@@ -447,4 +516,20 @@ private fun accountBalanceLabel(account: ExpenseAccount, balance: Long): String 
   account.type == ExpenseAccountType.CreditCard && balance < 0L -> "欠款 ¥${formatExpenseAmount(abs(balance))}"
   account.type == ExpenseAccountType.CreditCard && balance > 0L -> "溢缴 ¥${formatExpenseAmount(balance)}"
   else -> "余额 ¥${formatExpenseAmount(balance)}"
+}
+
+@Composable
+private fun ExpenseAccountTypeIcon(type: ExpenseAccountType) {
+  val (icon, accent) = when (type) {
+    ExpenseAccountType.Cash -> Icons.Outlined.Payments to ColorTokens.Green
+    ExpenseAccountType.DebitCard -> Icons.Outlined.AccountBalance to ColorTokens.Blue
+    ExpenseAccountType.Wallet -> Icons.Outlined.AccountBalanceWallet to ColorTokens.Teal
+    ExpenseAccountType.CreditCard -> Icons.Outlined.CreditCard to ColorTokens.Amber
+  }
+  Box(
+    Modifier.size(38.dp).clip(CircleShape).background(accent.container),
+    contentAlignment = Alignment.Center,
+  ) {
+    Icon(icon, contentDescription = null, tint = accent.foreground, modifier = Modifier.size(20.dp))
+  }
 }

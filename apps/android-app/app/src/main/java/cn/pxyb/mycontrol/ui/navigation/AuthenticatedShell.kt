@@ -257,6 +257,12 @@ internal fun AuthenticatedShell(
     }
 
     // 响应由 ViewModel 显式打开的二级子界面。
+    val expenseLedgerState by viewModel.expenseLedger.state.collectAsStateWithLifecycle()
+    LaunchedEffect(expenseLedgerState.pendingOpenRecord, currentRoute) {
+        if (expenseLedgerState.pendingOpenRecord && currentRoute != AppRoute.ExpenseLedger) {
+            navigateToSubScreen(AppRoute.ExpenseLedger)
+        }
+    }
     LaunchedEffect(
         state.accountManagementOpen,
         state.googleAccountDeskOpen,
@@ -643,6 +649,7 @@ internal fun AuthenticatedShell(
                         onRefresh = onRefresh,
                         onOpenNotifications = { navigateToSubScreen(AppRoute.Notifications) },
                         onOpenScenes = { navigateToSubScreen(AppRoute.Scenes) },
+                        onOpenFileTransfer = { navigateToSubScreen(AppRoute.FileTransfer) },
                     )
                 }
 

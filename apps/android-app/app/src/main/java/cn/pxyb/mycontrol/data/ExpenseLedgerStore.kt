@@ -62,6 +62,42 @@ internal class ExpenseLedgerStore(private val context: Context) :
     inputs.edit().putString(key, JSONObject(mapping).toString()).apply()
   }
 
+  fun readLastAccountId(account: String): String? {
+    val key = scopedStorageKey(account, "last_account_id") ?: return null
+    return inputs.getString(key, null)?.takeIf(String::isNotBlank)
+  }
+
+  fun writeLastAccountId(account: String, accountId: String?) {
+    val key = scopedStorageKey(account, "last_account_id") ?: return
+    val editor = inputs.edit()
+    if (accountId.isNullOrBlank()) editor.remove(key) else editor.putString(key, accountId)
+    editor.apply()
+  }
+
+  fun readDailyReminder(account: String): ExpenseDailyReminderConfig {
+    val key = scopedStorageKey(account, "daily_reminder") ?: return ExpenseDailyReminderConfig()
+    val raw = inputs.getString(key, null) ?: return ExpenseDailyReminderConfig()
+    return runCatching {
+      val json = JSONObject(raw)
+      ExpenseDailyReminderConfig(
+        enabled = json.optBoolean("enabled", false),
+        hour = json.optInt("hour", 21).coerceIn(0, 23),
+        minute = json.optInt("minute", 0).coerceIn(0, 59),
+      )
+    }.getOrDefault(ExpenseDailyReminderConfig())
+  }
+
+  fun writeDailyReminder(account: String, config: ExpenseDailyReminderConfig) {
+    val key = scopedStorageKey(account, "daily_reminder") ?: return
+    val payload = JSONObject()
+      .put("enabled", config.enabled)
+      .put("hour", config.hour.coerceIn(0, 23))
+      .put("minute", config.minute.coerceIn(0, 59))
+      .toString()
+    inputs.edit().putString(key, payload).apply()
+    cn.pxyb.mycontrol.ExpenseDailyReminderScheduler.scheduleNext(context, account, config)
+  }
+
   override fun onCreate(db: SQLiteDatabase) {
     db.execSQL(
       """

@@ -36,4 +36,16 @@
             android:targetClass="cn.pxyb.mycontrol.MainActivity"
             android:data="mycontrol://open?destination=notifications" />
     </shortcut>
+    <shortcut
+        android:shortcutId="expense_record"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_expense"
+        android:shortcutShortLabel="@string/shortcut_expense_record"
+        android:shortcutLongLabel="@string/shortcut_expense_record_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="cn.pxyb.mycontrol"
+            android:targetClass="cn.pxyb.mycontrol.MainActivity"
+            android:data="mycontrol://open?destination=expense-record" />
+    </shortcut>
 </shortcuts>
