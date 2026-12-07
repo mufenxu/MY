@@ -11,7 +11,7 @@ import { Dashboard } from './Dashboard.jsx';
 
 const PublicStatusView = lazy(() => import('./PlatformControlViews.jsx').then((module) => ({ default: module.PublicStatusView })));
 
-const RETURN_TO_PATTERN = /^(?:\/console\/file-transfer(?:\?|$)|\/apps\/(?:core|exam|campus|iot)(?:\/|$)|\/oauth\/(?:authorize|external-launch)(?:\/|\?|$))/;
+const RETURN_TO_PATTERN = /^(?:\/apps\/(?:core|exam|campus|iot)(?:\/|$)|\/oauth\/(?:authorize|external-launch)(?:\/|\?|$))/;
 
 // returnTo 来自查询串。先按当前源解析再校验白名单：直接匹配原始字符串
 // 会让 /apps/core/../..//evil.com 这类带 .. 的前缀绕过判断。

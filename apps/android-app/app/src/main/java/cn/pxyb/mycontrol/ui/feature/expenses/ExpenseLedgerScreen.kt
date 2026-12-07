@@ -1,5 +1,6 @@
 package cn.pxyb.mycontrol.ui.feature.expenses
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -26,10 +27,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.CurrencyYen
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Today
@@ -47,16 +51,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cn.pxyb.mycontrol.data.EXPENSE_AMOUNT_EXPRESSION_MAX_LENGTH
@@ -81,7 +88,6 @@ import cn.pxyb.mycontrol.data.expenseYearlySummary
 import cn.pxyb.mycontrol.data.formatExpenseAmount
 import cn.pxyb.mycontrol.data.newExpenseId
 import cn.pxyb.mycontrol.data.parseExpenseDate
-import cn.pxyb.mycontrol.data.parseQuickExpenseText
 import cn.pxyb.mycontrol.data.parseSignedExpenseCents
 import cn.pxyb.mycontrol.data.parseExpenseTags
 import cn.pxyb.mycontrol.data.selectableExpenseCategories
@@ -113,6 +119,7 @@ import cn.pxyb.mycontrol.ui.theme.ColorTokens
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.temporal.ChronoUnit
+import kotlinx.coroutines.awaitCancellation
 import cn.pxyb.mycontrol.ui.components.picker.AppDateField
 
 private enum class ExpenseView(val label: String) {
@@ -869,6 +876,7 @@ private fun ExpenseLedgerEntry(
   )
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun ExpenseEditor(
   title: String,
@@ -897,8 +905,7 @@ private fun ExpenseEditor(
   var replaceAmountOnDigit by remember { mutableStateOf(draft.amount.isNotBlank()) }
   var showCalculationError by remember { mutableStateOf(false) }
   var showOptions by remember { mutableStateOf(false) }
-  var quickText by remember { mutableStateOf("") }
-  var quickHint by remember { mutableStateOf<String?>(null) }
+  var keypadExpanded by remember { mutableStateOf(false) }
   val showTemplates = draft.original == null && draft.kind == ExpenseKind.Spending && templates.isNotEmpty()
   val isNewNormalRecord = draft.original == null && !draft.kind.isReturn
   val transfers = draft.kind == ExpenseKind.Transfer
@@ -984,35 +991,12 @@ private fun ExpenseEditor(
           AppFeedbackBanner(message = error, type = AppFeedbackType.Error, onDismiss = onClearError)
         }
         if (submitted && validationError != null) ExpenseInputError(validationError)
-        // 固定在键盘上方的随手备注输入行，无需再展开更多选项
-        AppTextField(
-          value = draft.note,
-          onValueChange = { onChange(draft.copy(note = it.take(EXPENSE_NOTE_MAX_LENGTH))) },
-          label = "备注（选填）",
-          placeholder = "写点什么方便以后回看…",
-          enabled = enabled,
-        )
-        // 固定在底部的紧凑算式键盘
-        ExpenseAmountKeypad(draft.amount, enabled) { key ->
-          if (key == "=") {
-            if (calculation is ExpenseAmountCalculation.Value) {
-              updateAmount(formatExpenseAmount(calculation.cents), replaceOnDigit = true)
-            } else {
-              showCalculationError = true
-            }
-          } else {
-            val startingFresh = replaceAmountOnDigit && (key == "." || key.singleOrNull()?.isDigit() == true)
-            val next = expenseAmountAfterKey(if (startingFresh) "" else draft.amount, key)
-            if (next != draft.amount) updateAmount(next)
-          }
-        }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           AppSecondaryButton(
             if (isStaged) "暂存" else "取消",
             onClose,
             Modifier.weight(1f),
             enabled = enabled,
-            height = 40.dp,
           )
           if (isNewNormalRecord) {
             AppSecondaryButton(
@@ -1020,7 +1004,6 @@ private fun ExpenseEditor(
               onClick = { submitRecord(keepRecording = true) },
               modifier = Modifier.weight(1f),
               enabled = enabled,
-              height = 40.dp,
             )
           }
           AppButton(
@@ -1028,13 +1011,18 @@ private fun ExpenseEditor(
             onClick = { submitRecord(keepRecording = false) },
             modifier = Modifier.weight(if (isNewNormalRecord) 1.2f else 2f),
             loading = busy,
-            height = 40.dp,
           )
         }
       }
     },
   ) {
     val enabled = !busy
+    val focusManager = LocalFocusManager.current
+    val collapseKeypadOnTextFocus = Modifier.onFocusChanged { if (it.isFocused) keypadExpanded = false }
+    BackHandler(enabled = keypadExpanded && enabled) {
+      keypadExpanded = false
+      focusManager.clearFocus()
+    }
     Column(
       Modifier.fillMaxWidth()
         .verticalScroll(rememberScrollState())
@@ -1045,60 +1033,6 @@ private fun ExpenseEditor(
         AppSegmentedControl(recordKinds, draft.kind, { kind ->
           onChange(draft.copy(kind = kind, targetAccountId = null))
         }, ExpenseKind::label, enabled = enabled && draft.original == null)
-      }
-      if (isNewNormalRecord) {
-        AppInsetPanel {
-          Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(
-              Modifier.fillMaxWidth(),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-              AppTextField(
-                value = quickText,
-                onValueChange = {
-                  quickText = it.take(80)
-                  quickHint = null
-                },
-                label = "一句话快记",
-                placeholder = "例：午饭 23.5 校园卡 / 工资 +8000",
-                leadingIcon = Icons.Outlined.AutoAwesome,
-                modifier = Modifier.weight(1f),
-                enabled = enabled,
-              )
-              AppSecondaryButton(
-                text = "识别",
-                onClick = {
-                  val parsed = parseQuickExpenseText(quickText, categories, accounts, today)
-                  if (parsed == null) {
-                    quickHint = "未识别到金额，请包含数字，例如「午饭 18.5」。"
-                  } else {
-                    replaceAmountOnDigit = true
-                    showCalculationError = false
-                    onChange(
-                      draft.copy(
-                        amount = formatExpenseAmount(parsed.amountCents),
-                        kind = parsed.kind,
-                        categoryId = parsed.categoryId ?: draft.categoryId,
-                        accountId = parsed.accountId ?: draft.accountId,
-                        date = parsed.date.toString(),
-                        note = parsed.note.ifBlank { draft.note },
-                      ),
-                    )
-                    quickText = ""
-                    quickHint = "已自动填入，核对后点击保存即可。"
-                  }
-                },
-                enabled = enabled && quickText.isNotBlank(),
-                height = 36.dp,
-                compact = true,
-              )
-            }
-            quickHint?.let { hint ->
-              Text(hint, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-          }
-        }
       }
       if (showTemplates) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1135,72 +1069,142 @@ private fun ExpenseEditor(
           Text("最多可登记 ¥${formatExpenseAmount(it)}", style = MaterialTheme.typography.bodySmall)
         }
       }
-      AppTextField(
-        value = draft.amount,
-        onValueChange = { updateAmount(it) },
-        label = when (draft.kind) {
-          ExpenseKind.BalanceIncrease -> "增加金额（元）"
-          ExpenseKind.BalanceDecrease -> "减少金额（元）"
-          else -> "金额（元）"
-        },
-        placeholder = "0.00",
-        clearable = false,
-        errorMessage = calculationError.takeIf { showCalculationError },
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, showKeyboardOnFocus = false),
-        enabled = enabled,
-        textStyle = MaterialTheme.typography.displaySmall.copy(textAlign = TextAlign.Center, fontFeatureSettings = "tnum"),
-      )
+      val amountLabel = when (draft.kind) {
+        ExpenseKind.BalanceIncrease -> "增加金额"
+        ExpenseKind.BalanceDecrease -> "减少金额"
+        else -> "金额"
+      }
+      val amountStyle = MaterialTheme.typography.displaySmall.copy(fontFeatureSettings = "tnum")
+      AppInsetPanel {
+        Column(Modifier.padding(top = 12.dp, bottom = 4.dp)) {
+          Text(
+            text = amountLabel,
+            modifier = Modifier.padding(start = 16.dp),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          // 保留金额字段的编辑和粘贴，用内嵌算式键盘接管软键盘输入。
+          InterceptPlatformTextInput(interceptor = { _, _ -> awaitCancellation() }) {
+            AppTextField(
+              value = draft.amount,
+              onValueChange = { updateAmount(it) },
+              placeholder = "0.00",
+              leadingIcon = Icons.Outlined.CurrencyYen,
+              trailingIcon = {
+                AppSecondaryButton(
+                  text = if (keypadExpanded) "收起" else "输入",
+                  onClick = {
+                    val expand = !keypadExpanded
+                    focusManager.clearFocus()
+                    keypadExpanded = expand
+                  },
+                  modifier = Modifier.padding(end = 12.dp),
+                  icon = Icons.Outlined.Keyboard,
+                  enabled = enabled,
+                  height = 36.dp,
+                  compact = true,
+                )
+              },
+              clearable = false,
+              errorMessage = calculationError.takeIf { showCalculationError },
+              keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, showKeyboardOnFocus = false),
+              enabled = enabled,
+              textStyle = amountStyle,
+              containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+              inputModifier = Modifier
+                .onFocusChanged { if (it.isFocused) keypadExpanded = true }
+                .semantics { contentDescription = "$amountLabel（元）" },
+              placeholderTextStyle = amountStyle,
+            )
+          }
+        }
+      }
+      if (keypadExpanded) {
+        ExpenseAmountKeypad(draft.amount, enabled) { key ->
+          if (key == "=") {
+            if (calculation is ExpenseAmountCalculation.Value) {
+              updateAmount(formatExpenseAmount(calculation.cents), replaceOnDigit = true)
+            } else {
+              showCalculationError = true
+            }
+          } else {
+            val startingFresh = replaceAmountOnDigit && (key == "." || key.singleOrNull()?.isDigit() == true)
+            val next = expenseAmountAfterKey(if (startingFresh) "" else draft.amount, key)
+            if (next != draft.amount) updateAmount(next)
+          }
+        }
+      }
       if (draft.kind == ExpenseKind.Spending) {
         ExpenseRecordCategories(categories, orderedRoots, draft.categoryId, enabled) {
           onChange(draft.copy(categoryId = it))
         }
       }
       val showAccounts = activeAccounts.isNotEmpty() || startingAccount != null || targetAccount != null
-      if (showAccounts) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          val label = when {
-            transfers -> "转出账户"
-            draft.kind == ExpenseKind.Spending -> "付款账户"
-            draft.kind.accountOnly -> "资金账户"
-            else -> "到账账户"
-          }
-          ExpenseAccountChoice(
-            label, accounts, draft.accountId, enabled, optional = !requiresAccount,
-            excludeId = draft.targetAccountId, modifier = Modifier.weight(1f), compact = transfers,
-          ) { onChange(draft.copy(accountId = it)) }
-          if (transfers) {
-            ExpenseAccountChoice(
-              "转入账户", accounts, draft.targetAccountId, enabled, optional = false,
-              excludeId = draft.accountId, modifier = Modifier.weight(1f), compact = true,
-            ) { onChange(draft.copy(targetAccountId = it)) }
-          }
-        }
-      }
-      if (beforeOpening && !draft.kind.accountOnly) {
-        Text("这笔早于期初日期，只计入历史流水。", style = MaterialTheme.typography.bodySmall)
-      }
-      Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      val dateField: @Composable (Modifier) -> Unit = { modifier ->
         AppDateField(
           label = "日期",
           value = draft.date,
           valueLabel = if (date == today) "今天" else draft.date,
           pickerTitle = "选择日期",
           onValueChange = { onChange(draft.copy(date = it)) },
-          modifier = Modifier.weight(1f),
+          modifier = modifier,
           enabled = enabled,
           today = today,
           daysCount = 1,
           pastDaysCount = ChronoUnit.DAYS.between(date ?: today, today).coerceIn(90L, 3650L).toInt(),
           compact = true,
         )
-        AppSecondaryButton(if (showOptions) "收起选项" else "更多选项", { showOptions = !showOptions },
-          modifier = Modifier.weight(1f), enabled = enabled)
       }
+      if (showAccounts || !transfers) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          if (showAccounts) {
+            val label = when {
+              transfers -> "转出账户"
+              draft.kind == ExpenseKind.Spending -> "付款账户"
+              draft.kind.accountOnly -> "资金账户"
+              else -> "到账账户"
+            }
+            ExpenseAccountChoice(
+              label, accounts, draft.accountId, enabled, optional = !requiresAccount,
+              excludeId = draft.targetAccountId, modifier = Modifier.weight(1f), compact = true,
+            ) { onChange(draft.copy(accountId = it)) }
+            if (transfers) {
+              ExpenseAccountChoice(
+                "转入账户", accounts, draft.targetAccountId, enabled, optional = false,
+                excludeId = draft.accountId, modifier = Modifier.weight(1f), compact = true,
+              ) { onChange(draft.copy(targetAccountId = it)) }
+            }
+          }
+          if (!transfers) dateField(Modifier.weight(1f))
+        }
+      }
+      if (transfers) dateField(Modifier.fillMaxWidth())
+      if (beforeOpening && !draft.kind.accountOnly) {
+        Text("这笔早于期初日期，只计入历史流水。", style = MaterialTheme.typography.bodySmall)
+      }
+      AppTextField(
+        value = draft.note,
+        onValueChange = { onChange(draft.copy(note = it.take(EXPENSE_NOTE_MAX_LENGTH))) },
+        label = "备注（选填）",
+        placeholder = "写点什么方便以后回看…",
+        enabled = enabled,
+        inputModifier = collapseKeypadOnTextFocus,
+      )
+      AppSecondaryButton(
+        text = if (showOptions) "收起选项" else "更多选项",
+        onClick = { showOptions = !showOptions },
+        icon = if (showOptions) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+        enabled = enabled,
+        height = 36.dp,
+        compact = true,
+      )
       if (showOptions) {
         AppTextField(draft.tagText.orEmpty(), { onChange(draft.copy(tagText = it.take(240))) },
-          label = "项目标签（选填）", placeholder = "例如：旅行，待报销", enabled = enabled)
+          label = "项目标签（选填）", placeholder = "例如：旅行，待报销", enabled = enabled,
+          inputModifier = collapseKeypadOnTextFocus)
         AppTextField(draft.date, { onChange(draft.copy(date = it.take(10))) },
-          label = "手动输入日期", placeholder = "YYYY-MM-DD", enabled = enabled)
+          label = "手动输入日期", placeholder = "YYYY-MM-DD", enabled = enabled,
+          inputModifier = collapseKeypadOnTextFocus)
         if (isStaged) AppSecondaryButton("丢弃草稿", onDiscardDraft, enabled = enabled, height = 36.dp, compact = true)
       }
       draft.original?.let { record ->

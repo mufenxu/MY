@@ -1440,9 +1440,6 @@ class AppViewModel(
             ?: throw IllegalStateException("服务端未返回自动登录链接。")
     }
 
-    internal suspend fun openFileTransferSocket(listener: okhttp3.WebSocketListener) =
-        api.http.openFileTransferSocket(listener)
-
     fun openCampusReservation(onOpen: (String) -> Unit) =
         actions.run("campus-reservation", failureMessage = "研讨间预约入口打开失败，请稍后重试。") {
             onOpen(createPlatformWebLoginUrl(campusReservationRedirect()))

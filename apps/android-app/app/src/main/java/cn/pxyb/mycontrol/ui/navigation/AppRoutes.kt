@@ -45,7 +45,6 @@ internal object AppRoute {
     const val DailyNews = "daily-news"
     const val Scenes = "scenes"
     const val MediaDownload = "media-download"
-    const val FileTransfer = "file-transfer"
     const val PickupIdentity = "pickup-identity"
     const val ExpenseLedger = "expense-ledger"
     const val ExpenseCalendar = "expense-calendar"
@@ -60,8 +59,7 @@ internal fun contentMaxWidthForRoute(route: String): Dp = when (route) {
     AppRoute.DailyNews, AppRoute.EnvReference, AppRoute.PickupIdentity, AppRoute.ExpenseLedger,
     AppRoute.ExpenseCalendar, AppRoute.ExpenseMonthDetails, AppRoute.ExpenseTools,
     AppRoute.ExpenseAccounts, AppRoute.ExpenseAccountDetails, AppRoute.ExpenseReview -> AppReadingContentMaxWidth
-    AppRoute.NotificationSettings, AppRoute.LoginSessions, AppRoute.CampusWaterValve, AppRoute.Unicom,
-    AppRoute.FileTransfer -> AppFormContentMaxWidth
+    AppRoute.NotificationSettings, AppRoute.LoginSessions, AppRoute.CampusWaterValve, AppRoute.Unicom -> AppFormContentMaxWidth
     AppRoute.Agenda, AppRoute.Study, AppRoute.Energy, AppRoute.Grades, AppRoute.Screenshot -> AppWorkspaceContentMaxWidth
     AppRoute.Overview, AppRoute.Operations, AppRoute.Tools, AppRoute.Today,
     AppRoute.Timetable, AppRoute.Campus, AppRoute.Todos, AppRoute.FreeClassrooms,
@@ -112,7 +110,7 @@ internal fun primaryTabForRoute(route: String?): MainTab? = when (route) {
     AppRoute.ExpenseAccounts, AppRoute.ExpenseAccountDetails, AppRoute.ExpenseReview -> MainTab.Overview
     AppRoute.Operations, AppRoute.Projects, AppRoute.GitHubProjects,
     AppRoute.AndroidReleases, AppRoute.RegistryImages, AppRoute.EnvReference -> MainTab.Operations
-    AppRoute.Tools, AppRoute.Scenes, AppRoute.FileTransfer -> MainTab.Tools
+    AppRoute.Tools, AppRoute.Scenes -> MainTab.Tools
     AppRoute.Profile, AppRoute.Account, AppRoute.GoogleAccounts, AppRoute.Unicom,
     AppRoute.Authenticator, AppRoute.LoginSessions, AppRoute.NotificationSettings -> MainTab.Profile
     else -> null
@@ -124,7 +122,7 @@ internal fun parentTabForSubScreen(route: String?, previousRoute: String?): Main
     AppRoute.NotificationSettings, AppRoute.Unicom -> MainTab.Profile
     AppRoute.Projects, AppRoute.GitHubProjects, AppRoute.AndroidReleases,
     AppRoute.RegistryImages, AppRoute.EnvReference -> MainTab.Operations
-    AppRoute.Scenes, AppRoute.FileTransfer -> MainTab.Tools
+    AppRoute.Scenes -> MainTab.Tools
     AppRoute.Assistant, AppRoute.Notifications, AppRoute.Search,
     AppRoute.Agenda, AppRoute.Study, AppRoute.Energy, AppRoute.Grades, AppRoute.Screenshot,
     AppRoute.Today, AppRoute.Timetable, AppRoute.Campus, AppRoute.Todos,

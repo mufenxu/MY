@@ -13,20 +13,16 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import okhttp3.Call
 import okhttp3.Callback
-import okhttp3.HttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
-import okhttp3.WebSocket
-import okhttp3.WebSocketListener
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.json.JSONArray
 import org.json.JSONObject
@@ -122,41 +118,6 @@ internal class PlatformHttpClient(
         currentCoroutineContext()[RequestBatch]?.endedGeneration = endedGeneration
     }
 
-    private fun deviceRequest(
-        url: HttpUrl,
-        method: String,
-        body: ByteArray,
-        cookie: String?,
-        proofAlias: String?,
-        session: SessionRequest?,
-    ): Request.Builder = Request.Builder()
-        .url(url)
-        .header("User-Agent", "MY-Control-Android/${BuildConfig.VERSION_NAME}")
-        .header("X-Platform-Device-Id", sessionStore.readOrCreateDeviceId())
-        .apply {
-            session?.let { tag(SessionRequest::class.java, it) }
-            cookie?.let { header("Cookie", it) }
-            proofAlias?.let { header("DPoP", DeviceProof.sign(it, method, url, body, cookie)) }
-        }
-
-    suspend fun openFileTransferSocket(listener: WebSocketListener): WebSocket {
-        val request = withContext(Dispatchers.IO) {
-            try { RuntimeSecurity.requireSafeEnvironment() } catch (error: ApiException) {
-                sessionStore.clear()
-                throw error
-            }
-            val session = freshSession(currentSession())
-            val credentials = session.credentials ?: throw ApiException("请先解锁应用。", 401, "UNAUTHORIZED")
-            val url = requireNotNull(baseUrl.resolve("/api/file-transfer/ws"))
-            require(url.isHttps)
-            sessionStore.withRequestSession(session) {
-                deviceRequest(url, "GET", ByteArray(0), credentials.cookie, credentials.deviceKeyAlias, session).build()
-            }
-        }
-        currentCoroutineContext().ensureActive()
-        return client.newWebSocket(request, listener)
-    }
-
     suspend fun <T> withRequestMetadata(
         allowCache: Boolean = true,
         block: suspend () -> T,
@@ -246,8 +207,14 @@ internal class PlatformHttpClient(
         val bodyBytes = if (method == "GET" || method == "HEAD") ByteArray(0) else (body ?: JSONObject()).toString().toByteArray(Charsets.UTF_8)
         val cookie = cookieOverride ?: if (authenticated) session?.cookie else null
         val proofAlias = deviceKeyAlias ?: if (authenticated) session?.credentials?.deviceKeyAlias else pendingRegistration?.alias
-        val request = deviceRequest(url, method, bodyBytes, cookie, proofAlias, session)
+        val request = Request.Builder()
+            .url(url)
             .header("Accept", if (onAssistantDelta == null) "application/json" else "text/event-stream, application/json")
+            .header("User-Agent", "MY-Control-Android/${BuildConfig.VERSION_NAME}")
+            .header("X-Platform-Device-Id", sessionStore.readOrCreateDeviceId())
+        session?.let { request.tag(SessionRequest::class.java, it) }
+        cookie?.let { request.header("Cookie", it) }
+        proofAlias?.let { request.header("DPoP", DeviceProof.sign(it, method, url, bodyBytes, cookie)) }
         if (method != "GET") {
             request.header("X-Platform-Request", "console")
                 .header("Origin", BuildConfig.PLATFORM_BASE_URL)

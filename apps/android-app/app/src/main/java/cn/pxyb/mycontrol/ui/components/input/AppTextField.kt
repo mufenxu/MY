@@ -73,6 +73,8 @@ fun AppTextField(
     testTag: String? = null,
     textStyle: TextStyle = MaterialTheme.typography.bodyLarge,
     containerColor: Color? = null,
+    inputModifier: Modifier = Modifier,
+    placeholderTextStyle: TextStyle? = null,
 ) {
     var passwordVisible by remember { mutableStateOf(false) }
     val isError = !errorMessage.isNullOrBlank()
@@ -115,7 +117,7 @@ fun AppTextField(
         OutlinedTextField(
             value = value,
             onValueChange = onValueChange,
-            modifier = Modifier
+            modifier = inputModifier
                 .fillMaxWidth()
                 .heightIn(min = 54.dp)
                 .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
@@ -133,7 +135,7 @@ fun AppTextField(
                     Text(
                         text = it,
                         modifier = if (centered) Modifier.fillMaxWidth() else Modifier,
-                        style = if (centered) textStyle else MaterialTheme.typography.bodyMedium,
+                        style = placeholderTextStyle ?: if (centered) textStyle else MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }

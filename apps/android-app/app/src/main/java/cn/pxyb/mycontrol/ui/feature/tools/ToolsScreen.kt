@@ -30,7 +30,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.AutoMode
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.PlayArrow
@@ -141,7 +140,6 @@ fun ToolsScreen(
     onRefresh: () -> Unit,
     onOpenNotifications: () -> Unit,
     onOpenScenes: () -> Unit,
-    onOpenFileTransfer: () -> Unit,
     focusedId: String? = null,
     onFocusConsumed: () -> Unit = {},
 ) {
@@ -262,11 +260,6 @@ fun ToolsScreen(
                         type = cn.pxyb.mycontrol.ui.components.feedback.AppFeedbackType.Info,
                         showCloseButton = false,
                     )
-                }
-            }
-            item(key = "file-transfer") {
-                AppPanel {
-                    AppActionRow(title = "文件快传", icon = Icons.Outlined.SwapHoriz, onClick = onOpenFileTransfer)
                 }
             }
             item(key = "connection-summary") {

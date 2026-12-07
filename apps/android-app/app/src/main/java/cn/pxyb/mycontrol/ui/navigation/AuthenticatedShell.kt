@@ -649,7 +649,6 @@ internal fun AuthenticatedShell(
                         onRefresh = onRefresh,
                         onOpenNotifications = { navigateToSubScreen(AppRoute.Notifications) },
                         onOpenScenes = { navigateToSubScreen(AppRoute.Scenes) },
-                        onOpenFileTransfer = { navigateToSubScreen(AppRoute.FileTransfer) },
                     )
                 }
 

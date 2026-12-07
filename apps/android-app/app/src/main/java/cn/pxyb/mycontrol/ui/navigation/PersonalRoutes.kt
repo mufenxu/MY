@@ -15,13 +15,9 @@ import cn.pxyb.mycontrol.ui.feature.expenses.ExpenseReviewScreen
 import cn.pxyb.mycontrol.ui.feature.expenses.ExpenseReviewSection
 import cn.pxyb.mycontrol.ui.feature.expenses.ExpenseTool
 import cn.pxyb.mycontrol.ui.feature.expenses.ExpenseToolsScreen
-import cn.pxyb.mycontrol.ui.feature.tools.FileTransferScreen
 import java.time.YearMonth
 
 internal fun NavGraphBuilder.personalRoutes(shell: ShellRouteContext) {
-  composable(AppRoute.FileTransfer) {
-    FileTransferScreen(shell.contentPadding, shell.navigateBackFromSubScreen, shell.viewModel::openFileTransferSocket)
-  }
   composable(AppRoute.ExpenseLedger) {
     ExpenseLedgerRoute(shell, ExpenseLedgerPage.Home)
   }
