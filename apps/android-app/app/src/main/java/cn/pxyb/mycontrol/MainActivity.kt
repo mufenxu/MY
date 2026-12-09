@@ -75,7 +75,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) window.setHideOverlayWindows(true)
-        handleOpenIntent(intent)
+        // 分享草稿和待识别的图片由 SavedStateHandle 恢复，重建时无需再次投递。
+        if (savedInstanceState == null || intent?.action != Intent.ACTION_SEND) handleOpenIntent(intent)
         enableEdgeToEdge()
         setContent {
             val appPreferences = remember { AppPreferences(this) }

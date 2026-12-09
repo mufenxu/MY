@@ -43,6 +43,7 @@ import cn.pxyb.mycontrol.data.ApiException
 import cn.pxyb.mycontrol.data.ExternalApplicationLaunch
 import cn.pxyb.mycontrol.data.HomeQuickAction
 import cn.pxyb.mycontrol.data.TodoTask
+import cn.pxyb.mycontrol.ui.DataSection
 import cn.pxyb.mycontrol.ui.components.dialog.AppConfirmDialog
 import cn.pxyb.mycontrol.ui.components.display.AppActionRow
 import cn.pxyb.mycontrol.ui.components.feedback.AppFeedbackBanner
@@ -57,10 +58,8 @@ import cn.pxyb.mycontrol.ui.components.layout.auroraBackdrop
 import cn.pxyb.mycontrol.ui.components.layout.quickActionColumnCount
 import cn.pxyb.mycontrol.ui.components.layout.useTwoPaneLayout
 import cn.pxyb.mycontrol.ui.components.layout.AppSectionColumns
-import cn.pxyb.mycontrol.ui.isRefreshing
 import cn.pxyb.mycontrol.ui.navigation.WorkspaceDestination
 import cn.pxyb.mycontrol.ui.openPlatformWebLink
-import cn.pxyb.mycontrol.ui.sectionError
 import cn.pxyb.mycontrol.ui.theme.isAppInDarkTheme
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
@@ -73,6 +72,7 @@ fun OverviewScreen(
     state: OverviewUiState,
     contentPadding: PaddingValues,
     onRefresh: () -> Unit,
+    onRetrySection: (DataSection) -> Unit,
     onRunDiagnostics: () -> Unit,
     onTriggerBackup: () -> Unit,
     onOpenGoogleAccountDesk: () -> Unit,
@@ -113,6 +113,7 @@ fun OverviewScreen(
     }
     val visibleQuickActionRows = if (showAllQuickActions) quickActionRows else quickActionRows.take(1)
     val applicationRows = remember(state.externalApplications) { state.externalApplications.chunked(2) }
+    val applicationsLoad = state.sectionLoadStates[DataSection.ExternalApplications]
     val listState = rememberLazyListState()
     val dark = isAppInDarkTheme()
     fun reportExternalApplicationFailure(application: ExternalApplication, error: Throwable) {
@@ -238,16 +239,13 @@ fun OverviewScreen(
         refreshing = state.refreshing, onRefresh = onRefresh,
         header = { ModernOverviewHeader(onOpenQrLogin, onOpenSearch, state.unreadAlerts, onOpenNotifications, state.timetable?.currentCalendarText) },
     ) {
-            state.sectionError?.let { message ->
-                item(key = "overview-error") { AppFeedbackBanner(message, error = true, onRetry = onRefresh) }
-            }
             if (state.offlineMode) {
                 item(key = "offline-notice") { OfflineSnapshotNotice(state.cachedAtMillis) }
             }
             item(key = "overview-workspace") {
                 AppSectionColumns(
                     leadingWeight = 1.6f,
-                    leading = { HomeScheduleCard(state, onOpenWorkspace, onOpenTodo, onSetTodoCompleted) },
+                    leading = { HomeScheduleCard(state, onOpenWorkspace, onOpenTodo, onSetTodoCompleted, onRetrySection) },
                     trailing = quickActions,
                 )
             }
@@ -269,8 +267,14 @@ fun OverviewScreen(
                     )
                 }
             }
-            if (state.externalApplications.isNotEmpty() || state.externalApplicationsLoading) {
+            if (state.externalApplications.isNotEmpty() || applicationsLoad?.refreshing == true || applicationsLoad?.error != null) {
                 item(key = "applications-title") { OverviewSectionTitle("接入应用", "已接入的应用快捷访问", icon = Icons.Outlined.Apps) }
+                applicationsLoad?.error?.let { message ->
+                    item(key = "applications-refresh-error") {
+                        AppFeedbackBanner(message, type = AppFeedbackType.Error, title = "接入应用刷新失败",
+                            onRetry = { onRetrySection(DataSection.ExternalApplications) })
+                    }
+                }
                 externalApplicationOpenError?.let { message ->
                     val retryApplication = state.externalApplications.firstOrNull {
                         it.id == retryExternalApplicationId && it.canAccess
@@ -284,7 +288,7 @@ fun OverviewScreen(
                         )
                     }
                 }
-                if (state.externalApplications.isEmpty()) {
+                if (state.externalApplications.isEmpty() && applicationsLoad?.refreshing == true) {
                     item(key = "applications-loading") { ExternalApplicationsLoadingPlaceholder() }
                 } else {
                     items(applicationRows, key = { "applications-${it.first().id}" }, contentType = { "application-row" }) { row ->

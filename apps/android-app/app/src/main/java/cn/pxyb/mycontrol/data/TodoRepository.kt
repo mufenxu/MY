@@ -45,9 +45,7 @@ class TodoRepository(
         val targetId = mutation.task?.id ?: mutation.id
         val pending = readPendingTodoMutations().filterNot { (it.task?.id ?: it.id) == targetId } + mutation
         val snapshot = applyTodoMutations(readTodoSnapshot(), pending)
-        // Persist the operation first so an interrupted snapshot write remains recoverable.
-        writePendingTodoMutations(pending)
-        writeTodoSnapshot(snapshot)
+        commitTodoChanges(snapshot, pending)
         return publish(snapshot, pending)
     }
 
@@ -84,8 +82,7 @@ class TodoRepository(
                     // A newer edit of the same task must survive an earlier request's acknowledgement.
                     val remaining = readPendingTodoMutations().filterNot { it in sent }
                     val merged = applyTodoMutations(synced, remaining)
-                    writeTodoSnapshot(merged)
-                    writePendingTodoMutations(remaining)
+                    commitTodoChanges(merged, remaining)
                     publish(merged, remaining)
                 }
             }

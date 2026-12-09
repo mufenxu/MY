@@ -673,9 +673,13 @@ class PersonalWorkspaceStore(context: Context) {
         .objects()
         .mapNotNull(JSONObject::toTodoMutation)
 
-    fun writePendingTodoMutations(mutations: List<TodoMutation>) {
-        scopedKey(KEY_TODO_QUEUE)?.let { key ->
-            codec.write(key, JSONArray().apply { mutations.forEach { put(it.toJson()) } }.toString())
+    fun commitTodoChanges(snapshot: TodoSnapshot, pending: List<TodoMutation>) {
+        val snapshotKey = scopedKey(KEY_TODOS)
+        val queueKey = scopedKey(KEY_TODO_QUEUE)
+        check(snapshotKey != null && queueKey != null) { "当前账号不可用，无法保存待办。" }
+        val queue = JSONArray().apply { pending.forEach { put(it.toJson()) } }
+        check(codec.commit(mapOf(snapshotKey to snapshot.toJson().toString(), queueKey to queue.toString()))) {
+            "待办变更未能写入本机，请检查可用存储空间后重试。"
         }
     }
 

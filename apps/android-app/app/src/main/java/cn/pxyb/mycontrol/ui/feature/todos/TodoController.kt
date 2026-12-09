@@ -11,12 +11,16 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 enum class TodoSaveStatus { Saved, Synced, PendingSync, Failed }
+
+/** result 在本机写入期间为 null，后续联网同步不再改变本次编辑的结果。 */
+data class TodoEditorSave(val editorId: String, val result: TodoSaveStatus? = null)
 
 class TodoController(
     parentScope: CoroutineScope,
@@ -27,6 +31,8 @@ class TodoController(
     private val scope = CoroutineScope(parentScope.coroutineContext + SupervisorJob(parentScope.coroutineContext[Job]))
     private val mutationMutex = Mutex()
     private var retryJob: Job? = null
+    private val mutableEditorSave = MutableStateFlow<TodoEditorSave?>(null)
+    val editorSave = mutableEditorSave.asStateFlow()
 
     init {
         parentScope.launch {
@@ -39,7 +45,10 @@ class TodoController(
         }
     }
 
-    fun cancelPending() = scope.coroutineContext.cancelChildren()
+    fun cancelPending() {
+        scope.coroutineContext.cancelChildren()
+        mutableEditorSave.value = null
+    }
 
     suspend fun load() = repository.load()
 
@@ -68,9 +77,24 @@ class TodoController(
     }
 
     fun save(task: TodoTask, onResult: ((TodoSaveStatus) -> Unit)? = null) {
-        if (task.title.isBlank()) return
+        if (task.title.isBlank()) {
+            onResult?.invoke(TodoSaveStatus.Failed)
+            return
+        }
         mutateLocal(onResult = onResult) {
             repository.enqueue(TodoMutation("upsert", task.copy(title = task.title.trim(), updatedAt = System.currentTimeMillis())))
+        }
+    }
+
+    fun saveFromEditor(task: TodoTask, editorId: String) {
+        val previous = mutableEditorSave.value
+        if (previous?.editorId == editorId && previous.result != TodoSaveStatus.Failed) return
+        val pending = TodoEditorSave(editorId)
+        mutableEditorSave.value = pending
+        save(task) { result ->
+            if (result == TodoSaveStatus.Saved || result == TodoSaveStatus.Failed) {
+                mutableEditorSave.compareAndSet(pending, pending.copy(result = result))
+            }
         }
     }
 

@@ -44,6 +44,19 @@ class EncryptedPreferenceCodec(
         preferences.edit().putString(key, encrypt(value)).apply()
     }
 
+    fun commit(values: Map<String, String>): Boolean {
+        val previous = values.keys.associateWith { preferences.getString(it, null) }
+        val editor = preferences.edit()
+        for ((key, value) in values) editor.putString(key, encrypt(value))
+        if (editor.commit()) return true
+
+        // commit 失败时 SharedPreferences 已更新内存，恢复旧值以免未保存的变更被下一次同步读到。
+        val rollback = preferences.edit()
+        for ((key, value) in previous) rollback.putString(key, value)
+        rollback.apply()
+        return false
+    }
+
     private fun encrypt(value: String): String {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())

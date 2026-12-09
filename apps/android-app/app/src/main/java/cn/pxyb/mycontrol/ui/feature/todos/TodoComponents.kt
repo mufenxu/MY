@@ -17,6 +17,7 @@ import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -88,9 +89,16 @@ internal fun TodoEditorDialog(
     task: TodoTask?,
     initialTitle: String = "",
     courses: List<CampusCourse>,
+    editorSave: TodoEditorSave?,
     onDismiss: () -> Unit,
-    onSave: (TodoTask) -> Unit,
+    onSave: (TodoTask, String) -> Unit,
 ) {
+    val editorId = rememberSaveable(task?.id, initialTitle) { UUID.randomUUID().toString() }
+    val submission = editorSave?.takeIf { it.editorId == editorId }
+    val canEdit = submission == null || submission.result == TodoSaveStatus.Failed
+    LaunchedEffect(submission) {
+        if (submission?.result == TodoSaveStatus.Saved) onDismiss()
+    }
     val zone = remember { ZoneId.systemDefault() }
     val today = remember { LocalDate.now() }
     val initialDue = remember(task?.id) { task?.dueAt?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDateTime() } }
@@ -118,7 +126,7 @@ internal fun TodoEditorDialog(
                 resolveTodoSchedule(task, selectedDueAt, leadMinutes)
             }
             onSave(
-                (task ?: TodoTask(id = UUID.randomUUID().toString(), title = title.trim())).copy(
+                (task ?: TodoTask(id = editorId, title = title.trim())).copy(
                     title = title.trim(),
                     priority = priority,
                     recurrence = recurrence,
@@ -130,9 +138,13 @@ internal fun TodoEditorDialog(
                         ?: task?.courseRef?.takeIf { it.id == courseId },
                     updatedAt = now,
                 ),
+                editorId,
             )
         },
         enabled = title.isNotBlank(),
+        loading = !canEdit,
+        confirmText = if (submission?.result == TodoSaveStatus.Failed) "重试保存" else "保存",
+        errorMessage = if (submission?.result == TodoSaveStatus.Failed) "待办未能保存在本机，请重试。" else null,
         onDismissRequest = onDismiss,
         icon = Icons.Outlined.Event,
         title = if (task == null) "添加待办" else "编辑待办",
@@ -141,12 +153,13 @@ internal fun TodoEditorDialog(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             task?.id?.let { TodoSourcePreview(it) }
-            AppTextField(value = title, onValueChange = { title = it }, label = "待办内容")
+            AppTextField(value = title, onValueChange = { title = it }, label = "待办内容", enabled = canEdit)
             val quickDates = listOf("today" to today, "tomorrow" to today.plusDays(1), "week" to today.plusDays(7))
             AppChoiceRow(
                 title = "截止",
                 choices = listOf("none" to "无", "today" to "今天", "tomorrow" to "明天", "week" to "7 天后"),
                 selected = if (dueDate == null) "none" else quickDates.firstOrNull { it.second.toString() == dueDate }?.first.orEmpty(),
+                enabled = canEdit,
             ) { key ->
                 dueDate = quickDates.firstOrNull { it.first == key }?.second?.toString()
                 scheduleTouched = true
@@ -159,6 +172,7 @@ internal fun TodoEditorDialog(
                 today = today,
                 daysCount = 366,
                 pastDaysCount = 0,
+                enabled = canEdit,
                 onValueChange = {
                     dueDate = it
                     scheduleTouched = true
@@ -168,6 +182,7 @@ internal fun TodoEditorDialog(
                 AppTimeField(
                     label = "截止时间",
                     value = dueTime,
+                    enabled = canEdit,
                     onValueChange = {
                         dueTime = it
                         scheduleTouched = true
@@ -177,6 +192,7 @@ internal fun TodoEditorDialog(
                     title = "提醒",
                     choices = leadChoices.map { (it?.toString() ?: "none") to todoReminderLeadLabel(it) },
                     selected = leadMinutes?.toString() ?: "none",
+                    enabled = canEdit,
                 ) { key ->
                     leadMinutes = key.toIntOrNull()
                     scheduleTouched = true
@@ -189,14 +205,14 @@ internal fun TodoEditorDialog(
                     )
                 }
             }
-            AppChoiceRow("优先级", listOf("low" to "低", "normal" to "普通", "high" to "高"), priority) { priority = it }
-            AppChoiceRow("重复", listOf("none" to "不重复", "daily" to "每天", "weekly" to "每周", "monthly" to "每月"), recurrence) { recurrence = it }
+            AppChoiceRow("优先级", listOf("low" to "低", "normal" to "普通", "high" to "高"), priority, enabled = canEdit) { priority = it }
+            AppChoiceRow("重复", listOf("none" to "不重复", "daily" to "每天", "weekly" to "每周", "monthly" to "每月"), recurrence, enabled = canEdit) { recurrence = it }
             if (courses.isNotEmpty()) {
                 Text("关联课程", style = MaterialTheme.typography.labelLarge)
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    AppFilterChip(label = "无", selected = courseId == null, onClick = { courseId = null })
+                    AppFilterChip(label = "无", selected = courseId == null, enabled = canEdit, onClick = { courseId = null })
                     courses.take(8).forEach { course ->
-                        AppFilterChip(label = course.courseName, selected = courseId == course.id, onClick = { courseId = course.id })
+                        AppFilterChip(label = course.courseName, selected = courseId == course.id, enabled = canEdit, onClick = { courseId = course.id })
                     }
                 }
             }

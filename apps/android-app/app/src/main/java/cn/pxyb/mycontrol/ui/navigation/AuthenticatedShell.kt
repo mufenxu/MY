@@ -117,6 +117,7 @@ import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlin.math.abs
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -205,6 +206,7 @@ internal fun AuthenticatedShell(
     val schoolAccountState by viewModel.schoolAccountState.collectAsStateWithLifecycle()
     LaunchedEffect(sharedImage) {
         sharedImage?.let { uri ->
+            viewModel.screenshot.state.first { !it.loading }
             navigateToSubScreen(AppRoute.Screenshot)
             viewModel.screenshot.recognize(uri)
             viewModel.consumeSharedImage()
@@ -312,7 +314,13 @@ internal fun AuthenticatedShell(
             AppRoute.LoginSessions -> viewModel.syncNavigationDestination(MainTab.Profile)
         }
     }
-    LaunchedEffect(state.error, state.message) {
+    val homeRefreshError = currentRoute == AppRoute.Overview && state.error?.startsWith(SECTION_REFRESH_ERROR_PREFIX) == true
+    LaunchedEffect(state.error, state.message, homeRefreshError) {
+        if (homeRefreshError) {
+            toastVisible = false
+            viewModel.clearFeedback(state.error, null)
+            return@LaunchedEffect
+        }
         val text = state.error ?: state.message
         if (!text.isNullOrBlank()) {
             toastMessage = text
@@ -562,6 +570,7 @@ internal fun AuthenticatedShell(
                         state = overviewState,
                         contentPadding = contentPadding,
                         onRefresh = onRefresh,
+                        onRetrySection = { viewModel.refreshOverviewSection(it) },
                         onRunDiagnostics = viewModel::runDiagnostics,
                         onTriggerBackup = { viewModel.triggerBackup(onSensitiveActionConfirmation) },
                         onOpenGoogleAccountDesk = viewModel::openGoogleAccountDesk,

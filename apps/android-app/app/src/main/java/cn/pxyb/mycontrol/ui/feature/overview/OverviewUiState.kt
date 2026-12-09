@@ -10,18 +10,15 @@ import cn.pxyb.mycontrol.data.TodoSnapshot
 import cn.pxyb.mycontrol.data.activeUnreadCount
 import cn.pxyb.mycontrol.ui.AppUiState
 import cn.pxyb.mycontrol.ui.DataSection
+import cn.pxyb.mycontrol.ui.SectionLoadState
 import cn.pxyb.mycontrol.ui.feature.campus.CampusDataUiState
-import cn.pxyb.mycontrol.ui.isRefreshing
-import cn.pxyb.mycontrol.ui.sectionError
+
+internal val overviewContentSections = setOf(DataSection.Campus, DataSection.Todos, DataSection.ExternalApplications)
 
 @Immutable
 data class OverviewUiState(
-    val refreshing: Boolean,
-    val sectionError: String?,
+    val sectionLoadStates: Map<DataSection, SectionLoadState>,
     val externalApplications: List<ExternalApplication>,
-    val externalApplicationsLoading: Boolean = false,
-    val offlineMode: Boolean,
-    val cachedAtMillis: Long?,
     val homeQuickActionOrder: List<HomeQuickAction>,
     val hiddenHomeQuickActions: Set<HomeQuickAction>,
     val todoSnapshot: TodoSnapshot,
@@ -29,17 +26,17 @@ data class OverviewUiState(
     val campusOverview: CampusOverview?,
     val unreadAlerts: Int,
     val assistantSnapshot: PersonalAssistantSnapshot?,
-)
+) {
+    val refreshing get() = sectionLoadStates.values.any { it.refreshing }
+    val offlineMode get() = sectionLoadStates.values.any { it.cacheFallback }
+    val cachedAtMillis get() = sectionLoadStates.values.filter { it.cacheFallback }.mapNotNull { it.cachedAtMillis }.minOrNull()
+}
 
 internal fun AppUiState.toOverviewUiState(
     campus: CampusDataUiState,
 ) = OverviewUiState(
-    refreshing = isRefreshing(DataSection.Overview, DataSection.ExternalApplications, DataSection.Incidents, DataSection.Tasks, DataSection.Campus, DataSection.Todos),
-    sectionError = sectionError(DataSection.Overview, DataSection.ExternalApplications, DataSection.Incidents, DataSection.Tasks, DataSection.Campus, DataSection.Todos),
+    sectionLoadStates = sectionLoadStates.filterKeys { it in overviewContentSections },
     externalApplications = externalApplications,
-    externalApplicationsLoading = sectionLoadStates[DataSection.ExternalApplications]?.refreshing == true,
-    offlineMode = offlineMode,
-    cachedAtMillis = cachedAtMillis,
     homeQuickActionOrder = homeQuickActionOrder,
     hiddenHomeQuickActions = hiddenHomeQuickActions,
     todoSnapshot = todoSnapshot,

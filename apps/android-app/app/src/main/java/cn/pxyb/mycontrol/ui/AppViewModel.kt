@@ -73,6 +73,7 @@ import cn.pxyb.mycontrol.ui.feature.notifications.NotificationController
 import cn.pxyb.mycontrol.ui.feature.notifications.toNotificationCenterUiState
 import cn.pxyb.mycontrol.ui.feature.operations.toOperationsUiState
 import cn.pxyb.mycontrol.ui.feature.overview.toOverviewUiState
+import cn.pxyb.mycontrol.ui.feature.overview.overviewContentSections
 import cn.pxyb.mycontrol.ui.feature.projects.GitHubProjectsStateHolder
 import cn.pxyb.mycontrol.ui.feature.profile.CacheStorageInfo
 import cn.pxyb.mycontrol.ui.feature.profile.NetworkDiagnostics
@@ -129,6 +130,9 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 enum class QrScanDestination { Login, Authenticator, WaterValve, Unsupported }
+
+private const val SAVED_SHARED_TODO_DRAFT = "shared_todo_draft"
+private const val SAVED_SHARED_IMAGE = "shared_image"
 
 // debounce 仍是 FlowPreview API，集中在这里声明一次，避免每个调用点各自标注。
 @OptIn(FlowPreview::class)
@@ -265,15 +269,16 @@ class AppViewModel(
         forceReauthentication = ::forceReauthentication,
     )
     val assistantChatState: StateFlow<AssistantChatUiState> = assistantChat.state
-    val todayState = deriveState(campusData.state) { state, campus -> state.toTodayUiState(campus) }
+    private val sharedTodoDraft = savedStateHandle.getStateFlow<String?>(SAVED_SHARED_TODO_DRAFT, null)
+    val todayState = deriveState(campusData.state, sharedTodoDraft, AppUiState::toTodayUiState)
     val agenda = cn.pxyb.mycontrol.ui.feature.agenda.AgendaStateHolder(viewModelScope, api.campus, ::forceReauthentication, requestSchoolLogin)
     val study = cn.pxyb.mycontrol.ui.feature.study.StudyStateHolder(viewModelScope, application, { mutableState.value.user?.username }, ::forceReauthentication)
     val energy = cn.pxyb.mycontrol.ui.feature.campus.energy.EnergyStateHolder(viewModelScope, application, api.campus, { mutableState.value.user?.username }, ::forceReauthentication, requestSchoolLogin)
     val grades = cn.pxyb.mycontrol.ui.feature.campus.grades.GradesStateHolder(viewModelScope, application, { mutableState.value.user?.username }, ::forceReauthentication, requestSchoolLogin)
     val screenshot = cn.pxyb.mycontrol.ui.feature.todos.ScreenshotStateHolder(viewModelScope, application, { mutableState.value.user?.username }, ::forceReauthentication)
-    val sharedImage = MutableStateFlow<android.net.Uri?>(null)
-    fun acceptSharedImage(uri: android.net.Uri) { sharedImage.value = uri }
-    fun consumeSharedImage() { sharedImage.value = null }
+    val sharedImage = savedStateHandle.getStateFlow<Uri?>(SAVED_SHARED_IMAGE, null)
+    fun acceptSharedImage(uri: Uri) { savedStateHandle[SAVED_SHARED_IMAGE] = uri }
+    fun consumeSharedImage() { savedStateHandle[SAVED_SHARED_IMAGE] = null }
 
     private val waterValves = WaterValveStateHolder(
         viewModelScope,
@@ -931,6 +936,10 @@ class AppViewModel(
 
     private fun setAccountScope(username: String?) {
         if (featureAccountUsername != username) {
+            if (featureAccountUsername != null) {
+                consumeSharedTodoDraft()
+                consumeSharedImage()
+            }
             cancelRefreshes()
             clearRefreshCache()
             cancelAccountRequests()
@@ -1254,12 +1263,12 @@ class AppViewModel(
     fun openSharedTodo(subject: String?, text: String?) {
         val draft = sharedTodoTitle(subject, text)
         if (draft.isBlank()) return
-        mutableState.update { it.copy(sharedTodoDraft = draft) }
+        savedStateHandle[SAVED_SHARED_TODO_DRAFT] = draft
         openWorkspace(WorkspaceDestination.Today)
     }
 
     fun consumeSharedTodoDraft() {
-        mutableState.update { it.copy(sharedTodoDraft = null) }
+        savedStateHandle[SAVED_SHARED_TODO_DRAFT] = null
     }
 
     fun consumePendingScene() {
@@ -1541,12 +1550,19 @@ class AppViewModel(
     }
 
     private fun refreshInitialData(force: Boolean = false) {
+        refreshForTab(MainTab.Overview, force)
         refreshOverview(force)
-        refreshExternalApplications(force)
         refreshIncidents(force)
         refreshTasks(force)
-        refreshTodos(force)
-        refreshCampusTimetable(force)
+    }
+
+    internal fun refreshOverviewSection(section: DataSection, force: Boolean = true) {
+        when (section) {
+            DataSection.Campus -> refreshCampusTimetable(force, publishError = false)
+            DataSection.Todos -> refreshTodos(force, publishError = false)
+            DataSection.ExternalApplications -> refreshExternalApplications(force, publishError = false)
+            else -> Unit
+        }
     }
 
     fun refreshGlobalSearch(force: Boolean = false) {
@@ -1564,7 +1580,7 @@ class AppViewModel(
 
     private fun refreshForTab(tab: MainTab, force: Boolean = false) {
         when (tab) {
-            MainTab.Overview -> refreshInitialData(force)
+            MainTab.Overview -> overviewContentSections.forEach { refreshOverviewSection(it, force) }
             MainTab.Notifications -> {
                 refreshIncidents(force)
                 syncRemoteNotifications(force)
@@ -1596,8 +1612,8 @@ class AppViewModel(
         publishWidget()
     }
 
-    private fun refreshExternalApplications(force: Boolean = false) =
-        launchRefresh(DataSection.ExternalApplications, force, preloadCache = {
+    private fun refreshExternalApplications(force: Boolean = false, publishError: Boolean = force) =
+        launchRefresh(DataSection.ExternalApplications, force, publishError, preloadCache = {
             val applications = api.externalApplications()
             mutableState.update { it.copy(externalApplications = applications) }
         }) {
@@ -1682,12 +1698,12 @@ class AppViewModel(
         refreshResourceExpiries(force)
     }
 
-    private fun refreshTodos(force: Boolean = false) = launchRefresh(DataSection.Todos, force) {
+    private fun refreshTodos(force: Boolean = false, publishError: Boolean = force) = launchRefresh(DataSection.Todos, force, publishError) {
         todos.refresh()
         evaluatePersonalReminders()
     }
 
-    private fun refreshCampusTimetable(force: Boolean = false) = launchRefresh(DataSection.Campus, force, preloadCache = {
+    private fun refreshCampusTimetable(force: Boolean = false, publishError: Boolean = force) = launchRefresh(DataSection.Campus, force, publishError, preloadCache = {
         campusData.reloadTimetable()
     }) {
         campusData.reloadTimetable()
@@ -1788,8 +1804,6 @@ class AppViewModel(
     private fun cancelRefreshes() = sectionRefresh.cancelRefreshes()
 
     private fun clearRefreshCache() = sectionRefresh.clearRefreshCache()
-
-    fun saveTodo(task: TodoTask) = todos.save(task)
 
     fun toggleTodo(id: String) = todos.toggle(id)
 

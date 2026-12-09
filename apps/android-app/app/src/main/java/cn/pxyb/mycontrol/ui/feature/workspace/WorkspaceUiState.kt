@@ -30,6 +30,7 @@ data class TodayUiState(
 
 internal fun AppUiState.toTodayUiState(
     campus: CampusDataUiState,
+    sharedTodoDraft: String? = null,
 ) = TodayUiState(
     refreshing = isRefreshing(DataSection.Todos, DataSection.Campus, DataSection.Resources, DataSection.Incidents),
     calendarSyncing = "calendar-sync" in actions.running,

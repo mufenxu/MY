@@ -61,6 +61,7 @@ import java.util.Date
 import kotlinx.coroutines.delay
 import cn.pxyb.mycontrol.ui.components.feedback.AppCircularProgressIndicator
 import cn.pxyb.mycontrol.ui.components.feedback.AppUndoBanner
+import cn.pxyb.mycontrol.ui.DataSection
 
 @Composable
 internal fun HomeScheduleCard(
@@ -68,6 +69,7 @@ internal fun HomeScheduleCard(
     onOpenWorkspace: (WorkspaceDestination) -> Unit,
     onOpenTodo: (TodoTask) -> Unit,
     onSetTodoCompleted: (String, Boolean, () -> Unit) -> Unit,
+    onRetrySection: (DataSection) -> Unit,
 ) {
     var completedTodo by remember { mutableStateOf<Pair<TodoTask, Long>?>(null) }
     var nowMillis by remember { mutableStateOf(System.currentTimeMillis()) }
@@ -140,10 +142,19 @@ internal fun HomeScheduleCard(
                 }
             }
         }
+        state.sectionLoadStates[DataSection.Campus]?.error?.let { message ->
+            AppFeedbackBanner(message, type = AppFeedbackType.Error, title = "课表刷新失败",
+                onRetry = { onRetrySection(DataSection.Campus) })
+        }
         OverviewSectionTitle("待办", icon = Icons.Outlined.Checklist, trailing = {
             HomeTextAction("查看全部", onClick = { onOpenWorkspace(WorkspaceDestination.Todos) })
         })
-        AppPanel {
+        val todosError = state.sectionLoadStates[DataSection.Todos]?.error
+        todosError?.let { message ->
+            AppFeedbackBanner(message, type = AppFeedbackType.Error, title = "待办刷新失败",
+                onRetry = { onRetrySection(DataSection.Todos) })
+        }
+        if (todosError == null || pendingTodos.isNotEmpty()) AppPanel {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
                 if (pendingTodos.isEmpty()) {
                     Text("暂无待办，记录下一件要完成的事", Modifier.padding(vertical = 16.dp),

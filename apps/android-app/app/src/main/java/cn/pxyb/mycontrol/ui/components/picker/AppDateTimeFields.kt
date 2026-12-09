@@ -85,6 +85,7 @@ internal fun AppTimeField(
     maxTime: String = "23:59",
     minuteStep: Int = 1,
     icon: ImageVector? = Icons.Outlined.AccessTime,
+    enabled: Boolean = true,
 ) {
     var expanded by remember { mutableStateOf(false) }
     AppPickerField(
@@ -93,6 +94,7 @@ internal fun AppTimeField(
         onClick = { expanded = true },
         modifier = modifier,
         icon = icon,
+        enabled = enabled,
         expanded = expanded,
     )
     if (expanded) {

@@ -35,6 +35,7 @@ internal fun NavGraphBuilder.campusRoutes(shell: ShellRouteContext) = with(shell
         composable(route) {
             val todayState by viewModel.todayState.collectAsStateWithLifecycle()
             val agendaState by viewModel.agenda.state.collectAsStateWithLifecycle()
+            val editorSave by viewModel.todos.editorSave.collectAsStateWithLifecycle()
             val context = LocalContext.current
             val calendarPermissions = remember {
                 arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
@@ -58,7 +59,8 @@ internal fun NavGraphBuilder.campusRoutes(shell: ShellRouteContext) = with(shell
                 contentPadding = contentPadding,
                 onBack = navigateBackFromSubScreen,
                 onRefresh = { viewModel.refreshCurrentWorkspace() },
-                onSaveTodo = viewModel::saveTodo,
+                editorSave = editorSave,
+                onSaveTodo = viewModel.todos::saveFromEditor,
                 onToggleTodo = viewModel::toggleTodo,
                 onDeleteTodo = { id -> viewModel.deleteTodo(id, state.user?.username) },
                 onSyncCalendar = {

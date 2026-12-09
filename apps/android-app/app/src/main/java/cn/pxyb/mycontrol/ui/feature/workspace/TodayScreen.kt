@@ -66,6 +66,7 @@ import cn.pxyb.mycontrol.ui.feature.campus.timetable.CourseCard
 import cn.pxyb.mycontrol.ui.feature.campus.timetable.TermTimetable
 import cn.pxyb.mycontrol.ui.feature.todos.TodoCard
 import cn.pxyb.mycontrol.ui.feature.todos.TodoEditorDialog
+import cn.pxyb.mycontrol.ui.feature.todos.TodoEditorSave
 import cn.pxyb.mycontrol.ui.navigation.AppRoute
 import cn.pxyb.mycontrol.ui.navigation.WorkspaceDestination
 import cn.pxyb.mycontrol.ui.theme.ColorTokens
@@ -85,7 +86,8 @@ fun TodayScreen(
     contentPadding: PaddingValues,
     onBack: () -> Unit,
     onRefresh: () -> Unit,
-    onSaveTodo: (TodoTask) -> Unit,
+    editorSave: TodoEditorSave?,
+    onSaveTodo: (TodoTask, String) -> Unit,
     onToggleTodo: (String) -> Unit,
     onDeleteTodo: (String) -> Unit,
     onSyncCalendar: () -> Unit,
@@ -524,17 +526,13 @@ fun TodayScreen(
             task = editingTodo,
             initialTitle = if (editingTodo == null) state.sharedTodoDraft.orEmpty() else "",
             courses = state.timetable?.courses.orEmpty().distinctBy(CampusCourse::id),
+            editorSave = editorSave,
             onDismiss = {
                 addingTodo = false
                 editingTodoId = null
                 onConsumeSharedDraft()
             },
-            onSave = {
-                onSaveTodo(it)
-                addingTodo = false
-                editingTodoId = null
-                onConsumeSharedDraft()
-            },
+            onSave = onSaveTodo,
         )
     }
 }

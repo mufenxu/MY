@@ -114,7 +114,6 @@ data class AppUiState(
     val cacheStorageInfo: CacheStorageInfo = CacheStorageInfo(),
     val webLoginLink: WebLoginLink? = null,
     val assistantSnapshot: PersonalAssistantSnapshot? = null,
-    val sharedTodoDraft: String? = null,
     val pendingSceneId: String? = null,
     val quickScene: QuickScenePreference? = null,
 ) {
