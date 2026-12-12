@@ -53,28 +53,38 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import cn.pxyb.mycontrol.ui.components.interaction.pressFeedback
 import cn.pxyb.mycontrol.ui.theme.AppHaptics
-import cn.pxyb.mycontrol.ui.theme.BrandBlue
 import cn.pxyb.mycontrol.ui.theme.Coral
 import cn.pxyb.mycontrol.ui.theme.ColorTokens
 import cn.pxyb.mycontrol.ui.theme.MotionTokens
 import cn.pxyb.mycontrol.ui.theme.isAppInDarkTheme
 import cn.pxyb.mycontrol.ui.components.feedback.AppCircularProgressIndicator
 
-/** 弹窗主操作按钮：对齐 BrandBlue 官方科技蓝与 48dp 最小高度。 */
+/** 弹窗主操作按钮：对齐官方科技蓝与 48dp 最小高度。 */
 // 主操作、次要操作与危险操作共享触控尺寸和胶囊形状。
 
 /**
- * 柔光立体表面配方：纵向微渐变 + 顶部受光细线 + 底部暗边 + 同色柔影。
- * 由 [appButtonFinish] 统一绘制，三级按钮只换配色；按压时阴影、受光与暗边同步收拢。
+ * 柔光平面表面配方：纵向微渐变（顶部略亮、底部极浅压暗）+ 1dp 顶部受光细线 + 1dp 中性投影。
+ * 由 [appButtonFinish] 统一绘制，三级按钮只换配色；按压时投影与受光同步收拢。
+ *
+ * 2026-12-12 起不再画 1.5dp 底部暗边、也不再用品牌色做柔影：卡片本身是零阴影实色，
+ * 按钮带着彩色光晕就会浮在卡片之上，所以改为中性 1dp 影，让按钮落在同一层。
  */
 private class ButtonFinish(
     val stops: List<Color>,
     val topLight: Color,
-    val bottomRim: Color?,
     val ring: Color?,
     val shadowColor: Color,
     val elevation: Dp,
 )
+
+/** 中性投影：浅色取主题前景的低透明度，深色取纯黑。按钮的影不再携带品牌色。 */
+@Composable
+private fun neutralShadow(): Color =
+    if (isAppInDarkTheme()) {
+        Color.Black.copy(alpha = 0.70f)
+    } else {
+        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.50f)
+    }
 
 /** 主按钮与危险按钮的受压缩放：比共享默认值略强，配合阴影收拢形成“按下去”的手感。 */
 private const val AppButtonPressedScale = 0.985f
@@ -82,21 +92,19 @@ private const val AppButtonPressedScale = 0.985f
 @Composable
 private fun primaryFinish(base: Color): ButtonFinish = if (isAppInDarkTheme()) {
     ButtonFinish(
-        stops = listOf(lerp(base, Color.White, 0.32f), base, lerp(base, BrandBlue, 0.30f)),
-        topLight = Color.White.copy(alpha = 0.55f),
-        bottomRim = Color.Black.copy(alpha = 0.08f),
+        stops = listOf(lerp(base, Color.White, 0.26f), base, lerp(base, Color.Black, 0.10f)),
+        topLight = Color.White.copy(alpha = 0.26f),
         ring = null,
-        shadowColor = base,
-        elevation = 6.dp,
+        shadowColor = neutralShadow(),
+        elevation = 1.dp,
     )
 } else {
     ButtonFinish(
-        stops = listOf(lerp(base, Color.White, 0.09f), base, lerp(base, Color.Black, 0.12f)),
-        topLight = Color.White.copy(alpha = 0.34f),
-        bottomRim = Color.Black.copy(alpha = 0.14f),
+        stops = listOf(lerp(base, Color.White, 0.085f), base, lerp(base, Color.Black, 0.05f)),
+        topLight = Color.White.copy(alpha = 0.22f),
         ring = null,
-        shadowColor = base,
-        elevation = 6.dp,
+        shadowColor = neutralShadow(),
+        elevation = 1.dp,
     )
 }
 
@@ -104,34 +112,31 @@ private fun primaryFinish(base: Color): ButtonFinish = if (isAppInDarkTheme()) {
 private fun secondaryFinish(base: Color): ButtonFinish {
     val dark = isAppInDarkTheme()
     return ButtonFinish(
-        stops = listOf(lerp(base, Color.White, if (dark) 0.07f else 0.75f), base),
-        topLight = Color.White.copy(alpha = if (dark) 0.09f else 0.95f),
-        bottomRim = null,
-        ring = if (dark) Color.White.copy(alpha = 0.06f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
-        shadowColor = if (dark) Color.Black else MaterialTheme.colorScheme.onSurface,
-        elevation = 3.dp,
+        stops = listOf(lerp(base, Color.White, if (dark) 0.07f else 0.70f), base),
+        topLight = Color.White.copy(alpha = if (dark) 0.07f else 0.85f),
+        ring = if (dark) Color.White.copy(alpha = 0.07f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.09f),
+        shadowColor = neutralShadow(),
+        elevation = 1.dp,
     )
 }
 
 @Composable
 private fun dangerFinish(base: Color): ButtonFinish = if (isAppInDarkTheme()) {
     ButtonFinish(
-        stops = listOf(lerp(base, Color.White, 0.20f), base, lerp(base, Color.Black, 0.10f)),
-        topLight = Color.White.copy(alpha = 0.50f),
-        bottomRim = Color.Black.copy(alpha = 0.10f),
+        stops = listOf(lerp(base, Color.White, 0.18f), base, lerp(base, Color.Black, 0.10f)),
+        topLight = Color.White.copy(alpha = 0.40f),
         ring = null,
-        shadowColor = base,
-        elevation = 6.dp,
+        shadowColor = neutralShadow(),
+        elevation = 1.dp,
     )
 } else {
     // 顶部向珊瑚红提亮而不是加白，保持警示红的饱和度。
     ButtonFinish(
-        stops = listOf(lerp(base, Coral, 0.35f), base, lerp(base, Color.Black, 0.13f)),
-        topLight = Color.White.copy(alpha = 0.30f),
-        bottomRim = Color.Black.copy(alpha = 0.16f),
+        stops = listOf(lerp(base, Coral, 0.30f), base, lerp(base, Color.Black, 0.06f)),
+        topLight = Color.White.copy(alpha = 0.22f),
         ring = null,
-        shadowColor = base,
-        elevation = 6.dp,
+        shadowColor = neutralShadow(),
+        elevation = 1.dp,
     )
 }
 
@@ -151,8 +156,8 @@ private fun Modifier.appButtonFinish(
         .graphicsLayer {
             shape = buttonShape
             clip = true
-            val resting = finish.elevation.toPx()
-            shadowElevation = resting + (1.dp.toPx() - resting) * progress
+            // 平面配方只有 1dp 中性影：按下时直接收到 0，配合缩放形成"压实"的手感。
+            shadowElevation = finish.elevation.toPx() * (1f - progress)
             ambientShadowColor = finish.shadowColor
             spotShadowColor = finish.shadowColor
         }
@@ -163,9 +168,6 @@ private fun Modifier.appButtonFinish(
             val radius = outline?.let { maxOf(it.topLeftCornerRadius.x, it.bottomRightCornerRadius.x) }
                 ?: (size.minDimension / 2f)
             drawTopLight(finish.topLight.copy(alpha = finish.topLight.alpha * (1f - 0.6f * progress)), radius)
-            finish.bottomRim?.let {
-                drawBottomRim(it.copy(alpha = it.alpha * (1f - progress)), radius)
-            }
             finish.ring?.let { drawInnerRing(it, radius) }
         }
 }
@@ -174,17 +176,6 @@ private fun DrawScope.drawTopLight(color: Color, radius: Float) {
     val stroke = 1.dp.toPx()
     drawRoundRect(
         brush = Brush.verticalGradient(listOf(color, Color.Transparent), startY = 0f, endY = size.height * 0.5f),
-        topLeft = Offset(stroke / 2f, stroke / 2f),
-        size = Size(size.width - stroke, size.height - stroke),
-        cornerRadius = CornerRadius((radius - stroke / 2f).coerceAtLeast(0f), (radius - stroke / 2f).coerceAtLeast(0f)),
-        style = Stroke(stroke),
-    )
-}
-
-private fun DrawScope.drawBottomRim(color: Color, radius: Float) {
-    val stroke = 1.5.dp.toPx()
-    drawRoundRect(
-        brush = Brush.verticalGradient(listOf(Color.Transparent, color), startY = size.height * 0.5f, endY = size.height),
         topLeft = Offset(stroke / 2f, stroke / 2f),
         size = Size(size.width - stroke, size.height - stroke),
         cornerRadius = CornerRadius((radius - stroke / 2f).coerceAtLeast(0f), (radius - stroke / 2f).coerceAtLeast(0f)),
@@ -203,7 +194,7 @@ private fun DrawScope.drawInnerRing(color: Color, radius: Float) {
     )
 }
 
-/** 主操作使用主题强调色：浅色蓝底白字，深色浅蓝底深字，表面为柔光立体配方。 */
+/** 主操作使用主题强调色：浅色蓝底白字，深色浅蓝底深字，表面为柔光平面配方。 */
 @Composable
 fun AppButton(
     text: String,
@@ -261,7 +252,7 @@ fun AppButton(
     }
 }
 
-/** 中性柔光次要操作：微渐变灰底 + 发丝描边 + 轻柔影，与主按钮形成明确权重。 */
+/** 中性柔光次要操作：微渐变灰底 + 发丝描边 + 1dp 中性影，与主按钮形成明确权重。 */
 @Composable
 fun AppSecondaryButton(
     text: String,
@@ -317,7 +308,7 @@ fun AppSecondaryButton(
 /**
  * 危险警示按钮 (Rose Soft Raised Pill)
  *
- * 表面处理与主按钮一致（红色微渐变 + 受光 + 暗边 + 红色柔影），取主题 error / onError，深浅色统一处理。
+ * 表面处理与主按钮一致（红色微渐变 + 1dp 受光 + 1dp 中性影），取主题 error / onError，深浅色统一处理。
  */
 @Composable
 fun AppDangerButton(

@@ -77,20 +77,20 @@
   - 页头操作：`AppSecondaryHeader` / `AppHeaderIconButton`
 ## 6. 统一按钮体系与操作规范 (Button System Specification)
 
-全 App 所有页面的按钮必须统一使用封装好的主题色柔光立体胶囊按钮族（位于 `ui/components/button/AppButtons.kt`），**严禁在任何业务界面裸写 Material 3 原生 `Button`、`FilledTonalButton`、`OutlinedButton`**。
+全 App 所有页面的按钮必须统一使用封装好的主题色柔光平面胶囊按钮族（位于 `ui/components/button/AppButtons.kt`），**严禁在任何业务界面裸写 Material 3 原生 `Button`、`FilledTonalButton`、`OutlinedButton`**。
 
 - **三级按钮体系选型准则**：
   1. **主行动按钮 (`AppButton`)**：
      - **视觉形态**：全圆角胶囊 `RoundedCornerShape(50)`，最小高度 `48.dp`；
      - **实色表面**：以 `colorScheme.primary` 为基色；浅色为蓝底白字，深色为浅蓝底深字，文字取 `onPrimary`；
-     - **层次（2026-12-06 定稿「柔光立体」）**：纵向微渐变（顶部略亮、底部略暗）+ 1dp 顶部受光细线 + 1.5dp 底部暗边 + 6dp 同色柔影。按下时柔影收拢至 1dp、受光与暗边同步减弱，并下沉 1dp、缩至 0.985。全部由 `AppButtons.kt` 私有的 `appButtonFinish` 统一绘制，业务页面不要另写一套；
+     - **层次（2026-12-12 定稿「柔光平面」，替换 12-06 的「柔光立体」）**：纵向微渐变（顶部略亮、底部极浅压暗）+ 1dp 顶部受光细线 + 1dp 中性投影（浅色取主题前景色低透明度，深色取纯黑）。**没有底部暗边，也不用品牌色做柔影**——卡片是零阴影实色，按钮带彩色光晕就会浮在卡片之上，所以影必须中性且只有 1dp。按下时投影收拢至 0、受光同步减弱，并缩至 0.985。全部由 `AppButtons.kt` 私有的 `appButtonFinish` 统一绘制，业务页面不要另写一套；
      - **纯净原则（坚决不泛白）**：仍然**禁止**在按钮表面叠加覆盖大面积的半透明白色高光雾层；受光只允许是 `appButtonFinish` 画的那条 1dp 顶部细线，蓝白文字对比必须锋利纯正；
      - **交互触觉**：内置 `pressFeedback` 轻微下压（最多 0.995 缩放 + 1dp 下移），松开平滑恢复，保留 `AppHaptics.tick` 微震动；
      - **状态集成**：直接支持 `loading = true` 与 `icon`；加载时保留操作文字、显示小进度图标并禁用重复提交，预留图标宽度保持尺寸一致，同时提供“处理中”的读屏状态。无需外层手写 `CircularProgressIndicator` 样板代码。
   2. **次要行动按钮 (`AppSecondaryButton`)**：
-     - 采用全圆角胶囊、中性 `surfaceContainerHigh` 微渐变底色（顶部略亮），配 1dp 顶部受光、0.5dp 内侧发丝描边和 3dp 中性柔影，不加彩色渐变边框，用于“取消”、“查看说明”、“返回查询”、“写入 NFC”等次要操作，清爽通透，绝不发灰泛白。
+     - 采用全圆角胶囊、中性 `surfaceContainerHigh` 微渐变底色（顶部略亮），配 1dp 顶部受光、1dp 内侧发丝描边和 1dp 中性影，不加彩色渐变边框，用于“取消”、“查看说明”、“返回查询”、“写入 NFC”等次要操作，清爽通透，绝不发灰泛白。
   3. **危险/破坏性按钮 (`AppDangerButton`)**：
-     - 采用主题 `error` / `onError` 配对，表面处理与主按钮一致（红色微渐变 + 受光 + 暗边 + 红色柔影），用于“删除”、“撤销”、“清空”、“重置”等不可逆高危操作，警示明确、质感高级。
+     - 采用主题 `error` / `onError` 配对，表面处理与主按钮一致（红色微渐变 + 1dp 受光 + 1dp 中性影），用于“删除”、“撤销”、“清空”、“重置”等不可逆高危操作，警示明确、质感高级。
   4. **弹窗按钮配套**：
      - 弹窗内的操作按钮统一使用 `AppDialogPrimaryButton`、`AppDialogSecondaryButton`、`AppDialogDangerButton`，底层已全量委托映射至上述三级胶囊按钮。
      - 注意这三个符号位于同包的 **`ui/components/button/AppDialogButtons.kt`**（不是 `AppButtons.kt`）；`AppButtons.kt` 只放三级胶囊主体与行内危险微胶囊。
@@ -251,7 +251,7 @@ cd apps/android-app && ./gradlew :app:compileDebugKotlin   # 约 20 秒，抓语
 
 **环境与耗时基线**
 
-- JDK 路径已写入用户级环境变量 `JAVA_HOME=D:\My-ruanjian\Android Studio\jbr`，直接 `./gradlew` 即可，不要再手动 `export JAVA_HOME`。
+- JDK：用户级 `JAVA_HOME` 指向的旧路径 `D:\My-ruanjian\Android Studio\jbr` 已于 2026-12-12 失效（Android Studio 改到 `C:\Program Files\Android\Android Studio`，其 `jbr` 是 JDK 25，Gradle 8.14.5 不认，报错只显示一行 `25.0.4`）。本机可用的 JDK 17 在 `C:\Users\25912\.jdks\ms-17.0.18`，编译显式指定：`JAVA_HOME="C:/Users/25912/.jdks/ms-17.0.18" ./gradlew :app:compileDebugKotlin`（冷启动约 2 分 20 秒）。
 - Gradle 已开启 configuration-cache。`compileDebugKotlin` 无改动约 10 秒（全命中缓存），改一个叶子文件约 20 秒，改 `AppViewModel` / `AuthenticatedShell` 这类被大量依赖的中枢文件约 35 秒——这是影响扇出的正常代价，不是配置问题。
 - 命令行的编译只是兜底：在 Android Studio 里改动时 IDE 会实时标红，无需再跑编译。
 

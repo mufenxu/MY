@@ -432,6 +432,7 @@ fun GoogleAccountDeskScreen(
                                     account = account,
                                     busy = busy,
                                     scrollable = false,
+                                    inlineActions = true,
                                     onEdit = { editingAccount = account },
                                     onDelete = { deletingAccount = account },
                                     onToggleArchive = {
