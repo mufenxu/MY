@@ -24,7 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import cn.pxyb.mycontrol.ui.components.button.AppSecondaryButton
+import cn.pxyb.mycontrol.ui.components.button.AppTextAction
 import cn.pxyb.mycontrol.ui.components.layout.NavigationGlass
 import cn.pxyb.mycontrol.ui.theme.Forest
 import cn.pxyb.mycontrol.ui.theme.isAppInDarkTheme
@@ -96,7 +96,7 @@ fun AppToast(
                     modifier = Modifier.weight(1f, fill = false),
                 )
                 if (onRetry != null) {
-                    AppSecondaryButton(text = "重试", onClick = onRetry, compact = true, height = 36.dp)
+                    AppTextAction(text = "重试", onClick = onRetry, color = accentColor)
                 }
                 if (onDismiss != null) {
                     IconButton(onClick = onDismiss) {

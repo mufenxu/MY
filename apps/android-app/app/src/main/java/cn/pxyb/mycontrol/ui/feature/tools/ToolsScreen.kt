@@ -76,6 +76,7 @@ import cn.pxyb.mycontrol.data.TelemetryMetricSummary
 import cn.pxyb.mycontrol.data.TelemetrySeriesPoint
 import cn.pxyb.mycontrol.ui.components.button.AppNotificationButton
 import cn.pxyb.mycontrol.ui.components.button.AppSecondaryButton
+import cn.pxyb.mycontrol.ui.components.button.AppTextAction
 import cn.pxyb.mycontrol.ui.components.dialog.AppConfirmDialog
 import cn.pxyb.mycontrol.ui.components.dialog.AppDialog
 import cn.pxyb.mycontrol.ui.components.display.AppActionRow
@@ -236,11 +237,10 @@ fun ToolsScreen(
                 title = "快捷场景",
                 accent = ColorTokens.Purple.foreground,
                 trailing = {
-                    AppSecondaryButton(
+                    AppTextAction(
                         text = if (enabledRuleCount > 0) "全部 ($enabledRuleCount)" else "全部",
                         onClick = onOpenScenes,
-                        height = 36.dp,
-                        compact = true,
+                        showChevron = true,
                     )
                 },
             )

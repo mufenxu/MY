@@ -2,8 +2,10 @@ package cn.pxyb.mycontrol.ui.components.button
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -15,6 +17,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -43,6 +47,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -64,7 +69,7 @@ import cn.pxyb.mycontrol.ui.components.feedback.AppCircularProgressIndicator
 
 /**
  * 柔光平面表面配方：纵向微渐变（顶部略亮、底部极浅压暗）+ 1dp 顶部受光细线 + 1dp 中性投影。
- * 由 [appButtonFinish] 统一绘制，三级按钮只换配色；按压时投影与受光同步收拢。
+ * 由 [appButtonFinish] 统一绘制，三级按钮只换配色；按压时按钮与投影整体缩放，投影不单独收缩。
  *
  * 2026-12-12 起不再画 1.5dp 底部暗边、也不再用品牌色做柔影：卡片本身是零阴影实色，
  * 按钮带着彩色光晕就会浮在卡片之上，所以改为中性 1dp 影，让按钮落在同一层。
@@ -156,8 +161,8 @@ private fun Modifier.appButtonFinish(
         .graphicsLayer {
             shape = buttonShape
             clip = true
-            // 平面配方只有 1dp 中性影：按下时直接收到 0，配合缩放形成"压实"的手感。
-            shadowElevation = finish.elevation.toPx() * (1f - progress)
+            // 投影跟随按钮整体缩放；按下时不单独收缩，避免影子和按钮边缘错位。
+            shadowElevation = finish.elevation.toPx()
             ambientShadowColor = finish.shadowColor
             spotShadowColor = finish.shadowColor
         }
@@ -302,6 +307,71 @@ fun AppSecondaryButton(
             text, icon, loading,
             if (compact) MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold) else MaterialTheme.typography.labelLarge,
         )
+    }
+}
+
+/**
+ * 行内文字操作 (Quiet Text Action)
+ *
+ * 专用于**自带底色的容器**里的操作：区块标题栏（`AppSectionHeader.trailing`）、工具条、提示条。
+ * 无底色、无描边、无投影，只有文字和一条可选的 `›`，与标题处于同一视觉层。
+ *
+ * 2026-12-12 定：这些位置**不能**用 `AppSecondaryButton`。标题栏自身是 `surfaceContainerHigh`
+ * 的浅色条，次要按钮的白微渐变 + 1dp 受光 + 发丝描边叠在灰条上会变成"带亮边的白块"，
+ * 比标题还抢眼。文字操作的视觉重量接近于零，读起来才是"这一栏的附属动作"。
+ *
+ * 需要"明显是个按钮"时不要退回胶囊，改用 `AppFilterChip`，或把操作挪到卡片正文里。
+ *
+ * @param color 文字与箭头颜色；默认 `onSurfaceVariant`（比标题轻一档），
+ *   放在深色或彩色容器里（如 toast）时传入该容器自己的强调色。
+ */
+@Composable
+fun AppTextAction(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    enabled: Boolean = true,
+    showChevron: Boolean = false,
+) {
+    val haptics = LocalHapticFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val contentColor = if (enabled) color else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+    Row(
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .heightIn(min = 36.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = {
+                    AppHaptics.tick(haptics)
+                    onClick()
+                },
+            )
+            .pressFeedback(interactionSource, pressedScale = 0.96f)
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(
+            text,
+            style = MaterialTheme.typography.labelMedium,
+            color = contentColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (showChevron) {
+            Icon(
+                Icons.Outlined.ChevronRight,
+                contentDescription = null,
+                modifier = Modifier.size(14.dp),
+                tint = contentColor.copy(alpha = 0.7f),
+            )
+        }
     }
 }
 
