@@ -48,14 +48,21 @@ test('validateBaseline 要求每个 code 至少给出一个文件', () => {
   assert.equal(problems.length, 2);
 });
 
-test('extractCodes 只取字面量契约码', () => {
+test('extractCodes 提取对象字面量、HttpError 与 httpError 中的契约码', () => {
   const source = [
     "return fail(res, { status: 404, code: 'ROUTE_NOT_FOUND', message: 'x' });",
-    "if (err.code === 11000) { code: 'DUPLICATE_KEY'; }",
-    "const dynamic = code;",
+    'if (err.code === 11000) { code: "DUPLICATE_KEY"; }',
+    'throw new HttpError(409, "conflict", null, "SESSION_WRITE_CONFLICT");',
+    "throw httpError(404, 'TEMPLATE_NOT_FOUND', 'missing');",
+    'const dynamic = code;',
   ].join('\n');
 
-  assert.deepEqual(extractCodes(source), ['ROUTE_NOT_FOUND', 'DUPLICATE_KEY']);
+  assert.deepEqual(extractCodes(source), [
+    'ROUTE_NOT_FOUND',
+    'DUPLICATE_KEY',
+    'SESSION_WRITE_CONFLICT',
+    'TEMPLATE_NOT_FOUND',
+  ]);
 });
 
 test('scanServiceCodes 全量扫描，基线只放行登记过的文件', () => {

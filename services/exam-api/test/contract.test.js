@@ -91,6 +91,16 @@ test('CastError 映射为 400，不是 500', () => {
     assert.equal(res.body.code, 'INVALID_PARAMETER');
 });
 
+test('entity.too.large 映射为 413 PAYLOAD_TOO_LARGE', () => {
+    const error = new Error('request entity too large');
+    error.type = 'entity.too.large';
+
+    const res = runErrorHandler(error);
+
+    assert.equal(res.statusCode, 413);
+    assert.equal(res.body.code, 'PAYLOAD_TOO_LARGE');
+});
+
 test('5xx 不回传原始 error.message', () => {
     const error = new Error('connect ECONNREFUSED 10.0.0.7:27017');
 

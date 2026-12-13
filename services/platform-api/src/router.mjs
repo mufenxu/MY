@@ -258,58 +258,10 @@ function rejectReadOnlyWrite(res) {
   });
 }
 
-export function createCoreWebApp({ coreApp, staticPath }) {
-  const app = express();
-  app.disable('x-powered-by');
-  app.use((req, res, next) => {
-    res.setHeader(
-      'Content-Security-Policy',
-      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
-      + "font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; "
-      + "object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'",
-    );
-    next();
-  });
-  app.use((req, res, next) => {
-    if (/^\/(api(?:\/|$)|uploads(?:\/|$)|public(?:\/|$)|health$)/.test(req.path)) {
-      return coreApp(req, res);
-    }
-    return next();
-  });
-
-  if (staticPath && fs.existsSync(staticPath)) {
-    app.use(express.static(staticPath, {
-      index: false,
-      dotfiles: 'deny',
-      setHeaders(res, filePath) {
-        res.setHeader('X-Content-Type-Options', 'nosniff');
-        res.setHeader('X-Frame-Options', 'DENY');
-        if (filePath.endsWith('.html') || filePath.endsWith('version.json')) {
-          res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-        } else if (isHashedStaticAsset(filePath)) {
-          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
-        } else {
-          res.setHeader('Cache-Control', 'no-cache');
-        }
-      },
-    }));
-    app.get('*splat', (req, res, next) => {
-      if (!req.accepts('html') || req.path.includes('.')) return next();
-      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-      return res.sendFile(path.join(staticPath, 'index.html'));
-    });
-  }
-
-  app.use((req, res) => {
-    writeError(res, { status: 404, code: 'NOT_FOUND' });
-  });
-  return app;
-}
-
-// 官网 index.html 里有一段必须在首帧前执行的内联主题脚本。CSP 不放开
-// 'unsafe-inline'，而是对实际要下发的那份 HTML 里的内联脚本逐段算 sha256，
+// 官网 index.html 里如存在内联脚本，CSP 不放开 'unsafe-inline'，
+// 而是对实际要下发的那份 HTML 里的内联脚本逐段算 sha256，
 // 这样脚本内容改了哈希也会跟着变，不需要手工同步。
-export function inlineScriptCspHashes(html) {
+function inlineScriptCspHashes(html) {
   const hashes = [];
   const pattern = /<script\b(?![^>]*\bsrc\s*=)[^>]*>([\s\S]*?)<\/script>/gi;
   for (const match of String(html || '').matchAll(pattern)) {

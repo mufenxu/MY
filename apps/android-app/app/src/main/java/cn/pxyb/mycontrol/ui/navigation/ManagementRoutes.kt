@@ -1,9 +1,7 @@
 package cn.pxyb.mycontrol.ui.navigation
 
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.semantics.role
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import cn.pxyb.mycontrol.ui.feature.envreference.EnvReferenceScreen

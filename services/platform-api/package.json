@@ -6,15 +6,21 @@
   "type": "module",
   "scripts": {
     "start": "node src/server.mjs",
+    "lint": "eslint .",
     "test": "node --test",
-    "check": "node scripts/check-syntax.mjs && npm test"
+    "check": "npm run lint && node ../../scripts/checks/check-js-syntax.mjs src && npm test"
   },
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=20.11.0"
   },
   "dependencies": {
     "@my-platform/platform-auth": "file:../../packages/platform-auth",
     "express": "^5.1.0",
     "http-proxy": "^1.18.1"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "eslint": "^9.39.5",
+    "globals": "^16.5.0"
   }
 }

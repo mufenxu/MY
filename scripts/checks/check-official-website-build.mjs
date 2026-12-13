@@ -33,17 +33,22 @@ function assertIsolatedAssets(html, label) {
   }
 }
 
+function assertCspClean(html, label) {
+  assert.doesNotMatch(html, /<style\b/i, `${label} must not ship <style> blocks under CSP style-src self`);
+  assert.doesNotMatch(html, /\sstyle\s*=/i, `${label} must not ship inline style attributes under CSP style-src self`);
+  assert.doesNotMatch(html, /\son[a-z]+\s*=/i, `${label} must not ship inline event handlers under CSP script-src self`);
+}
+
 assert.match(index, icpLinkPattern, 'official website footer must link the ICP record to the MIIT filing system');
 assertIsolatedAssets(index, 'official website');
-assertIsolatedAssets(fs.readFileSync(courseIndexPath, 'utf8'), 'course site');
+const courseIndex = fs.readFileSync(courseIndexPath, 'utf8');
+assertIsolatedAssets(courseIndex, 'course site');
 
 // 官网 CSP 是 `style-src 'self'` 且没有 'unsafe-inline'：内联 style 属性、<style> 块、
 // 内联事件属性都会被浏览器直接拒绝。构建产物里出现任何一个都是线上白屏，这里卡死。
-const courseIndex = fs.readFileSync(courseIndexPath, 'utf8');
 assert.match(courseIndex, icpLinkPattern, 'course site footer must link the ICP record to the MIIT filing system');
-assert.doesNotMatch(courseIndex, /<style\b/i, 'course site must not ship <style> blocks under CSP style-src self');
-assert.doesNotMatch(courseIndex, /\sstyle\s*=/i, 'course site must not ship inline style attributes under CSP style-src self');
-assert.doesNotMatch(courseIndex, /\son[a-z]+\s*=/i, 'course site must not ship inline event handlers under CSP script-src self');
+assertCspClean(index, 'official website');
+assertCspClean(courseIndex, 'course site');
 
 const scannableFiles = fs.readdirSync(distPath, { recursive: true })
   .map((entry) => path.join(distPath, entry))

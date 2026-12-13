@@ -1,6 +1,7 @@
 import { api, StudyReport } from '../../../services/api';
 import { buildPageUrl, promptLogin } from '../../../utils/auth';
 import { getNavBarInfo } from '../../../utils/nav';
+import { ROUTES } from '../../../utils/routes';
 
 type TrendItem = {
     date: string;
@@ -41,7 +42,7 @@ Page({
         if (!api.isLoggedIn()) {
             await promptLogin({
                 message: '登录后才能查看学习报告，是否前往登录？',
-                nextUrl: buildPageUrl('/subpackages/user/study-report/study-report'),
+                nextUrl: buildPageUrl(ROUTES.STUDY_REPORT),
             });
             this.setData({ loading: false });
             return;

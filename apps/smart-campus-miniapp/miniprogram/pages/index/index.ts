@@ -268,7 +268,7 @@ Page({
   },
 
   onGoDailyNews() {
-    this._throttledNavigate('/pages/daily-news/index')
+    this._throttledNavigate(constants.ROUTES.DAILY_NEWS)
   },
 
 
@@ -295,7 +295,7 @@ Page({
 
     // 跳转到自定义的扫码页面
     wx.navigateTo({
-      url: '/pages/scan/index',
+      url: constants.ROUTES.SCAN,
       fail: (err) => logger.error('Navigate to custom scan page failed', err, 'IndexPage')
     });
   },

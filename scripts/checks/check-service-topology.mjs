@@ -32,6 +32,7 @@ export function inspectTopology({
   envExample,
   ciWorkflow,
   runtimeSources,
+  notificationConfig = '',
 }) {
   const errors = [];
   if (topology.schemaVersion !== 1 || !Array.isArray(topology.services)) {
@@ -86,6 +87,43 @@ export function inspectTopology({
   for (const [file, source] of Object.entries(runtimeSources)) {
     if (forbiddenRuntimeDomain.test(source)) errors.push(`${file}: runtime code depends on a legacy public domain`);
   }
+
+  const serviceIds = new Set(topology.services.map((service) => service.id));
+  const allowedAuthModes = new Set(['signed-hmac', 'scoped-api-key']);
+  if (!Array.isArray(topology.internalCalls) || topology.internalCalls.length === 0) {
+    errors.push('config/service-topology.json must declare internalCalls');
+  } else {
+    const seenEdges = new Set();
+    for (const edge of topology.internalCalls) {
+      if (!edge || typeof edge.caller !== 'string' || !edge.caller.trim()) {
+        errors.push('internalCalls entry is missing caller');
+        continue;
+      }
+      if (!serviceIds.has(edge.target)) {
+        errors.push(`internalCalls target "${edge.target}" is not declared in topology.services`);
+      }
+      if (!allowedAuthModes.has(edge.auth)) {
+        errors.push(`internalCalls ${edge.caller} -> ${edge.target} uses unsupported auth "${edge.auth}"`);
+      }
+      const key = `${edge.caller}->${edge.target}`;
+      if (seenEdges.has(key)) {
+        errors.push(`internalCalls contains duplicate edge ${key}`);
+      }
+      seenEdges.add(key);
+    }
+
+    if (notificationConfig) {
+      const defaultCallersMatch = notificationConfig.match(/value\s*\|\|\s*["']([^"']+)["']/);
+      const defaultCallers = new Set(
+        (defaultCallersMatch?.[1] || '').split(',').map((item) => item.trim()).filter(Boolean),
+      );
+      for (const edge of topology.internalCalls) {
+        if (edge.target === 'notify' && edge.auth === 'signed-hmac' && !defaultCallers.has(edge.caller)) {
+          errors.push(`notification-service default allowed callers does not include "${edge.caller}" declared in internalCalls`);
+        }
+      }
+    }
+  }
   return errors;
 }
 
@@ -106,6 +144,7 @@ export function loadWorkspaceInputs(workspaceRoot = root) {
       'services/core-api/services/settingsService.js',
       'services/core-api/services/todoReminder.js',
     ].map((relativePath) => [relativePath, read(relativePath)])),
+    notificationConfig: read('services/notification-service/src/config.js'),
   };
 }
 

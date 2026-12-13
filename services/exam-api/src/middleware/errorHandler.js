@@ -4,10 +4,9 @@
  */
 const { AppError } = require('../utils/errors');
 const logger = require('../config/logger');
-const contract = require('../../../../packages/api-contract');
+const contract = require('@my-platform/api-contract');
 const { fail, codeForStatus } = require('../utils/respond');
 
-// eslint-disable-next-line no-unused-vars
 function errorHandler(err, req, res, next) {
     // 默认值
     let statusCode = Number(err.statusCode || err.status) || 500;
@@ -42,22 +41,27 @@ function errorHandler(err, req, res, next) {
         message = field ? `数据重复: ${field} 已存在` : '数据已存在，不能重复创建。';
     }
 
-    // JSON 解析错误
+    // JSON 解析错误 / 请求体过大
     if (err.type === 'entity.parse.failed') {
         statusCode = 400;
         code = 'INVALID_JSON';
         message = '请求体 JSON 格式无效';
+    } else if (err.type === 'entity.too.large') {
+        statusCode = 413;
+        code = 'PAYLOAD_TOO_LARGE';
+        message = '提交的内容过大。';
     }
 
     if (!code) code = codeForStatus(statusCode);
+    const registry = contract.getErrorCode(code);
 
     // 非预期错误（编程错误）：只留日志，不把原文交给客户端
     if (!(err instanceof AppError) && statusCode >= 500) {
         logger.error({ err, method: req.method, url: req.originalUrl, requestId: req.id }, '未预期的服务器错误');
-        message = '服务器内部错误';
+        message = (registry && registry.zh) || '服务器内部错误，请稍后重试。';
         details = null;
     } else if (statusCode >= 500) {
-        message = '服务器内部错误';
+        message = (registry && registry.zh) || '服务器内部错误，请稍后重试。';
         details = null;
     }
 

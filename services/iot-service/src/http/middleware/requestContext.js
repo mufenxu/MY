@@ -1,12 +1,19 @@
 const crypto = require('crypto');
 
 const STATUS_ERROR_CODES = {
-  400: 'BAD_REQUEST',
+  400: 'INVALID_PARAMETER',
   401: 'UNAUTHORIZED',
   403: 'FORBIDDEN',
   404: 'NOT_FOUND',
+  405: 'METHOD_NOT_ALLOWED',
+  409: 'CONFLICT',
+  413: 'PAYLOAD_TOO_LARGE',
+  415: 'UNSUPPORTED_MEDIA_TYPE',
   429: 'RATE_LIMITED',
-  500: 'INTERNAL_ERROR'
+  500: 'INTERNAL_ERROR',
+  502: 'UPSTREAM_FAILED',
+  503: 'SERVICE_UNAVAILABLE',
+  504: 'GATEWAY_TIMEOUT'
 };
 
 const INTERNAL_ERROR_MESSAGE = '服务器内部错误，请稍后重试。';
@@ -35,7 +42,7 @@ function normalizeErrorCode(statusCode, code) {
     return incoming;
   }
 
-  return STATUS_ERROR_CODES[statusCode] || 'REQUEST_FAILED';
+  return STATUS_ERROR_CODES[statusCode] || (statusCode >= 500 ? 'INTERNAL_ERROR' : 'INVALID_PARAMETER');
 }
 
 function getPublicErrorMessage(statusCode, message) {
@@ -86,9 +93,13 @@ function attachRequestContext(req, res, next) {
         : normalizeErrorCode(statusCode, body.code);
       res.locals.errorCode = code;
 
+      const message = getPublicErrorMessage(statusCode, body.error);
       return originalJson({
+        ok: false,
+        success: false,
         ...body,
-        error: getPublicErrorMessage(statusCode, body.error),
+        error: message,
+        message: body.message || message,
         code,
         requestId: body.requestId || req.id
       });

@@ -1,3 +1,5 @@
+import { getMiniProgramEnvVersion } from './config'
+
 type RoleName = 'guest' | 'user' | 'admin' | 'super_admin'
 
 interface FeatureVisibilityItem {
@@ -39,15 +41,6 @@ const FEATURE_FIELD_MAP = [
   { key: 'daily_news', field: 'canViewDailyNews' },
   { key: 'course_order', field: 'canViewCourseOrder' },
 ]
-
-export function getMiniProgramEnvVersion(): string {
-  try {
-    const info = (wx as any).getAccountInfoSync ? (wx as any).getAccountInfoSync() : null
-    return (info && info.miniProgram && info.miniProgram.envVersion) || 'develop'
-  } catch (err) {
-    return 'develop'
-  }
-}
 
 export function getBaseFeatureVisibilityFlags(context: BaseFeatureFlagsContext): Record<string, boolean> {
   const { loggedIn, isSuperAdmin } = context

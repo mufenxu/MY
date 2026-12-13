@@ -4,9 +4,6 @@ const SAFE_ID = /^[A-Za-z0-9_-]+$/;
 const DEFAULT_MIN_LABEL = 1;
 const DEFAULT_MAX_LABEL = 45;
 
-export const LIBRARY_SEAT_WAITLIST_DEFAULT_MIN_LABEL = DEFAULT_MIN_LABEL;
-export const LIBRARY_SEAT_WAITLIST_DEFAULT_MAX_LABEL = DEFAULT_MAX_LABEL;
-
 function fail(message, code = "INVALID_LIBRARY_SEAT_WAITLIST") {
   const error = new Error(message);
   error.status = 400;

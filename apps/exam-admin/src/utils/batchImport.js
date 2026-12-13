@@ -1,4 +1,3 @@
-/* global Worker */
 /**
  * 批量导入题目工具模块（ESM 版）
  * 从 batch-import-utils.js 全局 IIFE 迁移为 ES Module。

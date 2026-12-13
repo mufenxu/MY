@@ -51,12 +51,6 @@ class PlatformApi(
 
     suspend fun resourceExpiries(): List<ResourceExpiry> = workspace.resourceExpiries()
 
-    suspend fun appNotifications(
-        limit: Int = 50,
-        cursor: String? = null,
-        unreadOnly: Boolean = false,
-    ): AppNotificationPage = notifications.list(limit, cursor, unreadOnly)
-
     suspend fun allAppNotifications(maxItems: Int = 200): List<AppAlertRecord> =
         notifications.listAll(maxItems)
 

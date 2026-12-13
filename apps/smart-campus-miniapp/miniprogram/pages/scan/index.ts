@@ -1,5 +1,6 @@
 import * as logger from '../../utils/logger'
 import request from '../../utils/request'
+import { ROUTES } from '../../utils/constants'
 
 Page({
   _cameraInitTimer: null as number | null,
@@ -124,7 +125,7 @@ Page({
       
       if (scanRes && scanRes.success) {
         const appName = scanRes.appName || '未知应用';
-        const url = `/pages/auth/scan-confirm/scan-confirm?t=${qrToken}&n=${encodeURIComponent(appName)}`;
+        const url = `${ROUTES.SCAN_CONFIRM}?t=${qrToken}&n=${encodeURIComponent(appName)}`;
         wx.redirectTo({
           url,
           fail: (err) => {

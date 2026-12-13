@@ -12,8 +12,8 @@
             @mouseleave="activeIndex = -1">
             <defs>
                 <linearGradient :id="gradientId" x1="0" x2="0" y1="0" y2="1">
-                    <stop offset="0%" stop-color="#1b6ef3" stop-opacity="0.24" />
-                    <stop offset="100%" stop-color="#1b6ef3" stop-opacity="0" />
+                    <stop offset="0%" class="mini-line-chart__gradient-start" />
+                    <stop offset="100%" class="mini-line-chart__gradient-end" />
                 </linearGradient>
             </defs>
 
@@ -84,6 +84,10 @@
     </div>
 </template>
 
+<script>
+let chartGradientCounter = 0;
+</script>
+
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 
@@ -100,7 +104,7 @@ const chartEl = ref(null);
 const measuredWidth = ref(640);
 const activeIndex = ref(-1);
 const padding = { top: 18, right: 28, bottom: 34, left: 46 };
-const gradientId = `chart-fill-${Math.random().toString(36).slice(2)}`;
+const gradientId = `chart-fill-${++chartGradientCounter}`;
 let resizeObserver = null;
 let removeResizeFallback = null;
 
@@ -229,20 +233,30 @@ const visibleLabelPoints = computed(() => points.value.filter((point, index) => 
     cursor: crosshair;
 }
 
+.mini-line-chart__gradient-start {
+    stop-color: var(--blue, #236de9);
+    stop-opacity: 0.24;
+}
+
+.mini-line-chart__gradient-end {
+    stop-color: var(--blue, #236de9);
+    stop-opacity: 0;
+}
+
 .mini-line-chart__grid line {
-    stroke: #e0e6ed;
+    stroke: var(--line-strong, rgba(46, 58, 62, 0.11));
     stroke-dasharray: 4 6;
 }
 
 .mini-line-chart__axis-labels text {
-    fill: #8b98aa;
+    fill: var(--ink-soft, #5f6b70);
     font-size: 11px;
     font-weight: 650;
 }
 
 .mini-line-chart__line {
     fill: none;
-    stroke: #1b6ef3;
+    stroke: var(--blue, #236de9);
     stroke-width: 3;
     stroke-linecap: round;
     stroke-linejoin: round;
@@ -253,8 +267,8 @@ const visibleLabelPoints = computed(() => points.value.filter((point, index) => 
 }
 
 .mini-line-chart__point circle {
-    fill: #fff;
-    stroke: #1b6ef3;
+    fill: var(--surface-solid, #fbfcfc);
+    stroke: var(--blue, #236de9);
     stroke-width: 2;
 }
 
@@ -263,41 +277,43 @@ const visibleLabelPoints = computed(() => points.value.filter((point, index) => 
 }
 
 .mini-line-chart__active line {
-    stroke: rgba(27, 110, 243, 0.22);
+    stroke: var(--blue-glow, rgba(35, 109, 233, 0.22));
     stroke-width: 1.5;
     stroke-dasharray: 5 5;
 }
 
 .mini-line-chart__active circle {
-    fill: #1b6ef3;
-    stroke: #fff;
+    fill: var(--blue, #236de9);
+    stroke: var(--surface-solid, #fbfcfc);
     stroke-width: 3;
 }
 
 .mini-line-chart__active rect {
-    fill: rgba(15, 23, 42, 0.9);
-    filter: drop-shadow(0 8px 18px rgba(15, 23, 42, 0.18));
+    fill: var(--plate-bg, rgba(21, 24, 26, 0.9));
+    stroke: var(--plate-line, rgba(255, 255, 255, 0.1));
+    stroke-width: 1;
+    filter: drop-shadow(0 8px 18px rgba(15, 23, 42, 0.22));
 }
 
 .mini-line-chart__active text {
-    fill: #dbeafe;
+    fill: var(--plate-soft, rgba(255, 255, 255, 0.72));
     font-size: 11px;
     font-weight: 700;
 }
 
 .mini-line-chart__active .mini-line-chart__tooltip-value {
-    fill: #fff;
+    fill: var(--plate-ink, #f2f5f4);
     font-size: 14px;
     font-weight: 850;
 }
 
 .mini-line-chart__labels text {
-    fill: #687281;
+    fill: var(--ink-muted, #596368);
     font-size: 12px;
 }
 
 .mini-line-chart__empty {
-    fill: #8a94a6;
+    fill: var(--ink-soft, #5f6b70);
     font-size: 14px;
     font-weight: 700;
 }

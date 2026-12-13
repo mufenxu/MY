@@ -22,11 +22,11 @@ import {
   Upload,
   UserRound,
   X,
-  XCircle,
   Zap,
 } from 'lucide-react';
 import { requestJson } from './api.js';
 import NotificationApiAccess from './NotificationApiAccess.jsx';
+import { formatDateTime as formatSharedDateTime } from './shared.jsx';
 import { ConfirmDialog, SegmentedTabs, SelectControl } from './UiControls.jsx';
 
 const STATUS_OPTIONS = [
@@ -112,11 +112,7 @@ function roleAtLeast(role, required) {
   return ({ viewer: 1, operator: 2, super_admin: 3 }[role] || 0) >= ({ viewer: 1, operator: 2, super_admin: 3 }[required] || 0);
 }
 
-function formatDateTime(value) {
-  if (!value) return '--';
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? '--' : date.toLocaleString('zh-CN', { hour12: false });
-}
+const formatDateTime = (value) => formatSharedDateTime(value, { fallback: '--', full: true });
 
 function callerLabel(value) {
   return {

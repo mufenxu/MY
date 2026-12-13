@@ -5,7 +5,6 @@
  * 不依赖事务（core-api 连的是单机 MongoDB，没有 replicaSet）。
  */
 const crypto = require('crypto');
-const mongoose = require('mongoose');
 
 const CardSecret = require('../models/CardSecret');
 const CardSecretBatch = require('../models/CardSecretBatch');

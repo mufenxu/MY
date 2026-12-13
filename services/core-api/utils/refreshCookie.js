@@ -137,11 +137,6 @@ function setWebAdminCookies(res, { accessToken, refreshToken }) {
     return setCsrfCookie(res);
 }
 
-function clearRefreshCookie(res) {
-    const { maxAge: _maxAge, ...options } = cookieOptions();
-    res.clearCookie(REFRESH_COOKIE_NAME, options);
-}
-
 function clearWebAdminCookies(res) {
     const { maxAge: _accessMaxAge, ...accessOptions } = cookieOptions({ maxAge: ACCESS_COOKIE_MAX_AGE_MS });
     const { maxAge: _refreshMaxAge, ...refreshOptions } = cookieOptions();
@@ -154,9 +149,7 @@ function clearWebAdminCookies(res) {
 module.exports = {
     ACCESS_COOKIE_NAME,
     CSRF_COOKIE_NAME,
-    CSRF_HEADER_NAME,
     REFRESH_COOKIE_NAME,
-    clearRefreshCookie,
     clearWebAdminCookies,
     hasValidCsrfToken,
     isTrustedWebAdminOrigin,
@@ -166,7 +159,5 @@ module.exports = {
     readCsrfCookie,
     readRefreshCookie,
     requireWebCsrf,
-    setAccessCookie,
-    setRefreshCookie,
     setWebAdminCookies
 };

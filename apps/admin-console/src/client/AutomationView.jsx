@@ -18,6 +18,7 @@ import {
 import { requestJson } from './api.js';
 import { isPlainInternalNavigation } from './navigation.js';
 import { EmptyState, StatusTag } from './Pearl.jsx';
+import { formatCheckedAt, formatDateTime } from './shared.jsx';
 
 const CT8_API_BASE = '/apps/core/api/ct8';
 const AUTOMATION_ENDPOINTS = Object.freeze({
@@ -35,20 +36,6 @@ const STATE_META = {
   idle: { label: '未启用', className: 'unmonitored' },
 };
 const CAPABILITY_TONE = { blue: 'info', cyan: 'info', purple: 'violet', green: 'ok' };
-
-function formatCheckedAt(value) {
-  if (!value) return '尚未检查';
-  return new Intl.DateTimeFormat('zh-CN', {
-    hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
-  }).format(new Date(value));
-}
-
-function formatDateTime(value) {
-  if (!value) return '暂无';
-  return new Intl.DateTimeFormat('zh-CN', {
-    month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
-  }).format(new Date(value));
-}
 
 function formatCount(value) {
   return Number.isFinite(Number(value)) ? String(Number(value)) : '--';

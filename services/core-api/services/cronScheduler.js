@@ -25,7 +25,7 @@ const TASKS = {
         name: '待办事项提醒'
     },
     'ct8_task': {
-        handler: async (isManual) => {
+        handler: async () => {
             const githubService = require('./githubService');
             // CT8 触发不需要特定 IP，只要不为空或者 mock 一个。
             // 移除 trigger_type，因为 GitHub 工作流未定义该 input 会导致 422 错误

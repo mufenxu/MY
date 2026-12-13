@@ -302,7 +302,7 @@ export async function handleLibroomRoutes(req, res, url, {
         const records = await getMyReservationRecords(client, { limit: 50 }).catch(() => []);
         result = records.find(matchesTarget);
         if (!result) {
-          throw new HttpError(409, "原预约已取消，学校尚未确认新预约结果。请先查看官方预约记录。", null, "LIBROOM_SUBMISSION_UNKNOWN");
+          throw new HttpError(409, "原预约已取消，学校尚未确认新预约结果。请先查看官方预约记录。", null, "LIBROOM_RESCHEDULE_SUBMISSION_UNKNOWN");
         }
       } else {
         logger.warn("audit_libroom_reschedule_partial_failure", {

@@ -67,3 +67,29 @@ export function ensureUiPreviewSession(session) {
         isWechatBound: true,
     }, 'admin');
 }
+
+export function createLazyMockApi(loadFactory, options) {
+    let instancePromise = null;
+    const resolveInstance = () => {
+        if (!instancePromise) {
+            instancePromise = Promise.resolve()
+                .then(() => loadFactory())
+                .then((factory) => factory(options));
+        }
+        return instancePromise;
+    };
+
+    return new Proxy({}, {
+        get(_target, prop) {
+            if (prop === 'then') return undefined;
+            return async (...args) => {
+                const api = await resolveInstance();
+                const fn = api[prop];
+                if (typeof fn !== 'function') {
+                    throw new TypeError(`Mock API method "${String(prop)}" is not a function`);
+                }
+                return fn.apply(api, args);
+            };
+        },
+    });
+}

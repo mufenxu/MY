@@ -1,10 +1,6 @@
 import { reactive } from 'vue';
 import { ElMessage } from 'element-plus';
-
-function readFlag(source) {
-    if (source && typeof source === 'object' && 'value' in source) return Boolean(source.value);
-    return Boolean(source);
-}
+import { readFlag } from '@/features/shared/readFlag';
 
 export function usePersonalCategories({
     adminApi,

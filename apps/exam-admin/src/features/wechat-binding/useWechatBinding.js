@@ -2,11 +2,7 @@ import { nextTick, reactive } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { fetchWithTimeout as platformFetchWithTimeout } from '@/utils/runtime';
 import { createSequentialPoller as defaultPollerFactory } from '@/utils/sequentialPoller';
-
-function readFlag(source) {
-    if (source && typeof source === 'object' && 'value' in source) return Boolean(source.value);
-    return Boolean(source);
-}
+import { readFlag } from '@/features/shared/readFlag';
 
 /**
  * 微信扫码绑定域：二维码创建、状态轮询、绑定与解绑。
@@ -214,6 +210,8 @@ export function useWechatBinding({
             if (res.data.code === 0) {
                 message.success('解绑成功');
                 refreshUserInfo();
+            } else {
+                message.error(res.data.message || '解绑失败');
             }
         } catch (err) {
             if (err !== 'cancel') {

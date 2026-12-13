@@ -167,7 +167,11 @@ const CardSecrets = () => {
     }, [query]);
 
     useEffect(() => {
-        fetchBatches();
+        let cancelled = false;
+        Promise.resolve().then(() => {
+            if (!cancelled) void fetchBatches();
+        });
+        return () => { cancelled = true; };
     }, [fetchBatches]);
 
     const fetchCategories = useCallback(async () => {
@@ -180,46 +184,56 @@ const CardSecrets = () => {
     }, []);
 
     useEffect(() => {
-        fetchCategories();
+        let cancelled = false;
+        Promise.resolve().then(() => {
+            if (!cancelled) void fetchCategories();
+        });
+        return () => { cancelled = true; };
     }, [fetchCategories]);
 
     // ===== 详情：批次信息 + 卡密分页 =====
     useEffect(() => {
         if (!detailBatchId) return undefined;
         let cancelled = false;
-        setDetailLoading(true);
-        api.get(`/v1/card-secrets/batches/${detailBatchId}`)
-            .then((res) => {
-                if (!cancelled && (res.data.ok || res.data.code === 200)) {
-                    setDetail(res.data.data || null);
-                }
-            })
-            .catch((error) => {
-                if (!cancelled) message.error(error?.response?.data?.message || '批次详情加载失败');
-            })
-            .finally(() => {
-                if (!cancelled) setDetailLoading(false);
-            });
+        Promise.resolve().then(() => {
+            if (cancelled) return;
+            setDetailLoading(true);
+            api.get(`/v1/card-secrets/batches/${detailBatchId}`)
+                .then((res) => {
+                    if (!cancelled && (res.data.ok || res.data.code === 200)) {
+                        setDetail(res.data.data || null);
+                    }
+                })
+                .catch((error) => {
+                    if (!cancelled) message.error(error?.response?.data?.message || '批次详情加载失败');
+                })
+                .finally(() => {
+                    if (!cancelled) setDetailLoading(false);
+                });
+        });
         return () => { cancelled = true; };
     }, [detailBatchId, refreshKey]);
 
     useEffect(() => {
         if (!detailBatchId) return undefined;
         let cancelled = false;
-        setCodesLoading(true);
-        api.get('/v1/card-secrets', { params: { ...codeQuery, batchId: detailBatchId } })
-            .then((res) => {
-                if (!cancelled && (res.data.ok || res.data.code === 200)) {
-                    setCodes(res.data.data?.list || []);
-                    setCodesTotal(res.data.data?.total || 0);
-                }
-            })
-            .catch((error) => {
-                if (!cancelled) message.error(error?.response?.data?.message || '卡密列表加载失败');
-            })
-            .finally(() => {
-                if (!cancelled) setCodesLoading(false);
-            });
+        Promise.resolve().then(() => {
+            if (cancelled) return;
+            setCodesLoading(true);
+            api.get('/v1/card-secrets', { params: { ...codeQuery, batchId: detailBatchId } })
+                .then((res) => {
+                    if (!cancelled && (res.data.ok || res.data.code === 200)) {
+                        setCodes(res.data.data?.list || []);
+                        setCodesTotal(res.data.data?.total || 0);
+                    }
+                })
+                .catch((error) => {
+                    if (!cancelled) message.error(error?.response?.data?.message || '卡密列表加载失败');
+                })
+                .finally(() => {
+                    if (!cancelled) setCodesLoading(false);
+                });
+        });
         return () => { cancelled = true; };
     }, [detailBatchId, codeQuery, refreshKey]);
 

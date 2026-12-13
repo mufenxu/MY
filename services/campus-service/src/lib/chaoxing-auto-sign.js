@@ -1,7 +1,7 @@
 const TIME_ZONE = "Asia/Shanghai";
 const TIME_PATTERN = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
-export const CHAOXING_AUTO_SIGN_MAX_TIMES = 12;
+const CHAOXING_AUTO_SIGN_MAX_TIMES = 12;
 
 function fail(message, code = "CHAOXING_AUTO_SIGN_INVALID") {
   const error = new Error(message);
@@ -20,7 +20,7 @@ function finiteNumber(value) {
 }
 
 // Fixed clock times are stored as Asia/Shanghai wall-clock values so they survive DST-free 中国时区 changes.
-export function chaoxingAutoSignLocalTime(now = new Date()) {
+function chaoxingAutoSignLocalTime(now = new Date()) {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: TIME_ZONE,
     year: "numeric",
@@ -82,11 +82,6 @@ export function normalizeChaoxingAutoSignCourse(value) {
     throw fail("签到课程信息无效，请重新选择课程。", "CHAOXING_AUTO_SIGN_COURSE_INVALID");
   }
   return { courseId, classId, name: trimmed(value.name, 120) };
-}
-
-export function chaoxingAutoSignRunKey(now = new Date()) {
-  const current = chaoxingAutoSignLocalTime(now);
-  return `${current.date}|${current.time}`;
 }
 
 export function chaoxingAutoSignRunPlan(row, now = new Date()) {

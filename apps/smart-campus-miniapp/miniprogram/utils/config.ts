@@ -1,32 +1,29 @@
 // 配置文件
-type RuntimeEnv = 'develop' | 'trial' | 'release'
+export type RuntimeEnv = 'develop' | 'trial' | 'release'
 
 interface RuntimeConfig {
   apiBaseUrl: string
-  libroomBaseUrl: string
   tempHumidityBaseUrl: string
 }
 
 const DEFAULT_API_BASE_URL = 'https://pxyb.cn/api/core'
-const DEFAULT_LIBROOM_BASE_URL = 'https://pxyb.cn/api/campus'
 const DEFAULT_TEMP_HUMIDITY_BASE_URL = 'https://pxyb.cn/api/iot'
 
+// 开发版本地调试可在调试器里执行：
+// wx.setStorageSync('dev_api_base_url', 'http://localhost:3045')
 const DEV_API_OVERRIDE_KEY = 'dev_api_base_url'
 
 const CONFIG_BY_ENV: Record<RuntimeEnv, RuntimeConfig> = {
   develop: {
     apiBaseUrl: DEFAULT_API_BASE_URL,
-    libroomBaseUrl: DEFAULT_LIBROOM_BASE_URL,
     tempHumidityBaseUrl: DEFAULT_TEMP_HUMIDITY_BASE_URL,
   },
   trial: {
     apiBaseUrl: DEFAULT_API_BASE_URL,
-    libroomBaseUrl: DEFAULT_LIBROOM_BASE_URL,
     tempHumidityBaseUrl: DEFAULT_TEMP_HUMIDITY_BASE_URL,
   },
   release: {
     apiBaseUrl: DEFAULT_API_BASE_URL,
-    libroomBaseUrl: DEFAULT_LIBROOM_BASE_URL,
     tempHumidityBaseUrl: DEFAULT_TEMP_HUMIDITY_BASE_URL,
   },
 }
@@ -39,7 +36,7 @@ function joinUrl(baseUrl: string, path: string): string {
   return `${normalizeBaseUrl(baseUrl)}${path.startsWith('/') ? path : `/${path}`}`
 }
 
-function detectRuntimeEnv(): RuntimeEnv {
+export function getMiniProgramEnvVersion(fallback: RuntimeEnv = 'develop'): RuntimeEnv {
   try {
     const info = (wx as any).getAccountInfoSync && (wx as any).getAccountInfoSync()
     const env = info && info.miniProgram && info.miniProgram.envVersion
@@ -49,7 +46,7 @@ function detectRuntimeEnv(): RuntimeEnv {
   } catch (err) {
     // ignore
   }
-  return 'release'
+  return fallback
 }
 
 function readDevelopOverride(env: RuntimeEnv, fallback: string): string {
@@ -67,36 +64,21 @@ function readDevelopOverride(env: RuntimeEnv, fallback: string): string {
   return fallback
 }
 
-export const CURRENT_ENV: RuntimeEnv = detectRuntimeEnv()
+const CURRENT_ENV: RuntimeEnv = getMiniProgramEnvVersion('release')
 
-export const APP_CONFIG: RuntimeConfig = {
+const APP_CONFIG: RuntimeConfig = {
   ...CONFIG_BY_ENV[CURRENT_ENV],
   apiBaseUrl: readDevelopOverride(CURRENT_ENV, CONFIG_BY_ENV[CURRENT_ENV].apiBaseUrl),
 }
 
-export const API_BASE_URL = normalizeBaseUrl(APP_CONFIG.apiBaseUrl)
+const API_BASE_URL = normalizeBaseUrl(APP_CONFIG.apiBaseUrl)
 export const API_PREFIX = joinUrl(API_BASE_URL, '/api')
-
-// 开发版本地调试可在调试器里执行：
-// wx.setStorageSync('dev_api_base_url', 'http://localhost:3045')
-export const DEV_CONFIG_KEYS = {
-  API_BASE_URL: DEV_API_OVERRIDE_KEY,
-}
 
 export const CT8_ENDPOINTS = {
   trigger: joinUrl(API_PREFIX, '/ct8/trigger'),
   status: joinUrl(API_PREFIX, '/ct8/status'),
   updateSecret: joinUrl(API_PREFIX, '/ct8/secret/update'),
   secretCache: joinUrl(API_PREFIX, '/ct8/secret/cache'),
-}
-
-export const NOTIFY_API = {
-  base: joinUrl(API_PREFIX, '/notifications'),
-}
-
-export const LIBROOM_API = {
-  config: joinUrl(APP_CONFIG.libroomBaseUrl, '/api/config'),
-  health: joinUrl(APP_CONFIG.libroomBaseUrl, '/api/health'),
 }
 
 export const EMQX_API = {

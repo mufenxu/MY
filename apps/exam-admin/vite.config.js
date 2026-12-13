@@ -14,11 +14,11 @@ export default defineConfig({
         AutoImport({
             resolvers: [ElementPlusResolver()],
             imports: ['vue', 'vue-router'],
-            dts: 'src/auto-imports.d.ts',
+            dts: false,
         }),
         Components({
             resolvers: [ElementPlusResolver()],
-            dts: 'src/components.d.ts',
+            dts: false,
         }),
     ],
     resolve: {

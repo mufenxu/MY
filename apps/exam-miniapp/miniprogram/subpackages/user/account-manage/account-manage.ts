@@ -1,6 +1,7 @@
 import { runtimeConfig } from '../../../config/runtime';
 import { api } from '../../../services/api';
 import { getNavBarInfo } from '../../../utils/nav';
+import { ROUTES } from '../../../utils/routes';
 
 Page({
     data: {
@@ -52,7 +53,7 @@ Page({
         api.clearSession();
         wx.showToast({ title: '已退出登录', icon: 'success' });
         setTimeout(() => {
-            wx.reLaunch({ url: '/pages/index/index' });
+            wx.reLaunch({ url: ROUTES.INDEX });
         }, 300);
     },
 
@@ -91,7 +92,7 @@ Page({
             await api.deleteAccount();
             wx.showToast({ title: '账号已注销', icon: 'success' });
             setTimeout(() => {
-                wx.reLaunch({ url: '/pages/index/index' });
+                wx.reLaunch({ url: ROUTES.INDEX });
             }, 500);
         } catch (error) {
             console.error('Delete account failed', error);
@@ -102,13 +103,13 @@ Page({
 
     goToPrivacyPolicy() {
         wx.navigateTo({
-            url: '/subpackages/user/privacy-policy/privacy-policy',
+            url: ROUTES.PRIVACY_POLICY,
         });
     },
 
     goToUserAgreement() {
         wx.navigateTo({
-            url: '/subpackages/user/user-agreement/user-agreement',
+            url: ROUTES.USER_AGREEMENT,
         });
     },
 });

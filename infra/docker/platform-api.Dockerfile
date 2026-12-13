@@ -6,6 +6,7 @@ FROM ${NODE_IMAGE} AS admin-console-build
 WORKDIR /build/apps/admin-console
 COPY packages/platform-auth/ /build/packages/platform-auth/
 COPY packages/pearl-tokens/ /build/packages/pearl-tokens/
+COPY packages/platform-browser-runtime/ /build/packages/platform-browser-runtime/
 COPY apps/admin-console/package*.json ./
 RUN npm ci --no-audit --no-fund
 COPY apps/admin-console/ ./
@@ -46,12 +47,14 @@ RUN npm run build
 FROM ${NODE_IMAGE} AS core-api-deps
 WORKDIR /build/services/core-api
 COPY packages/platform-auth/ /build/packages/platform-auth/
+COPY packages/api-contract/ /build/packages/api-contract/
 COPY services/core-api/package*.json ./
 RUN npm ci --omit=dev --no-audit --no-fund
 
 FROM ${NODE_IMAGE} AS exam-api-deps
 WORKDIR /build/services/exam-api
 COPY packages/platform-auth/ /build/packages/platform-auth/
+COPY packages/api-contract/ /build/packages/api-contract/
 COPY services/exam-api/package*.json ./
 RUN npm ci --omit=dev --no-audit --no-fund
 
@@ -95,7 +98,7 @@ COPY --from=official-website-build --chown=node:node /build/apps/official-websit
 COPY --chown=node:node config/platform.services.docker.json ./config/platform.services.docker.json
 
 RUN mkdir -p /app/services/core-api/uploads /app/services/core-api/logs \
-    && chown -R node:node /app
+    && chown node:node /app/services/core-api/uploads /app/services/core-api/logs
 
 USER node
 WORKDIR /app/services/platform-api

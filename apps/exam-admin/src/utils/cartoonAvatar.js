@@ -1,3 +1,5 @@
+import { fnv1aHash } from '@my-platform/platform-browser-runtime';
+
 const avatarCache = new Map();
 
 const palettes = [
@@ -9,15 +11,7 @@ const palettes = [
     { bg: '#FDEEEF', shirt: '#DB2777', hair: '#2F1B16', skin: '#FFD1A8', blush: '#FB7185' },
 ];
 
-const hashString = (value) => {
-    let hash = 2166136261;
-    const text = String(value || 'anonymous-user');
-    for (let index = 0; index < text.length; index++) {
-        hash ^= text.charCodeAt(index);
-        hash = Math.imul(hash, 16777619);
-    }
-    return hash >>> 0;
-};
+const hashString = (value) => fnv1aHash(String(value || 'anonymous-user'));
 
 const pick = (items, hash, shift = 0) => items[(hash >>> shift) % items.length];
 

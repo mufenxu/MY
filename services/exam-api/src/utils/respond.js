@@ -1,6 +1,6 @@
 'use strict';
 
-const contract = require('../../../../packages/api-contract');
+const contract = require('@my-platform/api-contract');
 
 // 传输语义由 HTTP 状态码表达，业务语义由 code 表达；这里只做状态 → code 的兜底映射。
 const CODE_BY_STATUS = {

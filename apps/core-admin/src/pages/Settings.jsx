@@ -17,7 +17,6 @@ import {
     DatabaseOutlined,
     DownloadOutlined,
     UploadOutlined,
-    SyncOutlined,
     WarningOutlined
 } from '@ant-design/icons';
 import api from '../utils/api';

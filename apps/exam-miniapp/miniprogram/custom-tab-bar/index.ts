@@ -1,3 +1,5 @@
+import { ROUTES } from '../utils/routes';
+
 Component({
     data: {
         selected: 0,
@@ -5,11 +7,11 @@ Component({
         selectedColor: "#3b82f6",
         list: [
             {
-                pagePath: "/pages/index/index",
+                pagePath: ROUTES.INDEX,
                 text: "首页"
             },
             {
-                pagePath: "/pages/profile/profile",
+                pagePath: ROUTES.PROFILE,
                 text: "我的"
             }
         ]

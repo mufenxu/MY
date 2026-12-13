@@ -7,14 +7,14 @@ export default [
   },
   js.configs.recommended,
   {
-    files: ["server.js", "scripts/**/*.mjs", "src/**/*.js", "test/**/*.js"],
+    files: ["server.js", "eslint.config.js", "scripts/**/*.mjs", "src/**/*.js", "test/**/*.js"],
     languageOptions: {
       ecmaVersion: "latest",
       sourceType: "module",
       globals: globals.node
     },
     rules: {
-      "no-unused-vars": ["error", { argsIgnorePattern: "^_", varsIgnorePattern: "^_" }]
+      "no-unused-vars": ["error", { argsIgnorePattern: "^_", varsIgnorePattern: "^_", caughtErrorsIgnorePattern: "^_" }]
     }
   },
   {
@@ -25,7 +25,18 @@ export default [
       globals: globals.browser
     },
     rules: {
-      "no-unused-vars": ["error", { argsIgnorePattern: "^_", varsIgnorePattern: "^_" }]
+      "no-unused-vars": ["error", { argsIgnorePattern: "^_", varsIgnorePattern: "^_", caughtErrorsIgnorePattern: "^_" }]
+    }
+  },
+  {
+    files: ["public/browser-check.js"],
+    languageOptions: {
+      ecmaVersion: "latest",
+      sourceType: "script",
+      globals: globals.browser
+    },
+    rules: {
+      "no-unused-vars": ["error", { argsIgnorePattern: "^_", varsIgnorePattern: "^_", caughtErrorsIgnorePattern: "^_" }]
     }
   }
 ];

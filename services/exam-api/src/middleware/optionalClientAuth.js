@@ -22,7 +22,7 @@ async function optionalClientAuth(req, res, next) {
                 req.user = decoded;
             }
         }
-    } catch (err) {
+    } catch {
         // Public endpoints should keep working even when a stale mini-program token is present.
     }
 

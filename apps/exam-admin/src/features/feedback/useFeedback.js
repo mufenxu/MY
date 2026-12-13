@@ -1,10 +1,6 @@
 import { reactive } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
-
-function readFlag(source) {
-    if (source && typeof source === 'object' && 'value' in source) return Boolean(source.value);
-    return Boolean(source);
-}
+import { readFlag } from '@/features/shared/readFlag';
 
 export function useFeedback({
     adminApi,
@@ -97,7 +93,6 @@ export function useFeedback({
                 message.success('反馈已提交');
                 feedbackCreateDialog.visible = false;
                 await loadFeedbacks(1);
-                await loadFeedbackSummary();
             }
         } catch (err) {
             message.error(err.response?.data?.message || '提交反馈失败');
@@ -146,7 +141,6 @@ export function useFeedback({
                 message.success('回复已保存');
                 feedbackDetailDialog.visible = false;
                 await loadFeedbacks(feedbacks.page);
-                await loadFeedbackSummary();
             }
         } catch (err) {
             message.error(err.response?.data?.message || '保存回复失败');
@@ -169,7 +163,6 @@ export function useFeedback({
                 message.success('反馈已关闭');
                 feedbackDetailDialog.visible = false;
                 await loadFeedbacks(feedbacks.page);
-                await loadFeedbackSummary();
             }
         } catch (err) {
             if (err !== 'cancel') {

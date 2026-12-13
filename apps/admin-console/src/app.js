@@ -4,7 +4,7 @@ import { registerAuthRoutes, registerLogoutRoute, registerReauthenticationRoutes
 import { createMemoryAuthenticatorVaultStore } from './authenticator-vault-store.js';
 import { registerAuthenticatorVaultRoutes } from './routes/authenticator-vault-routes.js';
 import { EXPENSE_LEDGER_BYTES, EXPENSE_LEDGER_PATHS, registerExpenseLedgerRoutes } from './routes/expense-ledger-routes.js';
-import { renderAppLoginErrorHtml } from './app-login-pages.js';
+import { APP_LOGIN_ERROR_CSS, renderAppLoginErrorHtml } from './app-login-pages.js';
 import { registerExternalAppRoutes } from './routes/external-app-routes.js';
 import { registerNotificationRoutes } from './routes/notification-routes.js';
 import { registerOperationsRoutes } from './routes/operations-routes.js';
@@ -878,6 +878,10 @@ export function createApp({
     next();
   });
 
+  app.get('/app-login-error.css', (req, res) => {
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    return res.type('text/css').send(APP_LOGIN_ERROR_CSS);
+  });
   app.get('/external-auth-guide', (req, res) => res.redirect(308, '/docs/external-auth'));
   app.get('/external-auth-guide.json', (req, res) => res.redirect(308, '/docs/external-auth.json'));
   app.get('/docs/external-auth.css', (req, res) => {

@@ -10,7 +10,11 @@
     "preview": "vite preview",
     "check": "node --check main.js && node --check course/app.js && npm run build"
   },
+  "engines": {
+    "node": ">=20.11.0"
+  },
   "devDependencies": {
+    "@my-platform/pearl-tokens": "file:../../packages/pearl-tokens",
     "vite": "^5.0.0"
   }
 }

@@ -168,7 +168,7 @@ exports.queryCourseList = async (req, res) => {
                 let rawList = mxResult.data || mxResult;
                 
                 if (typeof rawList === 'string') {
-                    try { rawList = JSON.parse(rawList); } catch(e) {}
+                    try { rawList = JSON.parse(rawList); } catch {}
                 }
 
                 if (rawList && typeof rawList === 'object' && !Array.isArray(rawList)) {

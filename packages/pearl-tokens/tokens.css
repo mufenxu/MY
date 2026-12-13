@@ -131,40 +131,8 @@
   --row-h: 52px;
   --cell-px: 16px;
 
-  /* ══════════════════════════════════════════════════════════════
-     旧变量别名 —— 供尚未改写的视图与既有 CSS 继续工作
-     ══════════════════════════════════════════════════════════════ */
-  --page: var(--stage);
-  --shell: var(--canvas);
-  --sidebar: var(--rail-bg);
-  --sidebar-border: var(--line-strong);
-  --panel: rgba(251, 252, 252, 0.86);
-  --panel-solid: var(--surface-solid);
-  --panel-muted: var(--groove-bg);
-  --text: #3b4449;
-  --muted: var(--ink-muted);
-  --subtle: var(--ink-faint);
-  --cyan: var(--teal);
-  --cyan-soft: var(--teal-soft);
-  --pink: #c9455f;
-  --pink-soft: rgba(201, 69, 95, 0.1);
-  --orange: var(--amber);
-  --orange-soft: var(--amber-soft);
-  --green: var(--leaf-text);
-  --green-soft: var(--lime-soft);
-  --purple: var(--violet);
-  --purple-soft: var(--violet-soft);
-  --shadow: var(--e2);
-  --shadow-soft: var(--e1);
   --glass-bg: rgba(251, 252, 252, 0.78);
-  --glass-bg-subtle: rgba(255, 255, 255, 0.56);
-  --glass-bg-hover: rgba(255, 255, 255, 0.95);
-  --glass-border: var(--glass-line);
-  --glass-border-subtle: var(--line);
   --glass-border-hover: rgba(35, 109, 233, 0.42);
-  --glass-blur: blur(22px) saturate(1.12);
-  --glass-shadow: var(--e2), var(--edge);
-  --glass-shadow-hover: var(--e3), var(--edge-strong);
 }
 
 :root[data-density="comfy"] {
@@ -246,25 +214,7 @@
   --pulse-halo: rgba(76, 141, 255, 0.28);
   --node-bg: rgba(32, 37, 40, 0.94);
 
-  --text: #c3cbcd;
-  --page: var(--stage);
-  --shell: var(--canvas);
-  --sidebar: var(--rail-bg);
-  --panel: rgba(27, 31, 33, 0.82);
-  --panel-muted: rgba(255, 255, 255, 0.04);
-  --cyan: var(--teal);
-  --cyan-soft: var(--teal-soft);
-  --pink: #f28ba1;
-  --pink-soft: rgba(242, 139, 161, 0.15);
-  --orange: var(--amber);
-  --orange-soft: var(--amber-soft);
-  --green: var(--leaf-text);
-  --green-soft: var(--lime-soft);
-  --purple: var(--violet);
-  --purple-soft: var(--violet-soft);
   --glass-bg: rgba(27, 31, 33, 0.78);
-  --glass-bg-subtle: rgba(255, 255, 255, 0.04);
-  --glass-bg-hover: rgba(255, 255, 255, 0.07);
 }
 
 @property --fill {

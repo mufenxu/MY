@@ -1,6 +1,6 @@
 'use strict';
 
-const contract = require('../../../packages/api-contract');
+const contract = require('@my-platform/api-contract');
 
 /**
  * 统一错误响应。

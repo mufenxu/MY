@@ -81,7 +81,7 @@ app.use(cors({
             } else {
                 callback(new Error('Not allowed by CORS'));
             }
-        } catch (error) {
+        } catch {
             // 出错时使用固定白名单作为后备
             if (!origin || corsService.STATIC_ORIGINS.includes(origin)) {
                 callback(null, true);

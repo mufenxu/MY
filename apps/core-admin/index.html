@@ -53,12 +53,31 @@
             box-shadow: 0 0 0 5px rgba(130, 221, 45, 0.16);
             animation: pearl-breathe 1.8s ease-in-out infinite;
           }
+          .pearl-preloader-label {
+            margin-top: 24px;
+            font-size: 14px;
+            font-weight: 600;
+            letter-spacing: 0.01em;
+            color: #8d979a;
+          }
+          html[data-theme="dark"] .pearl-preloader-mark {
+            border-color: rgba(255, 255, 255, 0.1);
+            background: linear-gradient(145deg, rgba(28, 33, 40, 0.96), rgba(20, 24, 30, 0.94));
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 8px 24px rgba(0, 0, 0, 0.36);
+          }
+          html[data-theme="dark"] .pearl-preloader-ring {
+            border-top-color: #4c8dff;
+            border-right-color: rgba(76, 141, 255, 0.35);
+          }
+          html[data-theme="dark"] .pearl-preloader-label {
+            color: #9ba5ad;
+          }
         </style>
         <div class="pearl-preloader-mark">
           <div class="pearl-preloader-ring"></div>
           <div class="pearl-preloader-dot"></div>
         </div>
-        <div style="margin-top:24px;font-size:14px;font-weight:600;letter-spacing:0.01em;color:#8d979a;">页面加载中…</div>
+        <div class="pearl-preloader-label">页面加载中…</div>
       </div>
     </div>
     <script type="module" src="/src/main.jsx"></script>

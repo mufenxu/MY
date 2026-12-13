@@ -3,23 +3,8 @@ import * as storage from './storage'
 import { isLocalFilePath } from './auth'
 import request from './request'
 
-export function getAppInstance(): any {
+function getAppInstance(): any {
   return getApp()
-}
-
-// Deprecated: No longer used
-export function getMpServerless(): any {
-  return null
-}
-
-export function getCurrentRoute(): string {
-  const pages = getCurrentPages()
-  const currentPage = pages[pages.length - 1]
-  return (currentPage && currentPage.route) || ''
-}
-
-export function isCurrentPage(route: string): boolean {
-  return getCurrentRoute() === route
 }
 
 export function navigateTo(url: string, method: 'navigateTo' | 'redirectTo' | 'reLaunch' = 'navigateTo'): void {
@@ -38,16 +23,6 @@ export function navigateTo(url: string, method: 'navigateTo' | 'redirectTo' | 'r
       console.error('导航失败:', e)
     }
   }
-}
-
-export function guardAndNavigate(url: string, loginUrl: string = '/pages/login/index'): void {
-  const isLoggedIn = storage.getLoginStatus()
-  if (!isLoggedIn) {
-    wx.showToast({ title: '请先登录', icon: 'none', duration: 1500 })
-    navigateTo(loginUrl)
-    return
-  }
-  navigateTo(url)
 }
 
 export function ensurePrivacy(): void {
@@ -230,27 +205,4 @@ export async function refreshUserRole(pageInstance: any, forceRefresh: boolean =
       await updatePromise
     }
   }
-}
-
-// 安全获取入口参数/来源信息，避免 undefined 读取报错
-type SafeLaunchOptions = Partial<WechatMiniprogram.LaunchOptionsApp> & { referrerInfo: any; query: any }
-
-export function getSafeEnterOptions(): SafeLaunchOptions {
-  const fallback: SafeLaunchOptions = { referrerInfo: {} as any, query: {} as any }
-  try {
-    const raw = (typeof wx.getEnterOptionsSync === 'function'
-      ? wx.getEnterOptionsSync()
-      : (typeof wx.getLaunchOptionsSync === 'function' ? wx.getLaunchOptionsSync() : null)) as Partial<WechatMiniprogram.LaunchOptionsApp> | null
-    if (raw && typeof raw === 'object') {
-      return Object.assign({}, fallback, raw) as SafeLaunchOptions
-    }
-    return fallback
-  } catch (err) {
-    return fallback
-  }
-}
-
-export function getSafeReferrerInfo(): any {
-  const options = getSafeEnterOptions()
-  return options.referrerInfo || {}
 }

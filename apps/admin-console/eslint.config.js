@@ -30,7 +30,7 @@ export default defineConfig([
     },
   },
   {
-    files: ['src/**/*.js', 'test/**/*.js', 'scripts/**/*.mjs'],
+    files: ['src/**/*.js', 'test/**/*.js', 'test-support/**/*.js', 'scripts/**/*.mjs', '*.config.js'],
     ignores: ['src/client/**'],
     extends: [js.configs.recommended],
     languageOptions: {

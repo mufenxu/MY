@@ -535,8 +535,8 @@ test('feedback: submitting trims the payload and reloads the first page', async 
   }]);
   assert.equal(subject.feedbackCreateDialog.visible, false);
   assert.equal(subject.calls.list[0].params.page, 1);
-  // loadFeedbacks 内部已刷新一次汇总，提交成功后外层再刷新一次，属既有的重复请求。
-  assert.ok(subject.counters.summary >= 1, '提交后必须刷新未读汇总');
+  // loadFeedbacks 内部已刷新一次汇总，提交成功后不再重复请求。
+  assert.equal(subject.counters.summary, 1, '提交后应刷新一次未读汇总');
 });
 
 test('feedback: replying needs content and reloads the current page', async () => {

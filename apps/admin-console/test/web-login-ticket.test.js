@@ -99,6 +99,13 @@ test('Android app can exchange its session for a one-time browser login ticket',
     assert.equal(reusedResponse.status, 410);
     const reusedHtml = await reusedResponse.text();
     assert.match(reusedHtml, /登录凭据已过期/);
+    assert.match(reusedHtml, /href="\/app-login-error\.css"/);
+    assert.doesNotMatch(reusedHtml, /<style\b/i);
+
+    const errorCssResponse = await fetch(`${origin}/app-login-error.css`);
+    assert.equal(errorCssResponse.status, 200);
+    assert.match(errorCssResponse.headers.get('content-type') || '', /text\/css/);
+    assert.match(await errorCssResponse.text(), /\.icon-box/);
   });
 });
 

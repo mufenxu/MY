@@ -1,6 +1,7 @@
 import { api, PaperSharePreview, ScanLoginSession } from '../../../services/api';
 import { buildPageUrl, promptLogin } from '../../../utils/auth';
 import { getNavBarInfo } from '../../../utils/nav';
+import { ROUTES } from '../../../utils/routes';
 
 function extractQrToken(raw: string) {
     const text = String(raw || '').trim();
@@ -340,7 +341,7 @@ Page({
             return;
         }
 
-        wx.switchTab({ url: '/pages/profile/profile' });
+        wx.switchTab({ url: ROUTES.PROFILE });
     },
 
     onDone() {
@@ -358,7 +359,7 @@ Page({
 
         await promptLogin({
             message: '请先登录小程序，再继续扫码操作。',
-            nextUrl: buildPageUrl('/subpackages/user/scan-login/scan-login', nextParams),
+            nextUrl: buildPageUrl(ROUTES.SCAN_LOGIN, nextParams),
         });
     },
 
@@ -498,7 +499,7 @@ Page({
         if (!api.isLoggedIn()) {
             await promptLogin({
                 message: '请先登录小程序，再接收试卷分享。',
-                nextUrl: buildPageUrl('/subpackages/user/scan-login/scan-login', {
+                nextUrl: buildPageUrl(ROUTES.SCAN_LOGIN, {
                     shareCode: normalizedShareCode,
                 }),
             });
@@ -562,7 +563,7 @@ Page({
         }
 
         if (sharePreview && sharePreview.alreadyAccepted) {
-            wx.switchTab({ url: '/pages/index/index' });
+            wx.switchTab({ url: ROUTES.INDEX });
             return;
         }
 

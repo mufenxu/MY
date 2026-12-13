@@ -10,7 +10,7 @@ const charInitialCache = new Map();
 let pinyinCollator = null;
 try {
     pinyinCollator = new Intl.Collator('zh-CN-u-co-pinyin', { sensitivity: 'base' });
-} catch (error) {
+} catch {
     pinyinCollator = null;
 }
 

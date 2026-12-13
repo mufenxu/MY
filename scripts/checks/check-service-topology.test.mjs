@@ -23,3 +23,13 @@ test('topology inspection rejects direct service exposure and legacy runtime dom
   assert.ok(errors.some((error) => error.includes('CI IoT readiness smoke')), errors.join('\n'));
   assert.ok(errors.some((error) => error.includes('production-forbidden IoT host port')), errors.join('\n'));
 });
+
+test('topology inspection validates internalCalls targets, auth modes and notify caller allowlist', () => {
+  const inputs = loadWorkspaceInputs();
+  inputs.topology.internalCalls.push({ caller: 'unknown-svc', target: 'missing-target', auth: 'plain' });
+  inputs.topology.internalCalls.push({ caller: 'rogue-service', target: 'notify', auth: 'signed-hmac' });
+  const errors = inspectTopology(inputs);
+  assert.ok(errors.some((error) => error.includes('missing-target')), errors.join('\n'));
+  assert.ok(errors.some((error) => error.includes('unsupported auth')), errors.join('\n'));
+  assert.ok(errors.some((error) => error.includes('rogue-service')), errors.join('\n'));
+});

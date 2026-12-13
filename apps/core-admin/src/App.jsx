@@ -159,13 +159,11 @@ const buildPearlTheme = (dark) => {
 };
 
 function App() {
-  // 仅开发构建可用：生产包里这个开关恒为 false，不能靠 URL 参数跳过登录态
-  const shellPreview = import.meta.env.DEV && new URLSearchParams(window.location.search).has('shellshot'); // TEMP-SHELLSHOT
-  const [session, setSession] = useState(() => ({
-    ready: shellPreview,
-    authenticated: shellPreview,
+  const [session, setSession] = useState({
+    ready: false,
+    authenticated: false,
     error: null,
-  }));
+  });
   const [sessionRetry, setSessionRetry] = useState(0);
   const [isDarkMode, setIsDarkMode] = useState(() => getCurrentTheme() === 'dark');
 
@@ -187,7 +185,6 @@ function App() {
   }, []);
 
   useEffect(() => {
-    if (shellPreview) return undefined; // TEMP-SHELLSHOT
     let cancelled = false;
     api.get('/users/me', { skipAuthRedirect: true })
       .then((response) => {

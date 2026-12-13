@@ -1,5 +1,6 @@
 import request from '../../../utils/request';
 import { ensureAuthorized, getToken } from '../../../utils/auth';
+import { ROUTES } from '../../../utils/constants';
 
 Page({
     _navTimer: null as number | null,
@@ -86,7 +87,7 @@ Page({
                 if (pages.length > 1) {
                     wx.navigateBack();
                 } else {
-                    wx.reLaunch({ url: '/pages/index/index' });
+                    wx.reLaunch({ url: ROUTES.INDEX });
                 }
             }, 1500);
         }
@@ -108,7 +109,7 @@ Page({
                     showCancel: false,
                     confirmText: '去登录',
                     success: () => {
-                        wx.reLaunch({ url: '/pages/index/index' });
+                        wx.reLaunch({ url: ROUTES.INDEX });
                     }
                 });
                 return;
@@ -132,7 +133,7 @@ Page({
                     showCancel: false,
                     confirmText: '返回首页',
                     success: () => {
-                        wx.reLaunch({ url: '/pages/index/index' });
+                        wx.reLaunch({ url: ROUTES.INDEX });
                     }
                 });
             }
@@ -145,7 +146,7 @@ Page({
                 showCancel: false,
                 confirmText: '返回首页',
                 success: () => {
-                    wx.reLaunch({ url: '/pages/index/index' });
+                    wx.reLaunch({ url: ROUTES.INDEX });
                 }
             });
         }
@@ -173,7 +174,7 @@ Page({
                 }
                 this._navTimer = setTimeout(() => {
                     this._navTimer = null;
-                    wx.reLaunch({ url: '/pages/index/index' });
+                    wx.reLaunch({ url: ROUTES.INDEX });
                 }, 1000);
             } else {
                 wx.showToast({ title: res.message || '登录失败', icon: 'none' });

@@ -9,16 +9,6 @@ function buildScopeAssignment(scopeType, ownerOpenid = null) {
     };
 }
 
-function buildScopedQuery(scopeType, ownerOpenid = null) {
-    const query = { scopeType };
-
-    if (scopeType === PERSONAL_SCOPE) {
-        query.ownerOpenid = ownerOpenid;
-    }
-
-    return query;
-}
-
 function buildAdminScopeQuery(extra = {}) {
     return {
         ...extra,
@@ -46,7 +36,6 @@ module.exports = {
     DEMO_SCOPE,
     PERSONAL_SCOPE,
     buildScopeAssignment,
-    buildScopedQuery,
     buildAdminScopeQuery,
     isAdminScopeValue,
     buildExactScopeQuery,

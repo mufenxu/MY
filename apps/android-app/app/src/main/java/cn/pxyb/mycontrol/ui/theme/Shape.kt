@@ -13,4 +13,3 @@ val AppShapes = Shapes(
 )
 
 val AppCardShape = AppShapes.large
-val AppSearchFieldShape = AppShapes.large

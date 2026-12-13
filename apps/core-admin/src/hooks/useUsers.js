@@ -22,14 +22,3 @@ export function useUsers(page = 1, pageSize = 20, filters = {}) {
         mutate,
     };
 }
-
-export function useCurrentUser() {
-    const { data, error, isLoading, mutate } = useSWR('/users/me', fetcher);
-
-    return {
-        user: data?.user,
-        isLoading,
-        isError: error,
-        mutate,
-    };
-}

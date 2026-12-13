@@ -512,9 +512,7 @@ test('cancelling the unbind confirmation stays silent', async () => {
     });
 });
 
-// 已知缺口（记录而非认可）：HTTP 200 + code !== 0 时，解绑既不提示也不刷新，
-// 而全局拦截器只处理 HTTP 错误码。若将来补上提示，本用例应随之更新。
-test('a non-zero unbind code is currently silent', async () => {
+test('a non-zero unbind code reports the server error without refreshing', async () => {
     await withDom(async () => {
         const { subject, message, refresh } = createSubject({
             fetchHandler: async () => mockResponse({ code: 0 }),
@@ -524,7 +522,7 @@ test('a non-zero unbind code is currently silent', async () => {
         await subject.unbindWechat();
 
         assert.equal(refresh.count, 0);
-        assert.deepEqual(message.calls, []);
+        assert.deepEqual(message.calls, [{ kind: 'error', text: '解绑通道异常' }]);
     });
 });
 

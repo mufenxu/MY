@@ -15,7 +15,11 @@ function parseTrustProxy(value) {
   }
 
   const parsed = Number.parseInt(normalized, 10);
-  return Number.isFinite(parsed) ? parsed : String(value).trim();
+  if (/^\d+$/.test(normalized) && Number.isSafeInteger(parsed) && parsed >= 0) {
+    return parsed;
+  }
+
+  return String(value).trim();
 }
 
 function getConfiguredPublicOrigins() {

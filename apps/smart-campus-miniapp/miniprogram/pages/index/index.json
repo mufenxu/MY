@@ -1,7 +1,5 @@
 {
-  "usingComponents": {
-    "skeleton": "../../components/skeleton/skeleton"
-  },
+  "usingComponents": {},
   "navigationStyle": "custom",
   "disableScroll": true,
   "initialRenderingCache": "dynamic"

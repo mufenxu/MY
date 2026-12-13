@@ -26,10 +26,6 @@ const SCHOOL_ACCOUNT_REQUIRED_TEXT = /统一身份认证|重新登录学校账�
 // 客户端不能因此弹学校登录框，否则会把「平台密码输错」误导成「学校账号过期」。
 const SYSTEM_AUTH_PATH_PREFIX = "/api/auth/";
 
-export function isSchoolAccountRequiredCode(code) {
-  return String(code || "") === SCHOOL_ACCOUNT_REQUIRED;
-}
-
 /**
  * 把连接器抛出的 401 归一为对外 code。返回 null 表示保持原状。
  *

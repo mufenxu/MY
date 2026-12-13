@@ -15,7 +15,6 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { requestJson } from './api.js';
 import { ConfirmDialog } from './UiControls.jsx';
-import { EmptyState } from './Pearl.jsx';
 import { hasRole, formatDateTime, formatBytes } from './shared.jsx';
 
 const JOB_STATUS_LABEL = {

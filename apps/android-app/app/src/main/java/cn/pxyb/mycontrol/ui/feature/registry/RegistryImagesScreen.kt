@@ -37,6 +37,7 @@ import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -51,6 +52,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -526,6 +528,7 @@ private fun RegistryStepButton(icon: ImageVector, description: String, enabled: 
     val content = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f)
     Box(
         modifier = Modifier
+            .minimumInteractiveComponentSize()
             .size(34.dp)
             .pressFeedback(interactionSource, pressedScale = 0.94f)
             .clip(shape)
@@ -533,6 +536,7 @@ private fun RegistryStepButton(icon: ImageVector, description: String, enabled: 
             .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant, shape)
             .clickable(
                 enabled = enabled,
+                role = Role.Button,
                 interactionSource = interactionSource,
                 indication = null,
             ) {

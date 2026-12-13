@@ -1,4 +1,5 @@
 import { AUTH_REQUIRED_ERROR_CODE } from '../services/shared';
+import { ROUTES } from './routes';
 
 type PromptLoginOptions = {
     message?: string;
@@ -21,10 +22,10 @@ export function buildPageUrl(route: string, params?: Record<string, string | num
 
 function buildLoginPageUrl(nextUrl?: string) {
     if (!nextUrl) {
-        return '/pages/auth-login/auth-login';
+        return ROUTES.AUTH_LOGIN;
     }
 
-    return `/pages/auth-login/auth-login?nextUrl=${encodeURIComponent(nextUrl)}`;
+    return buildPageUrl(ROUTES.AUTH_LOGIN, { nextUrl });
 }
 
 export function promptLogin(options: PromptLoginOptions = {}) {

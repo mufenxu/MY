@@ -34,7 +34,7 @@ class ErrorBoundary extends React.Component {
         if (this.state.hasError) {
             // Render fallback UI
             return (
-                <div style={{ padding: '50px', background: 'var(--bg-color)', minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <div style={{ padding: '50px', background: 'var(--canvas)', minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                     <Suspense fallback={<p role="alert">页面遇到了一些问题，请重新加载。</p>}><Result
                         status="500"
                         title="页面遇到了一些问题"

@@ -294,5 +294,5 @@ router.post('/orders', validate({
 - 幂等与 `If-Match` 仍是"按资源手写"，尚未抽成通用中间件。
 - **校验文案不全是中文**：core-api 的关键 schema 写了 `.messages()`，其余 schema 与 exam-api 多数还在用 Joi 默认的英文文案（`"name" is required`），经 `details[].message` 直接到了界面上。改到哪个 schema 就补哪个，不批量重写。
 - **门户（admin-console）还有 112 个未登记错误码**：它在本规范的扫描范围之外（`services/` 才算服务单元）。要收口需要单独一轮，把门户的码按前缀分组登记。
-- **压缩与缓存头不一致**：只有 exam-api 引入了 `compression()`；campus-service / iot-service 的 API 响应没有 `Cache-Control`。网关层做压缩会改变 `Content-Length`，属于独立议题。
+- **压缩与缓存头不一致**：`core-api` 与 `exam-api` 引入了 `compression()`；campus-service / iot-service 的 API 响应没有 `Cache-Control`。网关层做压缩会改变 `Content-Length`，属于独立议题。
 - **`PLATFORM_READ_ONLY` 名不副实**：网关的 `rejectReadOnlyWrite` 用它表达"只读角色"，而注册表里它是"系统只读状态"。code 已被测试与前端引用，暂不改名。

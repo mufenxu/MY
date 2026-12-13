@@ -1,3 +1,5 @@
+import { ROUTES } from '../../utils/constants'
+
 Page({
   data: {
     height: '',
@@ -55,7 +57,7 @@ Page({
         return
       }
     } catch (_) {}
-    const url = '/pages/index/index'
+    const url = ROUTES.INDEX
     if (wx.reLaunch) wx.reLaunch({ url })
     else if (wx.switchTab) wx.switchTab({ url })
     else wx.navigateTo({ url })

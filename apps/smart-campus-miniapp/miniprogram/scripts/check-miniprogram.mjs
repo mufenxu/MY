@@ -31,13 +31,31 @@ function readJson(filePath) {
   }
 }
 
+function escapeRegExp(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 function checkComponents(filePath, json) {
-  for (const [name, component] of Object.entries(json?.usingComponents || {})) {
-    if (/^plugin:/.test(component)) continue;
-    const base = component.startsWith('/')
-      ? path.join(root, component.slice(1))
-      : path.resolve(path.dirname(filePath), component);
-    if (!existsTarget(base)) errors.push(`Broken component ${name}: ${path.relative(root, filePath)} -> ${component}`);
+  const entries = Object.entries(json?.usingComponents || {});
+  if (entries.length === 0) return;
+
+  const wxmlPath = filePath.replace(/\.json$/, '.wxml');
+  const wxml = path.basename(filePath) !== 'app.json' && fs.existsSync(wxmlPath)
+    ? fs.readFileSync(wxmlPath, 'utf8')
+    : null;
+
+  for (const [name, component] of entries) {
+    if (!/^plugin:/.test(component)) {
+      const base = component.startsWith('/')
+        ? path.join(root, component.slice(1))
+        : path.resolve(path.dirname(filePath), component);
+      if (!existsTarget(base)) {
+        errors.push(`Broken component ${name}: ${path.relative(root, filePath)} -> ${component}`);
+      }
+    }
+    if (wxml !== null && !new RegExp(`<${escapeRegExp(name)}(?=[\\s/>])`).test(wxml)) {
+      errors.push(`Unused component ${name}: ${path.relative(root, filePath)} -> ${component}`);
+    }
   }
 }
 

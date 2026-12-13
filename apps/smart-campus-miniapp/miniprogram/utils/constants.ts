@@ -24,11 +24,14 @@ export const ROUTES = {
 
   RESOURCES: '/pages/resources/index',
   BMI: '/pages/bmi/index',
+  DAILY_NEWS: '/pages/daily-news/index',
+  SCAN: '/pages/scan/index',
+  SCAN_CONFIRM: '/pages/auth/scan-confirm/scan-confirm',
 
   TODO: '/pages/todo/index',
   SMART_CONTROL: '/pages/smart-control/index',
   HEAT_PUMP: '/pages/smart-control/heat-pump/index',
-
+  HEAT_PUMP_SMART_SETTINGS: '/pages/smart-control/heat-pump/smart-settings/index',
 
   COURSE_QUERY: '/pages/course/query/index',
   COURSE_ORDERS: '/pages/course/orders/index',
@@ -43,20 +46,6 @@ export const ROLE_LABELS: Record<string, string> = {
 export const STATUS_LABELS: Record<string, string> = {
   active: '正常',
   banned: '已封禁',
-}
-
-export const CLOUD_FUNCTIONS = {
-  USER_API: 'userApi',
-  USER_ADMIN: 'userAdmin',
-  DUE_REMINDER: 'dueReminder',
-
-  TODO_REMINDER: 'todoReminder',
-}
-
-export const USER_API_ACTIONS = {
-  PING: 'ping',
-  GET_SELF: 'getSelf',
-  UPDATE_SELF_PROFILE: 'updateSelfProfile',
 }
 
 export const MESSAGES = {
@@ -76,47 +65,5 @@ export const MESSAGES = {
   DELETE_SUCCESS: '删除成功',
   NO_PERMISSION: '无权限访问',
   FEATURE_RESTRICTED: '功能受限',
-}
-
-export const ERROR_CODES = {
-  UNKNOWN: 'UNKNOWN_ERROR',
-  NETWORK: 'NETWORK_ERROR',
-  TIMEOUT: 'TIMEOUT_ERROR',
-  AUTH_FAILED: 'AUTH_FAILED',
-  PERMISSION_DENIED: 'PERMISSION_DENIED',
-  NOT_FOUND: 'NOT_FOUND',
-  INVALID_PARAMS: 'INVALID_PARAMS',
-}
-
-export const RETRY_CONFIG = {
-  DEFAULT_TRIES: 2,
-  DEFAULT_DELAY: 500,
-  MAX_TRIES: 3,
-}
-
-export const USER_ID_DISPLAY = {
-  FULL_ID_THRESHOLD: 14,
-  PREFIX_LENGTH: 6,
-  SUFFIX_LENGTH: 4,
-}
-
-export const DB_COLLECTIONS = {
-  USERS: 'users',
-  RESOURCES: 'resources',
-  TODO_LISTS: 'todo_lists',
-}
-
-export const REGEX = {
-  OPENID: /^o[A-Za-z0-9_-]{20,}$/,
-  EMAIL: /^[^\s@]+@[^\s@]+\.[^\s@]+$/,
-  PHONE: /^1[3-9]\d{9}$/,
-}
-
-export const DEFAULTS = {
-  AVATAR_URL: '',
-  NICK_NAME: '访客用户',
-  ROLE: 'user',
-  STATUS: 'active',
-  PAGE_SIZE: 20,
 }
 

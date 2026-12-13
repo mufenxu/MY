@@ -12,19 +12,15 @@ import path from 'node:path';
 
 export const PROJECT_REGISTRY = 'config/workspace-projects.json';
 
-/** Package names that intentionally do not follow the @my-platform/* convention. */
-export const PACKAGE_NAME_EXEMPTIONS = new Set(['examples/external-sso-express']);
-
 /**
- * Projects allowed to skip a `check` script, with the reason. A library or a
- * workflow-only automation folder can legitimately be validated directly from the
- * root check chain instead of owning a script; an installable app or service cannot.
+ * Projects allowed to skip a `check` script, with the reason. A library can
+ * legitimately be validated directly from the root check chain instead of
+ * owning a script; an installable app or service cannot.
  */
 export const CHECK_SCRIPT_EXEMPTIONS = new Map([
   ['packages/platform-auth', 'validated directly by the root check:packages step'],
   ['packages/platform-browser-runtime', 'validated directly by the root check:packages step'],
   ['packages/api-contract', 'validated directly by the root check:contract step'],
-  ['automation/ct8-automation', 'GitHub-Actions-only automation; no installable runtime artifact'],
 ]);
 
 export function createRepository(root) {
@@ -80,6 +76,30 @@ export function readFourSpaceExceptions(editorConfigText) {
   return [...editorConfigText.matchAll(/^\[([^\]]+)\]\s*\nindent_size = 4$/gm)].map((match) => match[1]);
 }
 
+function collectReachableCheckBodies(rootScripts) {
+  const visited = new Set();
+  const bodies = [];
+  const queue = ['check'];
+  while (queue.length > 0) {
+    const name = queue.shift();
+    if (visited.has(name)) continue;
+    visited.add(name);
+    const body = rootScripts[name];
+    if (typeof body !== 'string') continue;
+    bodies.push(body);
+    for (const match of body.matchAll(/\bnpm\s+run\s+([A-Za-z0-9:_-]+)/g)) {
+      queue.push(match[1]);
+    }
+  }
+  return bodies.join(' && ');
+}
+
+function isJsonFourSpaceException(pattern, project) {
+  return pattern === `${project}/package.json`
+    || pattern === `${project}/**.json`
+    || pattern === `${project}/**`;
+}
+
 /**
  * Run every rule and return the findings. Pure with respect to the repository:
  * it only reads. `failures` is empty when the workspace is compliant.
@@ -108,23 +128,18 @@ export function collectConventionFailures(repo) {
   // Rule 2: the root check chain reaches every managed project.
   // Rule 3: package naming, metadata and entry-point integrity.
   const rootScripts = repo.readJson('package.json').scripts || {};
-  const checkChainText = Object.entries(rootScripts)
-    .filter(([name]) => name === 'check' || name.startsWith('check:'))
-    .map(([, body]) => body)
-    .join(' && ');
+  const checkChainText = collectReachableCheckBodies(rootScripts);
 
   for (const project of allProjects) {
     const manifestPath = `${project}/package.json`;
     const manifest = repo.readJson(manifestPath);
 
-    if (!PACKAGE_NAME_EXEMPTIONS.has(project)) {
-      const expected = expectedPackageName(project);
-      if (manifest.name !== expected) {
-        fail(manifestPath, `name is "${manifest.name}" but the convention is "${expected}"`);
-      }
+    const expected = expectedPackageName(project);
+    if (manifest.name !== expected) {
+      fail(manifestPath, `name is "${manifest.name}" but the convention is "${expected}"`);
     }
 
-    if (manifest.private !== true && !PACKAGE_NAME_EXEMPTIONS.has(project)) {
+    if (manifest.private !== true) {
       fail(manifestPath, 'is missing "private": true');
     }
     if (!manifest.description || !String(manifest.description).trim()) {
@@ -133,7 +148,7 @@ export function collectConventionFailures(repo) {
 
     for (const field of ['main', 'module', 'types']) {
       const value = manifest[field];
-      if (typeof value === 'string' && value.startsWith('.') && !repo.exists(path.posix.join(project, value))) {
+      if (typeof value === 'string' && value.trim() !== '' && !repo.exists(path.posix.join(project, value))) {
         fail(manifestPath, `"${field}" points at "${value}", which does not exist`);
       }
     }
@@ -143,15 +158,15 @@ export function collectConventionFailures(repo) {
       fail(manifestPath, 'has no "check" script, so its gate cannot be invoked');
     }
     if (hasCheck && !checkChainText.includes(project)) {
-      fail('package.json', `no root check:* script references "${project}", so its gate never runs`);
+      fail('package.json', `root "check" chain does not reach "${project}", so its gate never runs`);
     }
   }
 
   // Rule 4: package.json indentation follows .editorconfig (2 spaces) unless the
-  // path is a declared 4-space exception.
+  // path is a declared 4-space exception that actually covers JSON files.
   const fourSpaceExceptions = readFourSpaceExceptions(repo.readText('.editorconfig'));
   for (const project of allProjects) {
-    if (fourSpaceExceptions.some((pattern) => pattern.startsWith(`${project}/`))) continue;
+    if (fourSpaceExceptions.some((pattern) => isJsonFourSpaceException(pattern, project))) continue;
     const lines = repo.readText(`${project}/package.json`).split('\n');
     const second = lines[1] ?? '';
     const indent = second.length - second.trimStart().length;

@@ -2,8 +2,8 @@
    MY Platform Official Website - Translucent Frosted Glass System
    ========================================================================== */
 
-@import "../../packages/pearl-tokens/tokens.css";
-@import "../../packages/pearl-tokens/theme.css";
+@import "@my-platform/pearl-tokens/tokens.css";
+@import "@my-platform/pearl-tokens/theme.css";
 
 :root {
   --color-bg-main: var(--canvas);
@@ -22,11 +22,9 @@
   --color-accent-purple: var(--violet);
   
   --color-border: var(--line-strong);
-  --color-border-glow: var(--blue-glow);
 
   --shadow-sm: 0 4px 12px rgba(31, 29, 27, 0.04);
   --shadow-md: 0 12px 32px -4px rgba(31, 29, 27, 0.08);
-  --shadow-luxury: 0 24px 48px -12px rgba(31, 29, 27, 0.12);
   --shadow-hyper: 0 30px 60px -15px rgba(31, 29, 27, 0.14), 0 0 30px rgba(217, 119, 36, 0.08);
 
   --radius-sm: var(--r-sm);
@@ -42,7 +40,6 @@
   color-scheme: dark;
   --shadow-sm: 0 4px 12px rgba(0, 0, 0, 0.2);
   --shadow-md: 0 12px 32px -4px rgba(0, 0, 0, 0.32);
-  --shadow-luxury: 0 24px 48px -12px rgba(0, 0, 0, 0.4);
   --shadow-hyper: 0 30px 60px -15px rgba(0, 0, 0, 0.46), 0 0 30px rgba(217, 119, 36, 0.06);
 }
 
@@ -110,10 +107,8 @@ select:focus-visible {
 .shimmer-btn,
 .card-action-link,
 .chip-item,
-.status-chip,
 .badge-tag,
-.brand-logo,
-.menu-item {
+.brand-logo {
   -webkit-appearance: none !important;
   -moz-appearance: none !important;
   appearance: none !important;
@@ -176,77 +171,12 @@ select:focus-visible {
   filter: drop-shadow(0 4px 12px rgba(11, 111, 214, 0.3));
 }
 
-.brand-info {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-}
-
 .brand-title {
   font-weight: 800;
   font-size: 14px;
   letter-spacing: 0;
   color: var(--color-text-primary);
   line-height: 1.2;
-  white-space: nowrap;
-}
-
-/* Nav Menu with Sliding Pill Indicator */
-.nav-menu {
-  position: relative;
-  display: flex;
-  align-items: center;
-  background: rgba(244, 239, 233, 0.5);
-  padding: 4px;
-  border-radius: var(--radius-full);
-  border: 1px solid rgba(232, 226, 217, 0.5);
-}
-
-.menu-indicator {
-  position: absolute;
-  height: calc(100% - 8px);
-  top: 4px;
-  left: 4px;
-  border-radius: var(--radius-full);
-  background: rgba(255, 255, 255, 0.9);
-  box-shadow: 0 2px 8px rgba(31, 29, 27, 0.08);
-  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
-  pointer-events: none;
-  z-index: 1;
-}
-
-.menu-item {
-  position: relative;
-  z-index: 2;
-  padding: 8px 18px;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--color-text-secondary);
-  border-radius: var(--radius-full);
-  transition: color 0.2s ease;
-  white-space: nowrap;
-}
-
-.menu-item:hover,
-.menu-item.active {
-  color: var(--color-text-primary);
-}
-
-/* Actions */
-.nav-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-}
-
-.status-chip {
-  padding: 6px 12px;
-  background: rgba(245, 158, 11, 0.1);
-  border-radius: var(--radius-full);
-  font-size: var(--type-caption);
-  font-weight: 700;
-  color: var(--color-accent-gold);
   white-space: nowrap;
 }
 
@@ -268,28 +198,6 @@ select:focus-visible {
   transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
   white-space: nowrap;
   flex-shrink: 0;
-}
-
-.shimmer-glow {
-  position: absolute;
-  top: -50%;
-  left: -50%;
-  width: 200%;
-  height: 200%;
-  background: linear-gradient(
-    45deg,
-    transparent 0%,
-    rgba(255, 255, 255, 0.15) 50%,
-    transparent 100%
-  );
-  transform: rotate(30deg);
-  animation: shimmerSweep 4s infinite;
-}
-
-@keyframes shimmerSweep {
-  0% { transform: translateX(-100%) rotate(30deg); }
-  30% { transform: translateX(100%) rotate(30deg); }
-  100% { transform: translateX(100%) rotate(30deg); }
 }
 
 .shimmer-btn:hover {
@@ -472,7 +380,6 @@ select:focus-visible {
 .chip-dot.purple { background: #8B5CF6; box-shadow: 0 0 8px rgba(139, 92, 246, 0.6); }
 
 .btn,
-.btn-content,
 .shimmer-btn {
   display: inline-flex !important;
   align-items: center !important;
@@ -490,7 +397,6 @@ select:focus-visible {
 }
 
 .btn svg,
-.btn-content svg,
 .shimmer-btn svg,
 .card-action-link svg,
 .btn-hero-primary svg {
@@ -518,14 +424,6 @@ select:focus-visible {
   transform: translateY(-3px) scale(1.02);
   box-shadow: 0 18px 40px -10px rgba(217, 119, 36, 0.35);
   color: #FFFFFF;
-}
-
-.arrow-down-icon {
-  transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.btn-hero-primary:hover .arrow-down-icon {
-  transform: translateY(4px);
 }
 
 .hero-preview-wrapper {
@@ -669,22 +567,6 @@ select:focus-visible {
 .preview-3d-card[data-status="outage"] .radar-ping {
   background: #c43d4f;
 }
-
-.metric-bar {
-  height: 4px;
-  background: rgba(0, 0, 0, 0.06);
-  border-radius: 2px;
-  overflow: hidden;
-}
-
-.bar-fill {
-  height: 100%;
-  border-radius: 2px;
-}
-
-.fill-1 { width: 99.99%; background: var(--color-accent-emerald); }
-.fill-2 { width: 85%; background: var(--color-accent-gold); }
-.fill-3 { width: 92%; background: var(--color-accent-purple); }
 
 .waveform-container {
   padding: 14px 20px 20px;
@@ -1017,10 +899,6 @@ select:focus-visible {
   background: #282421;
 }
 
-:root[data-theme="dark"] .metric-bar {
-  background: rgba(255, 255, 255, 0.1);
-}
-
 :root[data-theme="dark"] .feature-card-highlight {
   background: linear-gradient(135deg, #2C2825 0%, #352A23 100%);
   border-color: rgba(226, 138, 60, 0.28);
@@ -1067,12 +945,6 @@ select:focus-visible {
 /* ==========================================================================
    Media Queries (Responsive Adaptations for Tablets & Mobile)
    ========================================================================== */
-
-/* Tablet & Mobile (< 900px) */
-@media (max-width: 900px) {
-  .nav-menu { display: none !important; }
-  .status-chip { display: none !important; }
-}
 
 /* Mobile Devices (< 768px) */
 @media (max-width: 768px) {

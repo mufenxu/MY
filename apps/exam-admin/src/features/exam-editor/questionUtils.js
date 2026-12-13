@@ -80,16 +80,6 @@ export const getBatchIssueLabel = (type) => getBatchIssueMeta(type).label;
 
 export const getBatchIssueTagType = (issueOrType) => getBatchIssueMeta(issueOrType).tagType;
 
-export const formatBatchSourceRange = (target) => {
-    const start = Number(target?.sourceStartLine) || 0;
-    const end = Number(target?.sourceEndLine) || start;
-    if (!start) return '';
-    if (end && end !== start) {
-        return `原文第 ${start}-${end} 行`;
-    }
-    return `原文第 ${start} 行`;
-};
-
 export const normalizeQuestionContentForQuality = (content) => String(content || '')
     .trim()
     .toLowerCase()

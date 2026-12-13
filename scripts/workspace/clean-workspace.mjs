@@ -71,8 +71,8 @@ function discoverDistDirectories(root) {
     if (!fs.existsSync(groupPath)) continue;
     for (const entry of fs.readdirSync(groupPath, { withFileTypes: true })) {
       if (!entry.isDirectory()) continue;
-      const candidate = path.join(group, entry.name, 'dist');
-      if (fs.existsSync(candidate)) found.push(path.join(group, entry.name, 'dist'));
+      const candidate = path.join(groupPath, entry.name, 'dist');
+      if (fs.existsSync(candidate)) found.push(candidate);
     }
   }
   return found;

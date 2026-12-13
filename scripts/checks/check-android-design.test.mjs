@@ -11,8 +11,9 @@ test('rejects business UI primitives that bypass shared components', () => {
     Text(value, fontSize = 10.sp)
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {}
     Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+    val clip = LocalClipboardManager.current
   `);
-  assert.deepEqual(findings.map(item => item.rule), ['button', 'field', 'dialog', 'color', 'typography', 'spacing', 'toast']);
+  assert.deepEqual(findings.map(item => item.rule), ['button', 'field', 'dialog', 'color', 'typography', 'spacing', 'toast', 'clipboard']);
   assert.equal(findings[0].line, 2);
 });
 

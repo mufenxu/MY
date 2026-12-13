@@ -7,6 +7,7 @@ import {
 } from '../../../services/api';
 import { buildPageUrl, promptLogin } from '../../../utils/auth';
 import { getNavBarInfo } from '../../../utils/nav';
+import { ROUTES } from '../../../utils/routes';
 
 function buildAiQuestionAnalysisPayload(
     question: Question,
@@ -52,7 +53,7 @@ Page({
         if (!api.isLoggedIn()) {
             await promptLogin({
                 message: '登录后才能同步复习计划，是否前往登录？',
-                nextUrl: buildPageUrl('/subpackages/user/daily-review/daily-review'),
+                nextUrl: buildPageUrl(ROUTES.DAILY_REVIEW),
             });
             this.setData({ loading: false });
             return;

@@ -6,10 +6,10 @@
   "type": "module",
   "scripts": {
     "start": "node server.js",
-    "check": "node scripts/check-syntax.mjs",
-    "lint": "eslint server.js public/app.js public/admin.js public/sms-login.js public/reservation-hub.js public/libroom-page.js public/libroom-records-page.js public/libroom-auto-page.js public/library-seat-page.js scripts src test",
+    "lint": "eslint .",
     "test": "node --test",
-    "verify": "npm run check && npm run lint && npm test",
+    "check": "node ../../scripts/checks/check-js-syntax.mjs server.js src scripts public && npm run lint && npm test",
+    "verify": "npm run check",
     "upstream:check": "node scripts/check-upstream.mjs",
     "secrets:generate": "node scripts/generate-secrets.mjs",
     "env:setup": "node scripts/setup-env.mjs",
@@ -22,7 +22,7 @@
     "relay": "node scripts/school-relay.mjs"
   },
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=20.11.0"
   },
   "dependencies": {
     "@my-platform/platform-auth": "file:../../packages/platform-auth",
@@ -30,7 +30,8 @@
     "cheerio": "^1.2.0",
     "mongodb": "^7.5.0",
     "qrcode": "^1.5.4",
-    "sm-crypto": "^0.5.3"
+    "sm-crypto": "^0.5.3",
+    "undici": "^7.30.1"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

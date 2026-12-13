@@ -53,6 +53,10 @@ function checkRelativeImports(filePath) {
     }
 }
 
+function escapeRegExp(value) {
+    return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 function checkUsingComponents(filePath) {
     if (!filePath.endsWith('.json')) {
         return;
@@ -63,6 +67,11 @@ function checkUsingComponents(filePath) {
         return;
     }
 
+    const wxmlPath = filePath.replace(/\.json$/, '.wxml');
+    const wxmlText = filePath !== appJsonPath && fs.existsSync(wxmlPath)
+        ? fs.readFileSync(wxmlPath, 'utf8')
+        : null;
+
     for (const [name, componentPath] of Object.entries(json.usingComponents)) {
         const normalized = String(componentPath);
         const resolved = normalized.startsWith('/')
@@ -71,6 +80,11 @@ function checkUsingComponents(filePath) {
 
         if (!existsImportTarget(resolved)) {
             errors.push(`Broken component "${name}": ${path.relative(root, filePath)} -> ${normalized}`);
+        } else if (wxmlText !== null) {
+            const tagPattern = new RegExp(`<${escapeRegExp(name)}(?=[\\s/>])`);
+            if (!tagPattern.test(wxmlText)) {
+                errors.push(`Unused component "${name}": ${path.relative(root, filePath)} is not referenced in ${path.basename(wxmlPath)}`);
+            }
         }
     }
 }

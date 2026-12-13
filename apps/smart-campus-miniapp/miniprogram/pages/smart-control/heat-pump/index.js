@@ -1,5 +1,6 @@
 const request = require('../../../utils/request').default;
 const logger = require('../../../utils/logger');
+const { ROUTES } = require('../../../utils/constants');
 const { waitForCommandConfirmation } = require('../../../utils/heatPumpCommand');
 
 Page({
@@ -830,7 +831,7 @@ Page({
 
     goToSmartSettings() {
         wx.navigateTo({
-            url: '/pages/smart-control/heat-pump/smart-settings/index'
+            url: ROUTES.HEAT_PUMP_SMART_SETTINGS
         });
     }
 });

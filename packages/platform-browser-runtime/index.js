@@ -24,17 +24,84 @@ function normalizeExperienceRoute(value) {
     .slice(0, 80) || 'unknown';
 }
 
-function errorFingerprint(error) {
-  const source = `${error?.name || 'Error'}:${String(error?.stack || '').split('\n').slice(0, 3).join('\n')}`;
+export function fnv1aHash(value) {
+  const source = String(value ?? '');
   let hash = 0x811c9dc5;
   for (let index = 0; index < source.length; index += 1) {
     hash ^= source.charCodeAt(index);
     hash = Math.imul(hash, 0x01000193);
   }
-  return (hash >>> 0).toString(16).padStart(8, '0');
+  return hash >>> 0;
 }
 
-export function createPlatformBrowserRuntime({ appName, clearLocalSession } = {}) {
+export function readCookie(name) {
+  if (typeof document === 'undefined' || !name) return '';
+  const prefix = `${name}=`;
+  const cookies = String(document.cookie || '').split(';');
+  for (const item of cookies) {
+    const trimmed = item.trim();
+    if (!trimmed.startsWith(prefix)) continue;
+    const rawValue = trimmed.slice(prefix.length);
+    try {
+      return decodeURIComponent(rawValue);
+    } catch {
+      return rawValue;
+    }
+  }
+  return '';
+}
+
+export function createSequentialPoller(task, options = {}) {
+  const interval = Math.max(Number(options.interval) || 2000, 250);
+  const timerHost = typeof window !== 'undefined' ? window : globalThis;
+  let timer = 0;
+  let controller = null;
+  let stopped = true;
+
+  const schedule = (delay = interval) => {
+    if (!stopped) timer = timerHost.setTimeout(run, delay);
+  };
+
+  const run = async () => {
+    if (stopped) return;
+    const activeController = new AbortController();
+    controller = activeController;
+    let shouldContinue = true;
+    try {
+      shouldContinue = await task(activeController.signal) !== false;
+    } catch (error) {
+      if (!activeController.signal.aborted) {
+        shouldContinue = options.onError?.(error) !== false;
+      }
+    } finally {
+      if (controller === activeController) controller = null;
+      if (shouldContinue) schedule();
+      else stopped = true;
+    }
+  };
+
+  return {
+    start({ immediate = false } = {}) {
+      this.stop();
+      stopped = false;
+      schedule(immediate ? 0 : interval);
+    },
+    stop() {
+      stopped = true;
+      timerHost.clearTimeout(timer);
+      timer = 0;
+      controller?.abort();
+      controller = null;
+    },
+  };
+}
+
+function errorFingerprint(error) {
+  const source = `${error?.name || 'Error'}:${String(error?.stack || '').split('\n').slice(0, 3).join('\n')}`;
+  return fnv1aHash(source).toString(16).padStart(8, '0');
+}
+
+export function createPlatformBrowserRuntime({ appName, clearLocalSession, resolveExperienceRoute } = {}) {
   if (!/^[a-z][a-z0-9-]*$/.test(String(appName || ''))) {
     throw new Error('A valid managed application name is required.');
   }
@@ -49,7 +116,7 @@ export function createPlatformBrowserRuntime({ appName, clearLocalSession } = {}
       : appName;
   const experienceEnabled = Boolean(
     browserWindow
-    && (appBasePath || browserWindow.location.pathname === '/console' || browserWindow.location.pathname.startsWith('/console/')),
+    && (appBasePath || appName === 'console'),
   );
 
   function resolveAppUrl(path = '/') {
@@ -114,7 +181,9 @@ export function createPlatformBrowserRuntime({ appName, clearLocalSession } = {}
       application: experienceApplication,
       event: String(input.event),
       outcome: ['ok', 'error', 'timeout', 'aborted'].includes(input.outcome) ? input.outcome : 'error',
-      route: normalizeExperienceRoute(input.route || stripAppBase(browserWindow.location.pathname)),
+      route: normalizeExperienceRoute(
+        input.route || resolveExperienceRoute?.() || stripAppBase(browserWindow.location.pathname),
+      ),
       durationMs: Number.isFinite(duration) && duration >= 0 ? Math.min(Math.round(duration), 300_000) : undefined,
       fingerprint: input.error ? errorFingerprint(input.error) : undefined,
     };

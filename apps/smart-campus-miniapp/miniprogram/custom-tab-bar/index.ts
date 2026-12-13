@@ -1,15 +1,16 @@
+import { ROUTES } from '../utils/constants'
 import { getSessionSnapshot } from '../utils/session'
 
 Component({
   data: {
     selected: 0,
     list: [{
-      pagePath: "/pages/index/index",
+      pagePath: ROUTES.INDEX,
       iconPath: "/assets/tab/home-outline.svg",
       selectedIconPath: "/assets/tab/home-solid.svg",
       text: "首页"
     }, {
-      pagePath: "/pages/me/index",
+      pagePath: ROUTES.ME,
       iconPath: "/assets/tab/user-outline.svg",
       selectedIconPath: "/assets/tab/user-solid.svg",
       text: "我的"
@@ -47,7 +48,7 @@ Component({
       const url = data.path
       const index = Number(data.index)
       
-      if (url === '/pages/me/index') {
+      if (url === ROUTES.ME) {
         if (!getSessionSnapshot().loggedIn) {
           wx.showToast({ title: '请先登录', icon: 'none' })
           return

@@ -26,7 +26,11 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const REGISTRY_PATH = path.join(ROOT, 'packages', 'api-contract', 'error-codes.json');
 const BASELINE_PATH = path.join(ROOT, 'packages', 'api-contract', 'error-code-baseline.json');
 const CODE_SHAPE = /^[A-Z][A-Z0-9_]{2,63}$/;
-const CODE_LITERAL = /\bcode:\s*'([A-Z][A-Z0-9_]{2,63})'/g;
+const CODE_PATTERNS = [
+  /\bcode:\s*['"]([A-Z][A-Z0-9_]{2,63})['"]/g,
+  /\bnew\s+HttpError\([^;\n]*,\s*['"]([A-Z][A-Z0-9_]{2,63})['"]\s*\)/g,
+  /\bhttpError\(\s*\d+\s*,\s*['"]([A-Z][A-Z0-9_]{2,63})['"]/g,
+];
 const SKIP_DIRS = new Set([
   'node_modules', 'test', 'tests', 'dist', 'frontend', 'logs', 'uploads', 'public', '.git',
 ]);
@@ -83,8 +87,11 @@ export function validateBaseline(baseline) {
 
 export function extractCodes(source) {
   const codes = [];
-  for (const match of String(source).matchAll(CODE_LITERAL)) {
-    codes.push(match[1]);
+  const text = String(source);
+  for (const pattern of CODE_PATTERNS) {
+    for (const match of text.matchAll(pattern)) {
+      codes.push(match[1]);
+    }
   }
   return codes;
 }
@@ -124,14 +131,13 @@ export function scanServiceCodes(rootDir, registry, baseline = { codes: {} }) {
     const lines = fs.readFileSync(file, 'utf8').split('\n');
     let used = false;
     lines.forEach((line, index) => {
-      for (const match of line.matchAll(CODE_LITERAL)) {
+      for (const code of extractCodes(line)) {
         used = true;
-        const code = match[1];
-        if (registry[code]) return;
+        if (registry[code]) continue;
         const allowedFiles = baseline.codes?.[code] || [];
         if (allowedFiles.includes(rel) || allowedFiles.includes('*')) {
           baselined.push(`${rel}:${index + 1} ${code}`);
-          return;
+          continue;
         }
         violations.push({ file: rel, line: index + 1, code });
       }

@@ -56,7 +56,7 @@ async function probe(target, pathname, { fetchImpl = globalThis.fetch, timeoutMs
       await response.body.cancel().catch(() => {});
     }
     return { ok: healthy, status: Number(response.status) || 0 };
-  } catch (error) {
+  } catch {
     return { ok: false, status: 0 };
   } finally {
     clearTimeout(timer);

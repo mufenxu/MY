@@ -3,6 +3,7 @@
  * 管理 token、用户信息、认证类型的存储与读取。
  * 从 shared.js IIFE 迁移为 ES Module。
  */
+import { readCookie } from '@my-platform/platform-browser-runtime';
 import { fetchWithTimeout, IS_PLATFORM_SSO, resolveAppUrl } from '@/utils/runtime';
 
 const TOKEN_KEY = 'manageToken';
@@ -177,17 +178,6 @@ function clearLegacyKeys() {
 
 function hasStoredUser() {
     return Object.keys(readJson(getStoredValue(USER_KEY))).length > 0;
-}
-
-function readCookie(name) {
-    if (typeof document === 'undefined') return '';
-
-    const prefix = `${name}=`;
-    return document.cookie
-        .split(';')
-        .map((item) => item.trim())
-        .find((item) => item.startsWith(prefix))
-        ?.slice(prefix.length) || '';
 }
 
 function isExpiredAt(expiresAt) {

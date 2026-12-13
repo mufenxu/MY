@@ -1,6 +1,7 @@
 import { api } from '../../../services/api';
 import { buildPageUrl, promptLogin } from '../../../utils/auth';
 import { getNavBarInfo } from '../../../utils/nav';
+import { ROUTES } from '../../../utils/routes';
 
 Page({
     data: {
@@ -82,7 +83,7 @@ Page({
         const { categoryId, categoryName, count } = e.currentTarget.dataset;
 
         wx.navigateTo({
-            url: buildPageUrl('/subpackages/user/wrong-practice/wrong-practice', {
+            url: buildPageUrl(ROUTES.WRONG_PRACTICE, {
                 categoryId,
                 title: categoryName,
                 count,

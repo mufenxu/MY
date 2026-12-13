@@ -14,6 +14,7 @@ RUN npm run build
 FROM ${NODE_IMAGE} AS api-deps
 WORKDIR /build/services/exam-api
 COPY packages/platform-auth/ /build/packages/platform-auth/
+COPY packages/api-contract/ /build/packages/api-contract/
 COPY services/exam-api/package*.json ./
 RUN npm ci --omit=dev --no-audit --no-fund
 
@@ -23,17 +24,16 @@ ENV NODE_ENV=production \
 
 WORKDIR /app
 COPY --chown=node:node packages/platform-auth/ ./packages/platform-auth/
+COPY --chown=node:node packages/api-contract/ ./packages/api-contract/
 COPY --chown=node:node services/exam-api/ ./services/exam-api/
 COPY --from=api-deps --chown=node:node /build/services/exam-api/node_modules ./services/exam-api/node_modules
 COPY --from=admin-build --chown=node:node /build/apps/exam-admin/dist ./services/exam-api/frontend/dist
-
-RUN chown -R node:node /app
 
 USER node
 WORKDIR /app/services/exam-api
 EXPOSE 3110
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
-  CMD ["node", "-e", "fetch('http://127.0.0.1:3110/ready').then((res) => process.exit(res.ok ? 0 : 1)).catch(() => process.exit(1))"]
+  CMD ["node", "-e", "fetch('http://127.0.0.1:3110/readyz').then((res) => process.exit(res.ok ? 0 : 1)).catch(() => process.exit(1))"]
 
 CMD ["node", "src/server.js"]

@@ -2,6 +2,7 @@ import { api, AiQuestionAnalysisPayload, Question } from '../../../services/api'
 import { buildPageUrl, promptLogin } from '../../../utils/auth';
 import { getNavBarInfo } from '../../../utils/nav';
 import { groupQuestionsByType } from '../../../utils/question';
+import { ROUTES } from '../../../utils/routes';
 
 function normalizeAnswer(value: any): string[] {
     if (Array.isArray(value)) {
@@ -70,7 +71,7 @@ Page({
         if (!api.isLoggedIn()) {
             await promptLogin({
                 message: '登录后可继续错题练习，是否前往登录？',
-                nextUrl: buildPageUrl('/subpackages/user/wrong-practice/wrong-practice', {
+                nextUrl: buildPageUrl(ROUTES.WRONG_PRACTICE, {
                     categoryId,
                     title,
                 }),

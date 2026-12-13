@@ -1,7 +1,19 @@
 {
   "_comment": "错误码基线：登记「存量且暂未接入注册表的 code → 允许出现的文件」。新增代码不允许往这里加，必须登记到 error-codes.json；某个 code 登记后这条基线要删掉（check:contract 会检查）。",
   "codes": {
+    "API_CLIENT_NOT_FOUND": [
+      "services/notification-service/src/app.js"
+    ],
     "API_CLIENT_RATE_LIMITED": [
+      "services/notification-service/src/app.js"
+    ],
+    "API_RATE_LIMITED": [
+      "services/campus-service/server.js"
+    ],
+    "APP_DEVICE_NOT_REGISTERED": [
+      "services/notification-service/src/app.js"
+    ],
+    "APP_NOTIFICATION_NOT_FOUND": [
       "services/notification-service/src/app.js"
     ],
     "AUTH_ACCOUNT_DISABLED": [
@@ -19,14 +31,168 @@
     "AUTH_USER_NOT_FOUND": [
       "services/core-api/middleware/auth.js"
     ],
+    "AUTO_RESERVATION_NOT_FOUND": [
+      "services/campus-service/src/routes/libroom-routes.js"
+    ],
+    "CAS_LOGIN_REDIRECT_MISSING": [
+      "services/campus-service/server.js"
+    ],
+    "CAS_LOGOUT_REDIRECT_BLOCKED": [
+      "services/campus-service/server.js",
+      "services/campus-service/src/services/school-webvpn.js"
+    ],
+    "CAS_SMS_CODE_INVALID": [
+      "services/campus-service/server.js"
+    ],
+    "CAS_SMS_NO_REDIRECT": [
+      "services/campus-service/server.js"
+    ],
+    "CAS_SMS_PENDING_INVALID": [
+      "services/campus-service/server.js"
+    ],
+    "CAS_SMS_PHONE_INVALID": [
+      "services/campus-service/server.js"
+    ],
+    "CAS_SMS_REQUIRED": [
+      "services/campus-service/server.js"
+    ],
+    "CHANNEL_DISABLED": [
+      "services/notification-service/src/app.js"
+    ],
+    "CMCC_CHANNEL_UNAVAILABLE": [
+      "services/notification-service/src/app.js"
+    ],
+    "CMCC_UPLOAD_EMPTY": [
+      "services/notification-service/src/app.js"
+    ],
+    "CMCC_UPLOAD_TOO_LARGE": [
+      "services/notification-service/src/app.js"
+    ],
+    "COMMAND_NOT_FOUND": [
+      "services/notification-service/src/app.js"
+    ],
     "DEDUPE_RESERVATION_BUSY": [
       "services/notification-service/src/notification-store.js"
+    ],
+    "DELIVERY_NOT_FOUND": [
+      "services/notification-service/src/app.js"
+    ],
+    "DELIVERY_NOT_RETRYABLE": [
+      "services/notification-service/src/app.js"
+    ],
+    "EVALUATION_JOB_CAPACITY_EXCEEDED": [
+      "services/campus-service/src/services/academic-service.js"
     ],
     "EXPLICIT_TARGET_REQUIRED": [
       "services/notification-service/src/app.js"
     ],
     "GOOGLE_ACCOUNT_REVISION_CONFLICT": [
       "services/core-api/controllers/googleAccountController.js"
+    ],
+    "INVALID_API_OUTCOME": [
+      "services/notification-service/src/app.js"
+    ],
+    "INVALID_AUTO_RESERVATION_ID": [
+      "services/campus-service/src/routes/libroom-routes.js"
+    ],
+    "INVALID_COMMAND_KEY": [
+      "services/notification-service/src/app.js"
+    ],
+    "INVALID_JOB_STATUS": [
+      "services/notification-service/src/app.js"
+    ],
+    "INVALID_LIBRARY_SEAT_AUTO_TASK_ID": [
+      "services/campus-service/src/routes/library-seat-routes.js"
+    ],
+    "INVALID_LIBRARY_SEAT_WAITLIST_ID": [
+      "services/campus-service/src/routes/library-seat-routes.js"
+    ],
+    "INVALID_MEDIA_TYPE": [
+      "services/notification-service/src/app.js"
+    ],
+    "INVALID_MESSAGE_TYPE": [
+      "services/notification-service/src/app.js"
+    ],
+    "INVALID_REPLY_STATUS": [
+      "services/notification-service/src/app.js"
+    ],
+    "INVALID_RESERVATION_DATE": [
+      "services/campus-service/src/services/reservation-service.js"
+    ],
+    "INVALID_RESERVATION_ID": [
+      "services/campus-service/src/routes/libroom-routes.js"
+    ],
+    "INVALID_RESERVATION_SPACE": [
+      "services/campus-service/src/services/reservation-service.js"
+    ],
+    "INVALID_STATUS": [
+      "services/notification-service/src/app.js"
+    ],
+    "INVALID_TARGET_TYPE": [
+      "services/notification-service/src/app.js"
+    ],
+    "INVALID_WATER_VALVE_CODE": [
+      "services/campus-service/src/lib/water-valve.js"
+    ],
+    "INVALID_WATER_VALVE_ORDER": [
+      "services/campus-service/src/lib/water-valve.js"
+    ],
+    "JOB_NOT_CANCELLABLE": [
+      "services/notification-service/src/app.js"
+    ],
+    "LIBRARY_SEAT_AUTO_TASK_NOT_FOUND": [
+      "services/campus-service/src/routes/library-seat-routes.js"
+    ],
+    "LIBRARY_SEAT_CAS_TOKEN_REQUIRED": [
+      "services/campus-service/src/services/reservation-service.js"
+    ],
+    "LIBRARY_SEAT_WAITLIST_NOT_FOUND": [
+      "services/campus-service/src/routes/library-seat-routes.js"
+    ],
+    "LIBROOM_CALLBACK_CAS_REQUIRED": [
+      "services/campus-service/src/services/reservation-service.js"
+    ],
+    "LIBROOM_CAS_TICKET_REQUIRED": [
+      "services/campus-service/src/services/reservation-service.js"
+    ],
+    "LIBROOM_CONFIG_DECRYPT_FAILED": [
+      "services/campus-service/src/services/school-webvpn.js"
+    ],
+    "LIBROOM_CONFIG_FAILED": [
+      "services/campus-service/src/services/school-webvpn.js"
+    ],
+    "LIBROOM_RESCHEDULE_SLOT_PASSED": [
+      "services/campus-service/src/routes/libroom-routes.js"
+    ],
+    "LIBROOM_RESCHEDULE_SUBMISSION_UNKNOWN": [
+      "services/campus-service/src/routes/libroom-routes.js"
+    ],
+    "LIBROOM_RESCHEDULE_UNCHANGED": [
+      "services/campus-service/src/routes/libroom-routes.js"
+    ],
+    "LIBROOM_RESERVATION_IN_USE": [
+      "services/campus-service/src/routes/libroom-routes.js"
+    ],
+    "LIBROOM_RESERVATION_NOT_CANCELLABLE": [
+      "services/campus-service/src/routes/libroom-routes.js"
+    ],
+    "LIBROOM_RESERVATION_NOT_FOUND": [
+      "services/campus-service/src/routes/libroom-routes.js"
+    ],
+    "LIBROOM_RESERVATION_SPACE_UNKNOWN": [
+      "services/campus-service/src/routes/libroom-routes.js"
+    ],
+    "LIBROOM_SUBMISSION_UNKNOWN": [
+      "services/campus-service/src/lib/libroom.js"
+    ],
+    "LIBROOM_TASK_STOPPED": [
+      "services/campus-service/src/services/reservation-service.js"
+    ],
+    "LIBROOM_WINDOW_ENDED": [
+      "services/campus-service/src/services/reservation-service.js"
+    ],
+    "MANAGED_API_CLIENT_REQUIRED": [
+      "services/notification-service/src/app.js"
     ],
     "MANAGEMENT_SEND_RATE_LIMITED": [
       "services/notification-service/src/app.js"
@@ -35,6 +201,7 @@
       "services/notification-service/src/app.js"
     ],
     "PLATFORM_SSO_ACCOUNT_NOT_MAPPED": [
+      "services/campus-service/server.js",
       "services/core-api/middleware/auth.js"
     ],
     "PLATFORM_SSO_ROLE_INVALID": [
@@ -42,6 +209,15 @@
     ],
     "RENDERED_MESSAGE_TOO_LONG": [
       "services/notification-service/src/notification-orchestrator.js"
+    ],
+    "RESERVATION_DATE_OUT_OF_RANGE": [
+      "services/campus-service/src/services/reservation-service.js"
+    ],
+    "SESSION_WRITE_CONFLICT": [
+      "services/campus-service/server.js"
+    ],
+    "TEMPLATE_NOT_FOUND": [
+      "services/notification-service/src/app.js"
     ],
     "TEMPLATE_UNAVAILABLE": [
       "services/notification-service/src/notification-orchestrator.js"
@@ -55,8 +231,20 @@
     "TODO_REVISION_REQUIRED": [
       "services/core-api/controllers/todoController.js"
     ],
+    "UPSTREAM_CAPACITY_EXCEEDED": [
+      "services/campus-service/server.js"
+    ],
+    "UPSTREAM_RESPONSE_TIMEOUT": [
+      "services/campus-service/server.js"
+    ],
+    "UPSTREAM_RESPONSE_TOO_LARGE": [
+      "services/campus-service/server.js"
+    ],
     "VALIDATION_ERROR": [
       "services/notification-service/src/app.js"
+    ],
+    "WATER_VALVE_NOT_FOUND": [
+      "services/campus-service/src/lib/water-valve.js"
     ],
     "WEBHOOK_DISABLED": [
       "services/core-api/middleware/webhookVerify.js"

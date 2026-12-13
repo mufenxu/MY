@@ -1,15 +1,13 @@
 const fs = require('fs');
 const path = require('path');
-const { createRequire } = require('module');
 
 const root = path.resolve(__dirname, '..');
 const miniprogramRoot = path.join(root, 'miniprogram');
-const frontendRequire = createRequire(path.resolve(root, '..', 'exam-admin', 'package.json'));
 let parser;
 try {
-    parser = frontendRequire('@babel/parser');
-} catch (error) {
-    console.error('Missing @babel/parser. Run npm install in apps/exam-admin before checking mini program source.');
+    parser = require('@babel/parser');
+} catch {
+    console.error('Missing @babel/parser. Run npm install in apps/exam-miniapp before checking mini program source.');
     process.exit(1);
 }
 const sourceExtensions = new Set(['.ts', '.js', '.json', '.wxml', '.scss', '.wxss']);

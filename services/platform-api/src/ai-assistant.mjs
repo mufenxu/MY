@@ -142,6 +142,7 @@ export function parseAssistantReply(content) {
 }
 
 function replyPrefix(content) {
+  // eslint-disable-next-line no-control-regex -- RFC 8259 禁止 JSON 字符串里出现未转义控制字符
   const match = content.match(/^(?:\s*\x60{3}(?:json)?\s*)?\s*\{\s*"reply"\s*:\s*"((?:[^"\\\u0000-\u001f]|\\(?:["\\/bfnrt]|u[\da-f]{4}))*)/i)
   if (!match) return ''
   // Only decode complete JSON string tokens, including escapes split across upstream chunks.

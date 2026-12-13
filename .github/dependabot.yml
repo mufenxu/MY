@@ -51,3 +51,12 @@ updates:
         patterns: ["*"]
         update-types: ["minor", "patch"]
         group-by: dependency-name
+
+  - package-ecosystem: gradle
+    directory: /apps/android-app
+    schedule:
+      interval: weekly
+    groups:
+      android-dependencies:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]

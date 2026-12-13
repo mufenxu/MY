@@ -1,5 +1,3 @@
-const path = require('path');
-
 function intFromEnv(name, fallback) {
   const value = Number.parseInt(process.env[name] || '', 10);
   return Number.isFinite(value) ? value : fallback;
@@ -14,9 +12,6 @@ function boolFromEnv(name, fallback) {
   const normalized = String(value).trim().toLowerCase();
   return !['0', 'false', 'no', 'off'].includes(normalized);
 }
-
-const dataDir = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
-const configFile = process.env.CONFIG_FILE || path.join(dataDir, 'config.json');
 
 const defaultConfig = {
   mqtt: {
@@ -86,8 +81,6 @@ const defaultConfig = {
 };
 
 module.exports = {
-  dataDir,
-  configFile,
   defaultConfig,
   // 部署级开关，不进入可在控制台里修改的设置：管理页自带的账号密码登录只有一个因素，
   // 统一管理中心（/apps/iot/）已带二次验证，确认不再从这个入口登录后可设为 false。API Key 不受影响。

@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { readCookie } from '@my-platform/platform-browser-runtime';
 import { API_BASE_PATH, IS_PLATFORM_SSO, redirectToPlatformLogin } from './runtime';
 import { storeUserSummary } from './userSummary';
 
@@ -59,22 +60,6 @@ const processQueue = (error) => {
         }
     });
     failedQueue = [];
-};
-
-const readCookie = (name) => {
-    if (typeof document === 'undefined') return '';
-    const prefix = `${name}=`;
-    const value = document.cookie
-        .split(';')
-        .map((item) => item.trim())
-        .find((item) => item.startsWith(prefix))
-        ?.slice(prefix.length);
-    if (!value) return '';
-    try {
-        return decodeURIComponent(value);
-    } catch {
-        return value;
-    }
 };
 
 const getRequestPath = (url = '') => {

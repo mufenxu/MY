@@ -4,8 +4,11 @@
   "description": "MQTT dashboard with secure web console, realtime updates, and scoped API keys",
   "private": true,
   "main": "src/index.js",
+  "engines": {
+    "node": ">=20.11.0"
+  },
   "scripts": {
-    "check": "npm run lint && node scripts/check-js.js",
+    "check": "npm run lint && node ../../scripts/checks/check-js-syntax.mjs src test public && npm test",
     "lint": "eslint .",
     "audit:prod": "npm audit --omit=dev",
     "start": "node src/index.js",
@@ -23,6 +26,7 @@
     "ws": "^8.23.1"
   },
   "devDependencies": {
+    "@eslint/js": "^9.39.5",
     "eslint": "^9.39.5",
     "globals": "^16.5.0",
     "sqlite3": "^6.0.1"

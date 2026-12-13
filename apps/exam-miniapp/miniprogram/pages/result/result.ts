@@ -1,3 +1,5 @@
+import { ROUTES } from '../../utils/routes';
+
 Page({
     data: {
         result: null as any,
@@ -84,7 +86,7 @@ Page({
 
     onBackHome() {
         wx.reLaunch({
-            url: '/pages/index/index'
+            url: ROUTES.INDEX
         });
     },
 
@@ -93,7 +95,7 @@ Page({
         if (!result) return;
 
         wx.navigateTo({
-            url: `/pages/exam-review/exam-review`,
+            url: ROUTES.EXAM_REVIEW,
             success: (res) => {
                 res.eventChannel.emit('acceptDataFromOpenerPage', result);
             }

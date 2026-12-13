@@ -17,33 +17,31 @@
     "recover": "node scripts/hash-password.mjs --recover"
   },
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=20.19.0"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1105.0",
     "@aws-sdk/lib-storage": "^3.1105.0",
-    "@marsidev/react-turnstile": "^1.5.3",
-    "@my-platform/pearl-tokens": "file:../../packages/pearl-tokens",
     "@my-platform/platform-auth": "file:../../packages/platform-auth",
     "@peculiar/asn1-android": "2.8.0",
     "@peculiar/asn1-schema": "2.8.0",
     "@peculiar/asn1-x509": "2.8.0",
-    "@simplewebauthn/browser": "^13.3.0",
     "@simplewebauthn/server": "^13.3.2",
     "compression": "^1.8.1",
     "dotenv": "^17.2.3",
     "express": "^5.1.0",
     "express-rate-limit": "^8.2.1",
     "helmet": "^8.1.0",
-    "lucide-react": "^0.468.0",
     "mongodb": "^7.5.0",
     "prom-client": "^15.1.3",
-    "qrcode": "^1.5.4",
-    "react": "^19.2.0",
-    "react-dom": "^19.2.0"
+    "qrcode": "^1.5.4"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.1",
+    "@marsidev/react-turnstile": "^1.5.3",
+    "@my-platform/pearl-tokens": "file:../../packages/pearl-tokens",
+    "@my-platform/platform-browser-runtime": "file:../../packages/platform-browser-runtime",
+    "@simplewebauthn/browser": "^13.3.0",
     "@vitejs/plugin-react": "^5.1.1",
     "concurrently": "^9.2.1",
     "cross-env": "^10.1.0",
@@ -51,6 +49,9 @@
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.4.24",
     "globals": "^16.5.0",
+    "lucide-react": "^0.468.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
     "vite": "^7.2.4"
   }
 }

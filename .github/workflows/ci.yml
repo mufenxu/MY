@@ -9,7 +9,6 @@ on:
       - 'scripts/release/android-release.test.mjs'
       - '.github/workflows/android-release.yml'
       - '.github/workflows/android-ci.yml'
-      - '.github/workflows/android-profile.yml'
   pull_request:
     branches: [main]
     paths-ignore:
@@ -18,7 +17,6 @@ on:
       - 'scripts/release/android-release.test.mjs'
       - '.github/workflows/android-release.yml'
       - '.github/workflows/android-ci.yml'
-      - '.github/workflows/android-profile.yml'
   workflow_dispatch:
 
 permissions:

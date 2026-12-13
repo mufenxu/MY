@@ -122,23 +122,29 @@ export function hasRole(role, required) {
 
 export function formatCheckedAt(value) {
   if (!value) return '尚未检查';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '尚未检查';
   return new Intl.DateTimeFormat('zh-CN', {
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
     hour12: false,
-  }).format(new Date(value));
+  }).format(date);
 }
 
-export function formatDateTime(value) {
-  if (!value) return '暂无';
+export function formatDateTime(value, { fallback = '暂无', withSeconds = false, full = false } = {}) {
+  if (!value) return fallback;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return fallback;
+  if (full) return date.toLocaleString('zh-CN', { hour12: false });
   return new Intl.DateTimeFormat('zh-CN', {
     month: '2-digit',
     day: '2-digit',
     hour: '2-digit',
     minute: '2-digit',
+    ...(withSeconds ? { second: '2-digit' } : {}),
     hour12: false,
-  }).format(new Date(value));
+  }).format(date);
 }
 
 export function formatBytes(value) {
@@ -182,15 +188,5 @@ export function SessionUnavailableScreen({ error, onRetry, retrying }) {
         {retrying ? '正在重试' : '重新连接'}
       </button>
     </main>
-  );
-}
-export function ServiceStatus({ state }) {
-  const meta = STATE_META[state] || STATE_META.unmonitored;
-  const Icon = meta.icon;
-  return (
-    <span className={`service-status ${meta.className}`}>
-      <Icon size={14} />
-      {meta.label}
-    </span>
   );
 }

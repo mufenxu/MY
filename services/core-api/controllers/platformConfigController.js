@@ -59,7 +59,7 @@ exports.saveConfig = async (req, res) => {
         );
 
         res.json({ code: 200, message: '平台配置已生效' });
-    } catch (e) {
+    } catch {
         res.status(500).json({ code: 500, message: '平台配置保存失败' });
     }
 };
@@ -75,7 +75,7 @@ exports.deleteConfig = async (req, res) => {
         }
         await PlatformConfig.deleteOne({ platformCode });
         res.json({ code: 200, message: '删除成功' });
-    } catch (e) {
+    } catch {
         res.status(500).json({ code: 500, message: '平台配置删除失败' });
     }
 };

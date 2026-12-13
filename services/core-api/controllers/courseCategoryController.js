@@ -43,7 +43,7 @@ exports.getPublicCategories = async (req, res) => {
             .limit(MAX_REFERENCE_ROWS)
             .lean();
         res.json({ success: true, code: 200, data: { categories } });
-    } catch (error) {
+    } catch {
         res.json({ success: false, code: 500, message: '获取平台列表失败' });
     }
 };

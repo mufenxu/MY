@@ -179,7 +179,7 @@ async function platformRequest(url, data, options = {}) {
         if (typeof resData === 'string') {
             try {
                 resData = JSON.parse(resData);
-            } catch (e) {
+            } catch {
                 // Ignore
             }
         }

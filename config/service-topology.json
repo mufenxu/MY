@@ -63,6 +63,7 @@
   "internalCalls": [
     { "caller": "core-api", "target": "iot", "auth": "scoped-api-key" },
     { "caller": "core-api", "target": "notify", "auth": "signed-hmac" },
-    { "caller": "platform-api", "target": "notify", "auth": "signed-hmac" }
+    { "caller": "platform-api", "target": "notify", "auth": "signed-hmac" },
+    { "caller": "campus-service", "target": "notify", "auth": "signed-hmac" }
   ]
 }

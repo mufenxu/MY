@@ -1,4 +1,15 @@
-FROM node:24-bookworm-slim@sha256:6f7b03f7c2c8e2e784dcf9295400527b9b1270fd37b7e9a7285cf83b6951452d
+# syntax=docker/dockerfile:1.7.1@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
+
+ARG NODE_IMAGE=node:24-bookworm-slim@sha256:6f7b03f7c2c8e2e784dcf9295400527b9b1270fd37b7e9a7285cf83b6951452d
+
+FROM ${NODE_IMAGE} AS deps
+WORKDIR /build/services/campus-service
+COPY packages/platform-auth/ /build/packages/platform-auth/
+COPY services/campus-service/package*.json ./
+RUN npm ci --omit=dev --no-audit --no-fund \
+  && npm cache clean --force
+
+FROM ${NODE_IMAGE} AS runtime
 
 ENV NODE_ENV=production \
     PORT=22101 \
@@ -6,16 +17,13 @@ ENV NODE_ENV=production \
     NODE_EXTRA_CA_CERTS=/etc/ssl/certs/digicert-basic-ov-g2-tls-cn-rsa4096-sha256-2022-ca1.pem
 
 WORKDIR /app
-COPY packages/platform-auth/ ./packages/platform-auth/
-COPY packages/api-contract/ ./packages/api-contract/
+COPY --chown=node:node packages/platform-auth/ ./packages/platform-auth/
+COPY --chown=node:node packages/api-contract/ ./packages/api-contract/
 WORKDIR /app/services/campus-service
-COPY services/campus-service/package*.json ./
-RUN npm ci --omit=dev --no-audit --no-fund \
-  && npm cache clean --force
-
+COPY --chown=node:node services/campus-service/package.json ./package.json
+COPY --from=deps --chown=node:node /build/services/campus-service/node_modules ./node_modules
 COPY --chown=node:node services/campus-service/server.js ./
 COPY --chown=node:node services/campus-service/src ./src
-COPY --chown=node:node services/campus-service/scripts ./scripts
 COPY --chown=node:node services/campus-service/public ./public
 COPY infra/docker/certs/digicert-basic-ov-g2-tls-cn-rsa4096-sha256-2022-ca1.pem /etc/ssl/certs/digicert-basic-ov-g2-tls-cn-rsa4096-sha256-2022-ca1.pem
 

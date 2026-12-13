@@ -47,7 +47,7 @@ import {
 } from './release-presentation.js';
 import { SegmentedTabs, SelectControl } from './UiControls.jsx';
 import { EmptyState, StatusTag } from './Pearl.jsx';
-import { ROLE_LABELS } from './shared.jsx';
+import { ROLE_LABELS, formatBytes as formatBackupBytes, formatDateTime as formatSharedDateTime } from './shared.jsx';
 
 const STATE_SHORT = {
   healthy: '在线',
@@ -127,20 +127,7 @@ const ACTION_LABELS = {
 };
 const CHART_COLORS = ['#2877f7', '#11ad78', '#ff8a00', '#8a45ef', '#d75467', '#13bad6'];
 const RELEASE_HISTORY_COLLAPSED_LIMIT = 5;
-function formatDateTime(value) {
-  if (!value) return '--';
-  return new Intl.DateTimeFormat('zh-CN', {
-    month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
-  }).format(new Date(value));
-}
-
-function formatBackupBytes(value) {
-  const size = Number(value || 0);
-  if (size >= 1024 * 1024 * 1024) return `${(size / 1024 / 1024 / 1024).toFixed(1)} GB`;
-  if (size >= 1024 * 1024) return `${(size / 1024 / 1024).toFixed(1)} MB`;
-  if (size >= 1024) return `${Math.round(size / 1024)} KB`;
-  return `${size} B`;
-}
+const formatDateTime = (value) => formatSharedDateTime(value, { fallback: '--', withSeconds: true });
 
 function formatRelative(value, nowValue = Date.now()) {
   const milliseconds = Number(nowValue) - Date.parse(value || '');

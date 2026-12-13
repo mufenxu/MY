@@ -92,3 +92,50 @@ test('an empty description is reported', () => {
   const { failures } = collectConventionFailures(stub);
   assert.ok(failures.some((failure) => failure.includes('apps/core-admin/package.json') && failure.includes('description')));
 });
+
+test('a non-dot relative main entry that does not exist is also reported', () => {
+  const stub = {
+    ...repo,
+    readJson: (relativePath) => {
+      const manifest = repo.readJson(relativePath);
+      return relativePath === 'apps/smart-campus-miniapp/miniprogram/package.json'
+        ? { ...manifest, main: 'missing-entry.ts' }
+        : manifest;
+    },
+  };
+  const { failures } = collectConventionFailures(stub);
+  assert.ok(failures.some((failure) => failure.includes('missing-entry.ts') && failure.includes('does not exist')));
+});
+
+test('a check:* script detached from root check does not satisfy project reachability', () => {
+  const stub = {
+    ...repo,
+    readJson: (relativePath) => {
+      const manifest = repo.readJson(relativePath);
+      if (relativePath !== 'package.json') return manifest;
+      return {
+        ...manifest,
+        scripts: {
+          ...manifest.scripts,
+          check: manifest.scripts.check.replace(' && npm run check:iot', ''),
+        },
+      };
+    },
+  };
+  const { failures } = collectConventionFailures(stub);
+  assert.ok(failures.some((failure) => failure.includes('services/iot-service') && failure.includes('does not reach')));
+});
+
+test('JS-only 4-space .editorconfig exceptions do not exempt package.json from 2-space indentation', () => {
+  const stub = {
+    ...repo,
+    readText: (relativePath) => {
+      if (relativePath === 'services/core-api/package.json') {
+        return JSON.stringify(repo.readJson(relativePath), null, 4);
+      }
+      return repo.readText(relativePath);
+    },
+  };
+  const { failures } = collectConventionFailures(stub);
+  assert.ok(failures.some((failure) => failure.includes('services/core-api/package.json') && failure.includes('4 spaces')));
+});

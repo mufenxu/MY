@@ -1,5 +1,6 @@
 import * as logger from '../../utils/logger'
 import request from '../../utils/request'
+import { ROUTES } from '../../utils/constants'
 import { getSessionSnapshot } from '../../utils/session'
 import { maskEmail, maskPassword, maskSensitiveText } from '../../utils/sensitive'
 
@@ -273,7 +274,7 @@ Page({
   },
 
   onGoLogin() {
-    wx.navigateTo({ url: '/pages/login/index' })
+    wx.navigateTo({ url: ROUTES.LOGIN })
   },
 
   async loadReminderStatus() {
@@ -381,7 +382,7 @@ Page({
   async ensureAuthorized() {
     if (getSessionSnapshot().loggedIn) return
     wx.showToast({ icon: 'none', title: '请先登录后再保存' })
-    wx.navigateTo({ url: '/pages/login/index' })
+    wx.navigateTo({ url: ROUTES.LOGIN })
     const err: any = new Error('NEED_LOGIN')
     err.needLogin = true
     throw err

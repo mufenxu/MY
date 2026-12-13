@@ -1,8 +1,6 @@
 /* ==========================================================================
-   基础层：元素重置、旧变量别名、页面原语
+   基础层：元素重置、工具类、页面原语
    设计令牌与通用组件来自 @my-platform/pearl-tokens。
-   别名块让历史内联样式（style={{ color: 'var(--text-primary)' }}）无需改动
-   即可落到珍珠色板，避免一次性重写上千处内联样式。
    ========================================================================== */
 
 *,
@@ -74,28 +72,6 @@ a:focus-visible,
 [tabindex]:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
-}
-
-/* ── 旧变量别名 ───────────────────────────────────────────────── */
-:root {
-  --primary-color: var(--blue);
-  --primary-gradient: var(--blue);
-  --secondary-color: var(--teal);
-  --bg-color: var(--canvas);
-  --component-bg: var(--surface-solid);
-  --sidebar-bg: var(--rail-bg);
-  --text-primary: var(--ink);
-  --text-secondary: var(--ink-muted);
-  --text-tertiary: var(--ink-faint);
-  --border-color: var(--line-strong);
-  --card-border: 1px solid var(--line);
-  --box-shadow: var(--e2);
-  --card-shadow: var(--e1);
-  --hover-shadow: var(--e2), var(--edge);
-  --header-height: 56px;
-  --sider-width: var(--rail-w);
-  --border-radius: var(--r-md);
-  --card-radius: var(--r-lg);
 }
 
 /* ── 工具类 ───────────────────────────────────────────────────── */

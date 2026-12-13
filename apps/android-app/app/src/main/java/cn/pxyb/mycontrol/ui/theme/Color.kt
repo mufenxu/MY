@@ -9,25 +9,15 @@ import androidx.compose.ui.graphics.Color
 val HomeFocusBlue = Color(0xFF4B64DE)
 val BrandBlue = Color(0xFF2563EB)
 val BrandCyan = Color(0xFF3B82F6)
-val BrandLightBlue = Color(0xFF60A5FA)
-val BrandGreen = Color(0xFF10B981)
-val BrandAccent = Color(0xFFF59E0B)
-val AccentInk = Color(0xFF0F172A)
 
 val Forest = Color(0xFF059669)
-val ForestSoft = Color(0xFF10B981)
-val Mint = Color(0xFF34D399)
-val MintPale = Color(0xFFD1FAE5)
 val Ink = Color(0xFF192942)
 val InkMuted = Color(0xFF5F7087)
 val Canvas = Color(0xFFF1F5FB)
 val Surface = Color(0xFFFFFFFF)
 val Border = Color(0xFFE1E8F2)
 val Coral = Color(0xFFEF4444)
-val CoralPale = Color(0xFFFEE2E2)
 val Amber = Color(0xFFD97706)
-val AmberPale = Color(0xFFFEF3C7)
-val Ocean = BrandBlue
 val OceanPale = Color(0xFFEFF6FF)
 
 val DarkCanvas = Color(0xFF101824)
@@ -35,7 +25,6 @@ val DarkSurface = Color(0xFF1B2736)
 val DarkSurfaceRaised = Color(0xFF263447)
 val DarkBorder = Color(0xFF2B394B)
 val DarkText = Color(0xFFF8FAFC)
-val DarkMuted = Color(0xFFA4B2C5)
 
 @Immutable
 data class AccentColors(
@@ -92,19 +81,11 @@ object ColorTokens {
     val LoginCardShadowLight = Color(0xFF1E2F4D)
     val LoginCardShadowDark = Color(0xFF000000)
 
-    val SurfaceSubtle = Color(0xFFF1F5F9)
     val SurfaceDim = Color(0xFFE2E8F0)
-    val SurfaceContainerLow = Color(0xFFF8FAFC)
-    val SurfaceContainer = Color(0xFFF1F5F9)
-    val SurfaceContainerHigh = Color(0xFFE9EEF5)
     val SurfaceContainerHighest = Color(0xFFE2E8F0)
     val DarkSurfaceLowest = Color(0xFF0B1220)
-    val DarkSurfaceLow = Color(0xFF16212E)
-    val DarkSurfaceHigh = Color(0xFF233142)
     val OutlineLight = Color(0xFF64748B)
     val OutlineDark = Color(0xFF71839C)
-    val OutlineVariantLight = Border
-    val OutlineVariantDark = DarkBorder
 
     // 每组文字、底色和边框一起切换，避免夜间出现浅色块或低对比度文字。
     val BlueLight = AccentColors(BrandBlue, OceanPale, Color(0xFFBFDBFE))

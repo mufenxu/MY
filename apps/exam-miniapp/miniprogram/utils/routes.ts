@@ -2,6 +2,7 @@ export const ROUTES = {
     INDEX: '/pages/index/index',
     AUTH_LOGIN: '/pages/auth-login/auth-login',
     EXAM: '/pages/exam/exam',
+    RESULT: '/pages/result/result',
     EXAM_REVIEW: '/pages/exam-review/exam-review',
     PROFILE: '/pages/profile/profile',
     ACCOUNT_MANAGE: '/subpackages/user/account-manage/account-manage',

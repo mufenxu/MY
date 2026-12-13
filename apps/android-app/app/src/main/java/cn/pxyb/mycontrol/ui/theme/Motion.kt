@@ -33,7 +33,6 @@ object MotionTokens {
 
     const val DurationShimmer = 1100
     const val DurationStatusRotation = 4000
-    const val DurationStatusPulse = 1400
 
     /** 快速缓动曲线 */
     val FastEasing: Easing = FastOutSlowInEasing
@@ -43,12 +42,6 @@ object MotionTokens {
 
     /** 轻抬入场：平滑减速，不产生过冲。 */
     val SmoothEasing: Easing = CubicBezierEasing(0.2f, 0.75f, 0.2f, 1f)
-
-    /** 标准平滑弹簧规范 */
-    val StandardSpring: SpringSpec<Float> = spring(
-        dampingRatio = Spring.DampingRatioNoBouncy,
-        stiffness = Spring.StiffnessMedium,
-    )
 
     /** 轻微弹性弹簧规范（用于图标选中跳动、手势回弹） */
     val BouncySpring: SpringSpec<Float> = spring(

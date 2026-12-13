@@ -73,17 +73,7 @@ ORDER_SUBMIT_CONCURRENCY=3
 
 ### 2.4 初始化管理员账号
 
-首次部署时执行：
-
-```bash
-node scripts/create_admin.js
-```
-
-脚本会创建默认管理员账号：
-- 用户 ID：`admin`
-- 默认密码：`admin_password`
-
-上线后请立即修改默认密码。
+管理员账号由统一认证平台（`admin-console` / `platform-api`）签发并经 SSO 透传，或按 [docs/operations.md](../../docs/operations.md) 的运维引导流程配置，不再使用默认弱密码脚本初始化。
 
 ### 2.5 启动服务
 

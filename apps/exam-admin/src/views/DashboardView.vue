@@ -1890,9 +1890,8 @@ import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { session, loadRuntimeConfig } from '@/utils/session';
 import { createAdminApi } from '@/api/admin';
-import { createMockAdminApi } from '@/api/adminMock';
 import { createCartoonAvatar } from '@/utils/cartoonAvatar';
-import { isUiPreviewMode } from '@/utils/uiPreview';
+import { createLazyMockApi, isUiPreviewMode } from '@/utils/uiPreview';
 import { IS_PLATFORM_SSO, logoutPlatformSession, resolveAppUrl } from '@/utils/runtime';
 import { mountThemeMenu } from '@my-platform/pearl-tokens/theme-menu.js';
 import DashboardNavMenu from '@/components/DashboardNavMenu.vue';
@@ -1988,9 +1987,10 @@ const faviconUrl = resolveAppUrl('/favicon.png');
                 : ['dashboard', 'major-categories', 'exam-results', 'users', 'learning-plans', 'personal-categories', 'question-quality', 'feedbacks']
         ));
         const uiPreviewMode = isUiPreviewMode();
-        const adminApi = uiPreviewMode
-            ? createMockAdminApi({ getIsConsoleMode: () => isConsoleMode.value, getIsDemoManage: () => isDemoManage.value })
-            : createAdminApi({ getIsConsoleMode: () => isConsoleMode.value, getIsDemoManage: () => isDemoManage.value });
+        const adminApiOptions = { getIsConsoleMode: () => isConsoleMode.value, getIsDemoManage: () => isDemoManage.value };
+        const adminApi = (import.meta.env.DEV || import.meta.env.VITE_ENABLE_UI_PREVIEW === 'true') && uiPreviewMode
+            ? createLazyMockApi(() => import('@/api/adminMock').then((mod) => mod.createMockAdminApi), adminApiOptions)
+            : createAdminApi(adminApiOptions);
         const canAccessMenu = (menu) => {
             if (menu === 'demo-manage') {
                 return !isConsoleMode.value;

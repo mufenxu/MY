@@ -2,6 +2,7 @@
  * HTTP 拦截器配置
  * 注入 Authorization header，处理 401/403/429 错误。
  */
+import { readCookie } from '@my-platform/platform-browser-runtime';
 import http from '@/utils/http';
 import { session } from '@/utils/session';
 import { ElMessage } from 'element-plus';
@@ -17,15 +18,6 @@ const AUTH_REQUEST_PATHS = new Set([
     '/api/admin/auth/wechat/login',
     '/api/public/scan-login/auth/login',
 ]);
-
-function readCookie(name) {
-    const prefix = `${name}=`;
-    return document.cookie
-        .split(';')
-        .map((item) => item.trim())
-        .find((item) => item.startsWith(prefix))
-        ?.slice(prefix.length) || '';
-}
 
 function getRequestPath(config = {}) {
     try {
@@ -70,7 +62,7 @@ export function setupHttpInterceptors() {
             const method = String(config.method || 'get').toUpperCase();
             const csrfToken = readCookie(CSRF_COOKIE);
             if (csrfToken && !['GET', 'HEAD', 'OPTIONS'].includes(method)) {
-                config.headers['X-CSRF-Token'] = decodeURIComponent(csrfToken);
+                config.headers['X-CSRF-Token'] = csrfToken;
             }
 
             return config;

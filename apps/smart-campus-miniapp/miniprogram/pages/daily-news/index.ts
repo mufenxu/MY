@@ -1,4 +1,5 @@
 import request from '../../utils/request'
+import { ROUTES } from '../../utils/constants'
 
 Page({
     data: {
@@ -67,7 +68,7 @@ Page({
     onShareAppMessage() {
         return {
             title: '每日60秒读懂世界',
-            path: '/pages/daily-news/index'
+            path: ROUTES.DAILY_NEWS
         }
     }
 })

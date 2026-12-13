@@ -5,6 +5,7 @@ import { hasUsefulProgress } from '../../utils/progress';
 import { groupQuestionsByType } from '../../utils/question';
 import { getRemainingSeconds, getServerClockOffset } from '../../utils/examTimer';
 import { canUseExamSession } from '../../utils/examAttemptGuard';
+import { ROUTES } from '../../utils/routes';
 
 type StudyMode = 'exam' | 'practice' | 'recite';
 type ReciteLevel = 'known' | 'fuzzy' | 'unknown';
@@ -188,7 +189,7 @@ Page({
         if (sourceType === 'personal' && !api.isLoggedIn()) {
             await promptLogin({
                 message: '登录后才能练习你自己创建的题库并同步进度，是否前往登录？',
-                nextUrl: buildPageUrl('/pages/exam/exam', {
+                nextUrl: buildPageUrl(ROUTES.EXAM, {
                     categoryId: options.categoryId,
                     title: options.title,
                     duration: options.duration,
@@ -977,7 +978,7 @@ Page({
         }
 
         wx.switchTab({
-            url: '/pages/index/index',
+            url: ROUTES.INDEX,
         });
     },
 
@@ -1096,7 +1097,7 @@ Page({
             submitted = true;
             this._skipSaveOnExit = true;
             wx.redirectTo({
-                url: `/pages/result/result?categoryId=${this.data.categoryId}`,
+                url: buildPageUrl(ROUTES.RESULT, { categoryId: this.data.categoryId }),
             });
         } catch (error) {
             this.setData({ isSubmitting: false });

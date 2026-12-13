@@ -1,61 +1,19 @@
 import js from '@eslint/js';
+import globals from 'globals';
 import pluginVue from 'eslint-plugin-vue';
-import vueParser from 'vue-eslint-parser';
-
-const browserGlobals = {
-    AbortController: 'readonly',
-    AbortSignal: 'readonly',
-    Blob: 'readonly',
-    CSS: 'readonly',
-    CustomEvent: 'readonly',
-    Event: 'readonly',
-    FormData: 'readonly',
-    Headers: 'readonly',
-    HTMLElement: 'readonly',
-    Image: 'readonly',
-    IntersectionObserver: 'readonly',
-    Node: 'readonly',
-    ResizeObserver: 'readonly',
-    TextDecoder: 'readonly',
-    TextEncoder: 'readonly',
-    URL: 'readonly',
-    URLSearchParams: 'readonly',
-    atob: 'readonly',
-    btoa: 'readonly',
-    cancelAnimationFrame: 'readonly',
-    clearInterval: 'readonly',
-    clearTimeout: 'readonly',
-    console: 'readonly',
-    crypto: 'readonly',
-    document: 'readonly',
-    fetch: 'readonly',
-    getComputedStyle: 'readonly',
-    history: 'readonly',
-    localStorage: 'readonly',
-    location: 'readonly',
-    matchMedia: 'readonly',
-    navigator: 'readonly',
-    performance: 'readonly',
-    queueMicrotask: 'readonly',
-    requestAnimationFrame: 'readonly',
-    sessionStorage: 'readonly',
-    setInterval: 'readonly',
-    setTimeout: 'readonly',
-    structuredClone: 'readonly',
-    window: 'readonly',
-};
 
 export default [
     {
-        ignores: ['dist/**', 'node_modules/**', 'src/auto-imports.d.ts', 'src/components.d.ts'],
+        ignores: ['dist/**', 'node_modules/**'],
     },
     js.configs.recommended,
+    ...pluginVue.configs['flat/essential'],
     {
-        files: ['**/*.js', '**/*.mjs', '**/*.vue'],
+        files: ['src/**/*.js', 'src/**/*.mjs', 'src/**/*.vue'],
         languageOptions: {
             ecmaVersion: 'latest',
             sourceType: 'module',
-            globals: browserGlobals,
+            globals: globals.browser,
         },
         rules: {
             'no-unused-vars': ['error', {
@@ -66,24 +24,31 @@ export default [
             'no-useless-escape': 'warn',
         },
     },
-    ...pluginVue.configs['flat/essential'],
     {
-        files: ['**/*.vue'],
+        files: ['public/**/*.js'],
         languageOptions: {
-            parser: vueParser,
-            parserOptions: {
-                ecmaVersion: 'latest',
-                sourceType: 'module',
-            },
+            ecmaVersion: 'latest',
+            sourceType: 'script',
+            globals: globals.browser,
         },
     },
     {
-        files: ['vite.config.js'],
+        files: ['test/**/*.js', 'test-support/**/*.mjs', 'vite.config.js', 'eslint.config.js'],
         languageOptions: {
+            ecmaVersion: 'latest',
+            sourceType: 'module',
             globals: {
-                __dirname: 'readonly',
-                process: 'readonly',
+                ...globals.node,
+                ...globals.browser,
             },
+        },
+        rules: {
+            'no-unused-vars': ['error', {
+                args: 'after-used',
+                caughtErrors: 'none',
+                ignoreRestSiblings: true,
+            }],
+            'no-useless-escape': 'warn',
         },
     },
 ];

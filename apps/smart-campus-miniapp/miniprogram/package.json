@@ -4,15 +4,16 @@
   "private": true,
   "description": "智慧校园微信小程序",
   "main": "app.ts",
+  "engines": {
+    "node": ">=20.11.0"
+  },
   "keywords": [],
   "author": "",
   "devDependencies": {
     "@babel/parser": "^8.0.4",
-    "prettier": "^3.2.5",
     "typescript": "^5.9.3"
   },
   "scripts": {
-    "format:wxss": "npx prettier --write \"pages/**/*.wxss\" \"components/**/*.wxss\" app.wxss",
     "typecheck": "tsc --noEmit --project ../tsconfig.json",
     "check": "npm run typecheck && node --test test/*.test.js && node scripts/check-miniprogram.mjs"
   }

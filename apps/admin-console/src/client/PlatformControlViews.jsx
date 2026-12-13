@@ -19,26 +19,10 @@ import {
 import { requestJson } from './api.js';
 import { PLATFORM_BRAND_ICON } from './brand.js';
 import { EmptyState } from './Pearl.jsx';
+import { formatDateTime as formatSharedDateTime, hasRole } from './shared.jsx';
 import { ConfirmDialog, SelectControl } from './UiControls.jsx';
 
-const ROLE_LEVELS = { viewer: 1, operator: 2, super_admin: 3 };
-
-function hasRole(role, required) {
-  return (ROLE_LEVELS[role] || 0) >= (ROLE_LEVELS[required] || 0);
-}
-
-function formatDateTime(value) {
-  if (!value) return '--';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '--';
-  return new Intl.DateTimeFormat('zh-CN', {
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  }).format(date);
-}
+const formatDateTime = (value) => formatSharedDateTime(value, { fallback: '--', withSeconds: true });
 
 function Feedback({ message, error }) {
   if (!message && !error) return null;

@@ -22,9 +22,7 @@ import cn.pxyb.mycontrol.ui.components.dialog.AppConfirmDialog
 import cn.pxyb.mycontrol.ui.components.dialog.AppDialogForm
 import cn.pxyb.mycontrol.ui.components.input.AppTextField
 import cn.pxyb.mycontrol.ui.components.layout.AppPanel
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import cn.pxyb.mycontrol.util.DateTimeUtils
 
 @Composable
 fun AuthenticatorCloudPanel(
@@ -54,7 +52,6 @@ fun AuthenticatorCloudPanel(
   }
   fun dismiss() { dialog = null; recovery = ""; confirmation = ""; acknowledged = false }
   fun begin(mode: String) { recovery = newRecoveryCode(); confirmation = ""; acknowledged = false; dialog = mode }
-  val formatter = remember { SimpleDateFormat("MM-dd HH:mm", Locale.CHINA) }
   AppPanel {
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
       Text("加密云端备份", style = MaterialTheme.typography.titleMedium)
@@ -69,7 +66,7 @@ fun AuthenticatorCloudPanel(
         }, style = MaterialTheme.typography.bodyMedium,
       )
       if (!state.locked) {
-        if (state.lastSyncedAt > 0) Text("最近确认同步：${formatter.format(Date(state.lastSyncedAt))}", style = MaterialTheme.typography.labelMedium)
+        if (state.lastSyncedAt > 0) Text("最近确认同步：${DateTimeUtils.formatShortDateTime(state.lastSyncedAt)}", style = MaterialTheme.typography.labelMedium)
         if (state.cloudEnabled) {
           Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             AppButton(if (state.needsReauthentication) "验证并同步" else "立即同步", onSync, enabled = !state.busy, modifier = Modifier.weight(1f), height = 40.dp)
@@ -85,7 +82,7 @@ fun AuthenticatorCloudPanel(
             if (historyOpen) {
               Text("最近 30 天，最多 40 个版本。恢复只补回缺失条目，不覆盖当前条目。", style = MaterialTheme.typography.bodySmall)
               state.history.forEach { item ->
-                AppSecondaryButton("版本 ${item.revision} · ${formatter.format(Date(item.updatedAt))}", { historySelection = item }, enabled = !state.busy, modifier = Modifier.fillMaxWidth(), height = 36.dp, compact = true)
+                AppSecondaryButton("版本 ${item.revision} · ${DateTimeUtils.formatShortDateTime(item.updatedAt)}", { historySelection = item }, enabled = !state.busy, modifier = Modifier.fillMaxWidth(), height = 36.dp, compact = true)
               }
             }
             AppSecondaryButton("更换恢复密钥并撤销其他设备", { begin("rotate") }, enabled = !state.busy, modifier = Modifier.fillMaxWidth(), height = 40.dp)

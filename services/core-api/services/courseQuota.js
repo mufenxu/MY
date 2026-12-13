@@ -17,10 +17,6 @@ const PENDING_RECONCILE_MS = 10 * 60 * 1000;
 // 对账租约，语义同 CardRedemption.reconcilingAt
 const RECONCILE_LEASE_MS = 10 * 60 * 1000;
 
-async function getQuota(userId, categoryId) {
-    return CourseQuota.findOne({ userId: String(userId), categoryId: String(categoryId) }).lean();
-}
-
 /**
  * 列出用户还有意义的额度。
  *
@@ -521,8 +517,6 @@ async function reconcilePendingSettlements({
 }
 
 module.exports = {
-    PENDING_RECONCILE_MS,
-    getQuota,
     listQuotas,
     holdForBatch,
     settleOrder,

@@ -4,15 +4,20 @@
   "description": "综合业务 API：小程序与后台的业务接口、数据模型与定时任务",
   "private": true,
   "main": "server.js",
+  "engines": {
+    "node": ">=20.11.0"
+  },
   "scripts": {
     "start": "node server.js",
+    "lint": "eslint .",
     "test": "node --test test/*.test.js",
-    "check": "node --check server.js && npm test"
+    "check": "npm run lint && node --check server.js && npm test"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "dependencies": {
+    "@my-platform/api-contract": "file:../../packages/api-contract",
     "@my-platform/platform-auth": "file:../../packages/platform-auth",
     "axios": "^1.20.0",
     "bcryptjs": "^3.0.3",
@@ -34,5 +39,10 @@
     "nodemailer": "^10.0.13",
     "winston": "^3.19.0",
     "ws": "^8.23.1"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "eslint": "^9.39.5",
+    "globals": "^16.5.0"
   }
 }

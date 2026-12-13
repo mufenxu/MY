@@ -26,7 +26,6 @@
     "./**/*.ts"
   ],
   "exclude": [
-    "node_modules",
-    "scratch"
+    "node_modules"
   ]
 }

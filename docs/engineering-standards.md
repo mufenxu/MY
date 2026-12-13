@@ -16,6 +16,7 @@
 | `automation/` | 不常驻服务器的任务（CT8 自动化） | 不进入生产容器 |
 | `config/` | 不含密钥的服务注册表与拓扑契约 | **严禁**写入任何密钥或账号 |
 | `docs/` | 架构、运维、发布与工程规范 | — |
+| `examples/` | 外部接入参考示例（如 `external-sso-express`） | 不进入生产容器，不纳入 `config/workspace-projects.json` |
 | `infra/` | Docker、反向代理、部署配置 | — |
 | `scripts/` | 工作区维护与 CI 辅助脚本 | 不放业务逻辑 |
 
@@ -27,7 +28,7 @@
 
 ## 2. Node 与包管理
 
-- 运行时基线 **Node.js ≥ 20.11**（根 `package.json` 的 `engines`）。这个下限不是随手写的：`scripts/` 中有多个脚本使用 `import.meta.dirname`（需 ≥ 20.11），`check-official-website-build.mjs` 使用 `fs.readdirSync(dir, { recursive: true })`（需 ≥ 20.1）。CI 实际只测 **Node 24**，且**没有** Node 版本矩阵，所以低于 20.11 的组合从未被验证。`services/*` 与 `apps/*` 中另有若干子项目声明了 `>=20.0.0`，尚未与根下限对齐。三个管理台实际还受构建工具约束：Vite 7/8 自身要求 `^20.19.0 || >=22.12.0`，所以它们的真实下限是 20.19，高于根 `engines`。
+- 运行时基线 **Node.js ≥ 20.11**（根 `package.json`、全部服务端、共享包、官网与小程序的 `engines` 均已对齐）。这个下限不是随手写的：`scripts/` 中有多个脚本使用 `import.meta.dirname`（需 ≥ 20.11），`check-official-website-build.mjs` 使用 `fs.readdirSync(dir, { recursive: true })`（需 ≥ 20.1）。三个管理台受 Vite 7/8 构建工具要求（`^20.19.0 || >=22.12.0`），其 `engines` 已统一声明为 `>=20.19.0`。CI 实际只测 **Node 24**，且**没有** Node 版本矩阵，所以低于 20.11 的组合从未被验证。
 - 每个子项目**独立** `package.json` + `package-lock.json`，不使用 npm workspaces。安装入口是 `npm run install:ci`（即 `scripts/workspace/install-workspace.mjs`），它按固定顺序对每个子项目执行 `npm ci`。
 - 新增可安装子项目只登记到 `config/workspace-projects.json`；安装脚本、审计脚本和结构检查共同读取该清单。根 `package.json` 保留各项目的 `check:*` 编排，结构检查保证所有项目的检查可达。
 - 依赖**只提交 `package-lock.json`，不提交 `node_modules`**（已由 `.gitignore` 覆盖）。
@@ -52,7 +53,7 @@
 根 [.editorconfig](../.editorconfig) 是格式化约定的权威来源：
 
 - 默认 **2 空格**缩进，LF 换行，UTF-8，文件末尾留空行，去行尾空格（Markdown 例外）。
-- **已声明例外**：`services/core-api/**.js` 与 `services/exam-api/**.js` 使用 **4 空格**。这两个目录是真正意义上的单一风格（core-api 约 4385 行 4 空格 vs 12 行 2 空格；exam-api 约 4884 行 4 空格 vs 0 行），且 `services/exam-api/.eslintrc.json` 用 `"indent": ["error", 4]` 强制执行。
+- **已声明例外**：`services/core-api/**.js` 与 `services/exam-api/**.js` 使用 **4 空格**。这两个目录是真正意义上的单一风格（core-api 约 4385 行 4 空格 vs 12 行 2 空格；exam-api 约 4884 行 4 空格 vs 0 行），且 `services/exam-api/eslint.config.cjs` 用 `"indent": ["error", 4]` 强制执行。
 
 **未被声明为例外的混排区域**（如实登记，不是许可）：`apps/core-admin`、`apps/exam-admin`、`apps/admin-console`、`apps/official-website` 以及两个小程序都存在同一目录内 2 空格与 4 空格文件并存的情况（例如 `exam-admin` 约 20 个文件 4 空格、4 个文件 2 空格；`admin-console` 两者接近各半）。
 
@@ -75,14 +76,14 @@
 npm run check
 ```
 
-它由根 `package.json` 以 `&&` 串联 18 个子检查组成，**第一步是 `check:conventions`**——一个只读的仓库约定校验器（`scripts/checks/check-workspace-conventions.mjs` + `scripts/lib/workspace-conventions.mjs`）。它把本文件的以下规则变成可执行的断言，因此规范不会悄悄漂移：
+它由根 `package.json` 以 `&&` 串联 23 个子检查组成，**第一步是 `check:conventions`**——一个只读的仓库约定校验器（`scripts/checks/check-workspace-conventions.mjs` + `scripts/lib/workspace-conventions.mjs`）。它把本文件的以下规则变成可执行的断言，因此规范不会悄悄漂移：
 
 - 每个自带 `package-lock.json` 的项目都登记在 `config/workspace-projects.json`，安装、审计和结构检查读取同一清单；
-- 每个这样的项目都有 `check` 脚本，且根 `check:*` 链能到达它；
+- 每个这样的项目都有 `check` 脚本，且从根 `check` 主链实际可达；
 - 包名符合 `@my-platform/<项目目录名>`（嵌套项目按**所属项目**目录命名，如 `apps/smart-campus-miniapp/miniprogram` → `@my-platform/smart-campus-miniapp`）；
 - `private: true` 与 `description` 非空；
-- `main`/`module`/`types` 若为相对路径则必须真实存在；
-- `package.json` 为 2 空格缩进（除非该路径在 `.editorconfig` 中声明了 4 空格例外）；
+- `main`/`module`/`types` 指向的本地路径（含非 `./` 开头写法）必须真实存在；
+- `package.json` 为 2 空格缩进（仅当 `.editorconfig` 显式覆盖 JSON 文件的 4 空格例外时才豁免，`**.js` 例外不影响 `package.json`）；
 - `config/service-topology.json` 的每个 `registryId` 都存在于两个 `config/platform.services.*.json` 中。
 
 新增规则时改 `scripts/lib/workspace-conventions.mjs`、在 `scripts/checks/workspace-conventions.test.mjs` 补一条单测、并在本节登记，**三处同一次提交完成**。
@@ -100,8 +101,7 @@ npm run check
 - 测试一律使用 Node 内置测试运行器 `node --test`，断言使用 `node:assert/strict`。**不要引入 jest / mocha / vitest。**
 - 服务测试文件放在 `test/`，命名 `*.test.js`；包测试为 `*.test.cjs` 或 `*.test.mjs`，与模块系统一致。
 - 测试**不连接真实数据库**：使用内存替身（`MemoryDatabase`、`createMemoryNotificationStore`、`MemoryCampusRepository`、`Fake*Model`）。需要真实进程时用 `spawnSync(process.execPath, ...)` 起子进程。
-- Lint 配置有两代并存：**flat config（eslint 9）是新代码的标准**（`eslint.config.js` / `eslint.config.mjs`）。`services/exam-api` 仍在用旧式 `.eslintrc.json`（eslint 8），迁移它属于待办而非当前要求。
-- `services/core-api` 目前**没有** eslint 配置、依赖或 lint 脚本，因此它没有 lint 覆盖。补齐它是已知待办；在此之前不要把"lint 通过"当作 core-api 的质量证据。
+- Lint 已全仓统一为 **ESLint 9 flat config**（`eslint.config.js` / `eslint.config.mjs` / `eslint.config.cjs`）：6 个后端服务与 3 个管理台全部接入并纳入各自 `check` 脚本。`services/core-api` 仅开启正确性规则，不重排既有 4 空格缩进。
 
 CI（[ci.yml](../.github/workflows/ci.yml)）在 `main` 推送与 PR 上运行，共 6 个 job：
 
@@ -126,7 +126,7 @@ CI（[ci.yml](../.github/workflows/ci.yml)）在 `main` 推送与 PR 上运行�
 
 | 形态 | 子项目 |
 | --- | --- |
-| `"type": "module"` + ESM | `platform-api`、`campus-service`、`platform-browser-runtime`、三个管理台、官网、`ct8-automation` |
+| `"type": "module"` + ESM | `platform-api`、`campus-service`、`platform-browser-runtime`、三个管理台、官网 |
 | 显式 `"type": "commonjs"` | `notification-service` |
 | 无 `type` 字段（隐式 CJS） | `core-api`、`exam-api`、`iot-service`、`platform-auth` |
 
@@ -183,11 +183,11 @@ CI（[ci.yml](../.github/workflows/ci.yml)）在 `main` 推送与 PR 上运行�
 - **`DashboardView.vue` 是单文件巨石，拆分仍在进行**：截至 2026-11-17 为 1882 行模板 + 1828 行 script，样式已全部迁到 `src/assets/css/pearl-*.css`，文件内只剩 5 行 `@import`（拆分起点 8072 行，现 3719 行）。script 现有 18 个 `// --- xxx ---` 段标记，其中八块已抽到 `src/features/`：「Change Password」→ `account/usePasswordDialog.js`、「Exam Results」→ `exam-results/useExamResults.js`、「Feedback」→ `feedback/useFeedback.js`、「Personal Category Supervision」→ `personal-categories/usePersonalCategories.js`、「Paper Share」→ `paper-share/usePaperShares.js`、「Learning Operations」→ `learning-operations/useLearningOperations.js`、「User Assignment」→ `user-assignments/useUserAssignments.js`、「Wechat Binding」→ `wechat-binding/useWechatBinding.js`。**段名与内容仍不完全对应**：「Methods: Category Logic」（现约 106 行）与「User Management Logic」（现约 111 行）在抽取后只剩分类 CRUD 与用户 CRUD 的残余；原「Methods: Bind Logic」段名已不存在。新抽 composable 必须沿用 `src/features/exam-editor/useXxx.js` 的既有写法（参数注入依赖、返回 state/methods），不要另立目录约定。**四条约束**：① `test/frontendInvariants.test.js` 的源码正则断言会因抽取而失效——`@close="stopBindRequests"` 属模板可留在 `DashboardView`，但 `stopBindCreation[\s\S]*?bindCreateController?\.abort\(\)` 已随逻辑迁到 `useWechatBinding.js` 并在测试中改为读该文件，后续再抽同理；② 该项目**没有组件渲染测试**，拆分只能靠 `lint + test + build` 加手工冒烟，禁止一次性大改；③ 每刀先确认被抽函数在 setup 期间未被提前调用（否则 `const` 解构触发 TDZ），且被注入的依赖在**调用点之前**已声明——`renderQrcodeToElement` 就因此保留在组件内并排在调用点之前；④ 模板引用不存在的绑定**不会**在编译期报错，`build` 通过不代表拆分没漏，必须逐个核对被移动标识符的模板引用是否仍有声明；只解构模板与剩余代码真正用到的名字，其余留在 composable 内部，否则 `no-unused-vars` 判 error。**剩余三块未抽的原因**：用户 CRUD（238 行）需注入 7 个 state，且 `userSearchTimer` 由 `onBeforeUnmount` 清理（生命周期外泄，需额外暴露终止函数）、`users` 被块外 computed 读取；分类 CRUD（106 行）需注入 10 项；接收分享（62 行）会直接改写 `activeMenu`/`selectedMajorCategory`/`isExamView` 三个导航状态。这三处的注入成本已超过收益，若继续应先做依赖图再评估。
 - **`src/features/` 下的 composable 已可脱离组件单测**：12 个 composable（含 `exam-editor/` 下的 `useAiAnalysis`、`useBatchImport`、`useExamDetailData`、`useQuestionEditor`）把 `message`（默认 `ElMessage`）与 `messageBox`（默认 `ElMessageBox`）作为可覆盖依赖注入，默认值即原导入，应用行为不变；`useWechatBinding` 另外把 `fetchWithTimeout` 与 `createSequentialPoller` 也改为可覆盖参数，默认取平台实现，因此该域也已纳入测试。`test/composable*.test.js` 用内存替身断言校验分支、请求参数、abort 竞态与状态回填，共 106 条用例（`npm test` 现有 146 条，截至 2026-11-17）。**三条约束**：① `ElMessage` 在 Node 里一调用就抛 `document is not defined`，所以新增 composable **不要**直接 `import { ElMessage }` 就用，一律按上述方式注入，否则该模块无法单测；② `@` 别名由 `test-support/register-alias.mjs`（经 `test` 脚本的 `--import` 加载）与 `test-support/alias-hook.mjs` 在测试运行时解析，等价于 `vite.config.js` 的 `@ → src`，候选扩展名为 `.js`/`.mjs`/`index.js`——这两个文件**必须放在 `test/` 之外**，因为 `node --test` 会把 `test/` 下任何 `.js`/`.mjs` 文件当成测试执行；③ 测试辅助里不要用 `setImmediate`（Node 专有且未登记到 `eslint.config.js` 的 globals，会触发 `no-undef`），需要冲刷微任务时用 `setTimeout(resolve, 0)`。另有一处**已按现状断言的真实缺口**：`unbindWechat` 在 HTTP 200 且 `code !== 0` 时既不提示也不刷新用户信息（全局拦截器只处理 HTTP 错误码），`composableWechatBinding.test.js` 已注明该行为，若要修复请同步更新该用例。
 - **反馈流程会重复刷新未读汇总**：`loadFeedbacks` 成功后已 `await loadFeedbackSummary()`，而 `submitFeedback`/`replyFeedback`/`closeFeedback` 在调用 `loadFeedbacks` 之后又各自调一次，同一次操作会请求两次汇总接口。属既有冗余，未改动（会改变接口调用次数）；测试断言的是"至少刷新一次"，若后续去重不会误报。
-- **官网采用轻量检查**：`apps/official-website/package.json` 已提供 `check`（`node --check main.js && npm run build`），根 `check:website` 再调用 `scripts/checks/check-official-website-build.mjs` 验证产物；官网当前没有独立 lint 或 test 脚本。
-- **`admin-console` 的 lint 会报 29 条 react-hooks 警告**（截至 2026-11-17）（`set-state-in-effect`、`exhaustive-deps`），ESLint 对 warning 返回 0，所以门禁仍通过。这些是真实的技术债，不是误报。
+- **官网采用轻量检查**：`apps/official-website/package.json` 已提供 `check`（`node --check main.js && node --check course/app.js && npm run build`），根 `check:website` 再调用 `scripts/checks/check-official-website-build.mjs` 同时校验主站与 `/course/` 的资源隔离及无内联 `<style>`/`style=`/`on*=` CSP 约束；官网当前没有独立 lint 或 test 脚本。
+- **`admin-console` 的 lint 会报 28 条 react-hooks 警告**（`set-state-in-effect`、`exhaustive-deps`），ESLint 对 warning 返回 0，所以门禁仍通过。这些是真实的技术债，不是误报。
 - **共享视觉与主题已接入四个网页**：`packages/pearl-tokens/tokens.css` 是颜色、字体、圆角、控件尺寸及间距的唯一数据来源，`npm run generate` 自动生成 `index.js` 和四个网页的首屏主题引导脚本；包的 `check` 会先检查生成产物是否同步，再运行一致性测试。三个后台共用组件样式，Ant Design 与 Element Plus 通过各自桥接层消费共享标尺；官网沿用宣传页布局，共享品牌色、字体及 `theme.css`。**深浅主题统一走 `<html data-theme="light|dark">`**，偏好统一保存到 `my-platform-theme`，支持浅色、深色、跟随系统与跨标签页同步，首次接入迁移各应用的旧主题选择，无已有选择时默认浅色。`theme.js` 提供共享运行时，首屏引导文件由它生成，避免维护多份主题逻辑。
 - **`exam-admin` 的旧样式已全部删除**：`admin*.css`、`exam-detail*.css` 四代叠加样式在珍珠化迁移后移除，编辑页与后台共用 `pearl-admin.css` + 页面专属 `pearl-exam.css`。登录页保留 `<html class="auth-standalone">` 开关（`LoginView.vue` 加/移除），用于豁免 `html/body` 固定视口等后台全局规则，不要删。
-- **重复实现**：`sequentialPoller.js` 在 `core-admin` 与 `exam-admin` 各有一份且内容不同（无 SHA 相同）；`admin-console/src/client/experience.js` 把 `platform-browser-runtime` 的 `reportExperience` 与 FNV-1a 哈希整体抄了一份且已经漂移；`readCookie` 有 3 份副本；两个应用各有一套种子里生成的 SVG 头像生成器；四套 HTTP 层各自重复 `timeout = 12000`。
+- **已收敛与残留重复实现**：`sequentialPoller`、`readCookie`、`reportExperience` 与 FNV-1a 哈希已全部收敛至 `packages/platform-browser-runtime` 由三端复用；目前仅余两个应用的本地 SVG 头像生成器与各自 HTTP 客户端超时配置。
 - **`core-admin` 与 `exam-admin` 的开发端口已分开**：`core-admin` 固定 `5174`、`exam-admin` 固定 `5173`。`core-admin` 的本地 CORS 与 refresh cookie 信任列表已包含 `5174`，新增前端端口时必须同步 `services/core-api/services/corsService.js` 与 `services/core-api/utils/refreshCookie.js`，否则本地登录会跨域失败。
 - **`core-admin/README.md` 与依赖对齐**：项目名为 `core-admin`，React Router 为 8.x；依赖版本的权威来源为本项目 `package.json`。
 
@@ -197,12 +197,12 @@ CI（[ci.yml](../.github/workflows/ci.yml)）在 `main` 推送与 PR 上运行�
 
 - 两个小程序：`apps/exam-miniapp`、`apps/smart-campus-miniapp`（源码根 `miniprogram/`）。**原生小程序**，不使用 Taro/uni-app。TypeScript 为主，允许按目录既有情况混用 `.js`。
 - 每个小程序已有**结构不变量检查脚本**，修改时必须一并通过，它们校验的是真实约束而非风格：
-  - `exam-miniapp/scripts/check-miniprogram-paths.js`：相对 import/`@import`、`usingComponents`、页面 `.json` 是否齐全，以及被禁的旧根路由。
+  - `exam-miniapp/scripts/check-miniprogram-paths.js`：相对 import/`@import`、`usingComponents` 存在性与 `.wxml` 实际使用、页面 `.json` 是否齐全，以及被禁的旧根路由。
   - `exam-miniapp/scripts/check-miniprogram-source.js`：乱码字符、**禁用 `?.` 与 `??`**、考试流程关键不变量（服务端截止时间校准、恢复策略、进度上传串行化）。
   - `exam-miniapp/scripts/check-compliance-config.js`：运营主体名称与客服邮箱不得为占位值。**发布前必须手动执行** `npm run check:compliance:trial|release`（两脚本已被文档要求，但未接入 CI）。
-  - `smart-campus-miniapp/miniprogram/scripts/check-miniprogram.mjs`：非法 JSON、AST 语法、`usingComponents`、页面文件齐全、登录分包必须惰性加载、登录 logo 体积/尺寸预算、待办 outbox 与存储命名空间不变量。
+  - `smart-campus-miniapp/miniprogram/scripts/check-miniprogram.mjs`：非法 JSON、AST 语法、`usingComponents` 存在性与 `.wxml` 实际使用、页面文件齐全、登录分包必须惰性加载、登录 logo 体积/尺寸预算、待办 outbox 与存储命名空间不变量。
 - **`?.` / `??` 的差异是有意的**：exam-miniapp 全面禁用（其检查脚本会失败），smart-campus 目前在 9 个文件中有约 35 处。新增 exam-miniapp 代码时不要使用这两个语法。
-- 路由必须集中在 `utils/routes.ts`（exam）或 `utils/constants.ts` 的 `ROUTES`（smart）。**新增页面必须登记并复用常量**，不要硬编码路径字符串；smart 现存 9 处硬编码属于待清理债务。
+- 路由必须集中在 `utils/routes.ts`（exam）或 `utils/constants.ts` 的 `ROUTES`（smart）。**新增页面必须登记并复用常量**，不要硬编码路径字符串（两个小程序存量硬编码已全部清零）；`smart-campus-miniapp` 的运行环境检测已收敛至 `utils/config.ts` 的 `getMiniProgramEnvVersion()`。
 - 基础地址：exam 在 `miniprogram/config/runtime.ts`，smart 在 `miniprogram/utils/config.ts`。发布前必须替换占位运营信息。
 - `project.private.config.json` 由 `.gitignore` 排除，**不得提交**。
 
@@ -219,8 +219,8 @@ CI（[ci.yml](../.github/workflows/ci.yml)）在 `main` 推送与 PR 上运行�
 - 单测在 `app/src/test/java/**`，命名 `*Test.kt`，JUnit 4。设备侧回归在 `app/src/androidTest/java/**`，覆盖登录、应用更新、图书馆座位预约三条主链路，`./gradlew :app:connectedDebugAndroidTest` 运行（需模拟器或真机）。
 - 插桩测试**不进 CI 门禁**：CI 无设备，`connectedDebugAndroidTest` 会直接失败。新增关键交互时补 androidTest，但不要把它塞进 `npm run check`。
 - 插桩测试的 `espresso-core` 必须显式锁定版本（版本目录 `testEspresso`）：Compose 测试规则传递的 3.5.0 用反射调 `InputManager.getInstance()`，该方法在 API 36 已被移除，会让所有用例报 `NoSuchMethodException`。
-- CI 门禁（[android-ci.yml](../.github/workflows/android-ci.yml)）：
-  先运行 `npm run check:android-design`，再运行 `./gradlew :app:testDebugUnitTest :app:compileDebugKotlin :app:lintDebug :app:assembleDebug`
+- CI 门禁（[android-ci.yml](../.github/workflows/android-ci.yml) 与 [android-release.yml](../.github/workflows/android-release.yml)）：
+  先运行 `npm run check:android-design` 与 `npm run check:env-reference`，再运行 Gradle 编译、单测与 Lint 检查。
 - **没有** detekt / ktlint / spotless。因此 Kotlin 风格靠 review 与 `lintDebug`，不要声称"格式化已自动校验"。
 
 ---
@@ -286,7 +286,7 @@ CI（[ci.yml](../.github/workflows/ci.yml)）在 `main` 推送与 PR 上运行�
 | `bareNameExceptions` | 不加前缀仍允许进 `.env` 的裸名及理由 | 2 |
 | `frozenPrefixes` | 允许存在、但**新增零容忍**的存量前缀：`HGU_`、`MONGODB_`、`NOTIFICATION_MONGO`、`MX_`、`TUYA_`、`JOKER_` | 6 |
 
-`config/env-internal-baseline.json` 是代码内部层的基线快照：191 个只由代码默认值驱动的 `process.env` 名字。它只防**增量**——新增一个未登记的名字，`check:env-contract` 立刻失败；删名字时直接删行。
+`config/env-internal-baseline.json` 是代码内部层的基线快照：190 个只由代码默认值驱动的 `process.env` 名字。它只防**增量**——新增一个未登记的名字，`check:env-contract` 立刻失败；删名字时直接删行。
 
 ### 11.5 校验矩阵（全部已接入 `npm run check`）
 
@@ -336,7 +336,7 @@ CI（[ci.yml](../.github/workflows/ci.yml)）在 `main` 推送与 PR 上运行�
 - 只读校验脚本**不得**修改仓库内容（`check-*` 只读，`migrate-*`/`backup-*` 才允许写入）。
 - 写入密钥或备份产物的脚本必须使用 `0o600`/`0o700` 权限。
 
-**测试登记机制（重要）**：根 `package.json` 用**显式文件名**而非 glob 列出测试文件（`node --test scripts/a.test.mjs scripts/b.test.mjs …`）。因此**新增 `*.test.mjs` 后必须手动加入根 `check:*` 脚本，否则它永远不会被执行**。当前有 11 个测试文件、22 个脚本完全没有测试，属于已知覆盖缺口而非可接受标准。
+**语法检查与测试登记机制（重要）**：根 `check:workspace-scripts` 通过 `scripts/checks/check-js-syntax.mjs scripts` 自动覆盖 `scripts/` 下全部 JS/MJS 脚本的语法校验（同时供 `platform-api`、`campus-service`、`iot-service` 复用）；但测试仍由根 `package.json` 用**显式文件名**而非 glob 列出（`node --test scripts/a.test.mjs scripts/b.test.mjs …`）。因此**新增 `*.test.mjs` 后必须手动加入根 `check:*` 脚本，否则它永远不会被执行**。当前 `scripts/` 下共有 20 个测试文件已全部接入根 `check:*`。
 
 ---
 
@@ -357,7 +357,7 @@ CI（[ci.yml](../.github/workflows/ci.yml)）在 `main` 推送与 PR 上运行�
 
 以下为**已核实**的偏差，登记在此以免被反复当作"新发现的 bug"，也避免有人"顺手统一"而改变行为。修或不修需要单独决策。
 
-1. **依赖大版本分裂**：express 5 与 4.22（notification-service 仍为 4）；mongoose 9 与 8；eslint 9 与 8；`express-rate-limit` 8 与 7；dotenv 17 与 16 与"不用 dotenv"。升大版本需逐个服务回归，**不要夹在其它改动里做**。
+1. **依赖大版本分裂**：express 5 与 4.22（notification-service 仍为 4）；mongoose 9 与 8；`express-rate-limit` 8 与 7；dotenv 17 与 16 与"不用 dotenv"。升大版本需逐个服务回归，**不要夹在其它改动里做**。
 2. **分页参数的优先级相反**：`core-api/utils/pagination.js` 优先 `limit`，`exam-api/src/utils/pagination.js` 优先 `pageSize`（两者其余逐字节相同）。这是面向不同客户端的有意分歧，**两侧都已加注释锁定意图，禁止"对齐"**。
 3. **同名但并非同一份实现**（2026-11-19 逐对比对）：下列文件名字相近，曾被登记为"重复实现"，实际只有前两项算得上重复，其余是各服务的不同实现，**不要为了去重而抽取**。
    - SSO 验签包装器 ×4：验签逻辑早已在 `packages/platform-auth` 的 `verifyPlatformSsoRequest`，各服务只剩 7 行、绑定各自默认 `audience` 的薄封装（`notification-service` 直接调用，没有封装）。没有可再抽的逻辑。
@@ -368,26 +368,22 @@ CI（[ci.yml](../.github/workflows/ci.yml)）在 `main` 推送与 PR 上运行�
    - 限流器 ×4：`express-rate-limit` 配置（core）、带 Mongo 存储的 `express-rate-limit`（exam）、自写内存中间件（iot）、自写固定窗口类（campus）。
    - 静态资源 ×2、密码哈希 ×2：core 是 Vite 产物的缓存头工具，campus 是带压缩与 ETag 的完整静态服务器；两份 scrypt 的存储格式不同（`scrypt$salt$hash` 与 `scrypt$N$r$p$salt$hash`），合并会让已存的哈希失效。
    - 分页 ×3：见第 2 条，core 与 exam 的差异是有意的；campus 是另一套只认 `pageSize` 的实现。
-4. **`services/core-api` 无 lint 覆盖**（无配置、无依赖、无脚本）。
-5. **`services/exam-api` 使用旧式 `.eslintrc.json` + eslint 8**。
-6. **`services/iot-service` 的 `check` 不含 `test`**，由根 `check:iot` 在外部补跑。
-7. **小程序**：`smart-campus-miniapp` 的 `tsconfig.json` 排除了不存在的 `scratch` 目录；其 `preloadRule` 校验因 `app.json` 无 `preloadRule` 而暂为空转；`ROUTES` 缺 `SCAN` 与热泵设置项，导致 9 处硬编码路径。
-8. **前端**：`exam-admin` 已接入 `eslint-plugin-vue` 的 `flat/essential`（格式类规则有意不启用，避免批量重排），lint 现为 0 warning；`official-website` 已有轻量 `check`，无独立 lint/test；`admin-console` 29 条 react-hooks 警告长期存在；共享令牌包 `packages/pearl-tokens` 已接入三个后台且三个后台均已全量迁移；`core-admin/README.md` 已与项目名及依赖版本对齐。详见 §8。
-9. **Android**：设计约束已接入 `npm run check:android-design` 与 Android CI，检查业务层原生按钮/字段/弹窗、硬编码颜色/字号和非标准垂直间距。`AppAvatar`、`AppFilterBar`、`AppMetricDashboard`、`AppGroupedCard` 均有业务调用。少量行内 `TextButton`、专用验证码输入和身份码弹窗保留；不得据此另建普通页面组件体系。具体边界与 Debug 预览见 Android `AGENTS.md`。
-10. **前端 Vite 大版本四分**：5 / 7 / 7 / 8。与第 1 条同理，升级需独立评估。
-11. **小程序 README 过期**：曾描述不存在的 `backend/`、`admin-web/`、`admin-server/` 等目录（已在本轮修正）。若再发现文档描述不存在的东西，按"文档服从代码"处理：改文档，不改代码。
-12. **CLI 惯用法不统一**（风格问题，无行为风险）：入口守卫在 `pathToFileURL(...).href === import.meta.url` 与 `path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)` 之间分裂；参数解析有手写三种风格；失败有 `process.exit(1)` 与 `process.exitCode = 1` 两种。新脚本按 §12 任选其一即可，不必回改存量。
-13. **镜像元数据已集中**：`config/image-build-targets.json` 是目标、别名、Dockerfile、上下文、标签、Compose 服务名与环境变量名的唯一来源。解析器、ACR 操作提示脚本及 ACR workflow 均读取该文件。
-14. **ACR 回滚配置触发路径已对齐**：`infra/docker/compose.split.yml` 已同时登记在镜像目标图与 ACR workflow 的 `paths` 中。
-15. **GHCR 发布不受完整栈冒烟约束**：`main` 推送时 `docker-smoke` 被跳过，而 `container-images` 的 `needs` 不含它，因此 GHCR 会发布未经完整栈冒烟的镜像。ACR 路径反而有精确候选冒烟——两套发布链的保证强度不同，见 §5。
-16. **无自动化观测的删除决策逻辑**：`scripts/release/qiniu-android-retention.mjs` 导出决定"哪些 APK 会被删除"的函数，却既无单测也未被根 `package.json` 引用（因此连 `node --check` 都不跑）；`scripts/release/acr-image-probe.mjs` 的删除守卫同样无测试。另有 8 个脚本完全不在 `npm run check` 覆盖内。
-17. **`.env.example` 与 compose/脚本的引用面曾不完全重合**（详见 §11）：compose 从宿主机读取但模板未声明的有 `GITHUB_TOKEN`、`GITHUB_REPOSITORY`、`CORE_NOTIFICATION_MAX_ATTEMPTS`、`NOTIFY_MANAGEMENT_CALLERS`（已补进模板）；脚本专用变量 `BACKUP_RETENTION_DAYS`、`PLATFORM_BLACKBOX_TARGETS`、`LEGACY_CAMPUS_DB`、`LEGACY_IOT_DATA_DIR` 仍只在脚本里读，统一登记在 `config/env-contract.json` 的 `internalBaseline`，不再要求逐条写进模板。注意 `BACKUP_RETENTION_DAYS` 代码默认且**硬上限为 14 天**，文档曾写 30 天（已修正）。
-18. **CT8 执行归属已明确**：Core API 调度独立 GitHub 仓库；`automation/ct8-automation/templates/ssh-login.yml` 仅为部署模板，目标仓库维护可执行工作流及 Secrets。本仓服务目录将其登记为 `automation`，不提供常驻服务的健康检查。
-19. **Dependabot 覆盖曾有两处空洞（本轮已修）**：`npm` 条目漏了 `/apps/official-website`；`docker` 条目指向根目录 `/`，而根目录没有任何 Dockerfile 或 compose 文件，导致所有 digest 固定的基础镜像从不更新。现改为列出 `/infra/docker` 与 `/infra/blackbox`。
-20. **`.env.release-smoke` 曾未被 `.gitignore` 覆盖（本轮已修）**：`aliyun-acr.yml` 用 `create-ci-env.mjs` 生成该文件（含随机密钥），但当时 `.gitignore` 只忽略了 `.env` 与 `.env.ci`。现已连同 `release-artifacts.tsv`、`changed-files.txt`、`build-metadata-*.json`、`blackbox-spool.jsonl` 一并忽略。
-21. **`ci.yml` 曾遗漏 `.github/workflows/android-profile.yml`（本轮已修）**：该文件已存在且仅手动触发，但不在 `paths-ignore` 中，因此修改它会触发全量 CI。
-22. **另有两个网页端不在 §8 的「四个 Web 应用」之内**：校园后台 `services/campus-service/public/`（线上 `/apps/campus/`）与 IoT 后台 `services/iot-service/public/`（线上 `/apps/iot/`）是无框架、无构建步骤的手写静态页面，随各自服务发布。两者都**没有**接入共享能力：主题各自一套（校园用 `body.dark-theme` + 存储键 `hgu-theme`，IoT 用 `data-theme="light"` 的有无 + 存储键 `mqttapi_theme`），不跟随 `my-platform-theme`；SSO 跳转与登出是 `packages/platform-browser-runtime` 的手抄子集（`campus-service/public/platform-runtime.js`、`iot-service/public/js/apiClient.js`），也没有体验上报。静态资源靠 `index.html` 里手写的 `?v=` 标识版本：校园后台对带 `?v=` 的资源发一年 `immutable`，**改了文件必须同步换版本串**（2026-11-17 核查时有 6 个脚本漏改）；IoT 的 `express.static` 用默认配置（`max-age=0` + ETag），`?v=` 实际不影响缓存。接入共享主题与运行时是候选工作，需单独评估。
-23. **`exam-admin` 的共享样式在三个路由的 CSS 里各有一份**：三个页面在 `<style>` 里 `@import` 珍珠令牌与 `pearl-admin.css`，会被整份内联。改成 `<script>` 模块引入可以去重，但打包器会把共享样式排到页面专属的 Element Plus 组件样式之前，同特异性的覆盖规则（`.el-tabs__item`、`.el-drawer__header` 等）会失效，2026-11-17 实测后已撤回。要去重需先调整 Element Plus 样式的加载顺序并做视觉回归。
+4. **小程序**：`smart-campus-miniapp` 的 `preloadRule` 校验因 `app.json` 无 `preloadRule` 而暂为空转（保留作未来新增分包预加载规则时的护栏）；两端的硬编码页面路由与无效 `tsconfig` 排除项均已清理。
+5. **前端**：`exam-admin` 已接入 `eslint-plugin-vue` 的 `flat/essential`（格式类规则有意不启用，避免批量重排），lint 现为 0 warning；`official-website` 已有轻量 `check` 与全页 CSP 构建断言，无独立 lint/test；`admin-console` 28 条 react-hooks 警告长期存在；共享令牌包 `packages/pearl-tokens` 已接入三个后台且三个后台均已全量迁移；`core-admin/README.md` 已与项目名及依赖版本对齐。详见 §8。
+6. **Android**：设计约束已接入 `npm run check:android-design`、Android CI 与 Android Release，检查业务层原生按钮/字段/弹窗、硬编码颜色/字号、非标准垂直间距、系统 Toast 与已弃用的 `LocalClipboardManager`。`AppAvatar`、`AppFilterBar`、`AppMetricDashboard`、`AppGroupedCard` 均有业务调用。少量行内 `TextButton`、专用验证码输入和身份码弹窗保留；不得据此另建普通页面组件体系。具体边界与 Debug 预览见 Android `AGENTS.md`。
+7. **前端 Vite 大版本四分**：5 / 7 / 7 / 8。与第 1 条同理，升级需独立评估。
+8. **小程序 README 过期**：曾描述不存在的 `backend/`、`admin-web/`、`admin-server/` 等目录（已修正）。若再发现文档描述不存在的东西，按"文档服从代码"处理：改文档，不改代码。
+9. **CLI 惯用法不统一**（风格问题，无行为风险）：入口守卫在 `pathToFileURL(...).href === import.meta.url` 与 `path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)` 之间分裂；参数解析有手写三种风格；失败有 `process.exit(1)` 与 `process.exitCode = 1` 两种。新脚本按 §12 任选其一即可，不必回改存量。
+10. **镜像元数据已集中**：`config/image-build-targets.json` 是目标、别名、Dockerfile、上下文、标签、Compose 服务名与环境变量名的唯一来源。解析器、ACR 操作提示脚本及 ACR workflow 均读取该文件。
+11. **ACR 回滚配置触发路径已对齐**：`infra/docker/compose.split.yml` 已同时登记在镜像目标图与 ACR workflow 的 `paths` 中。
+12. **GHCR 发布不受完整栈冒烟约束**：`main` 推送时 `docker-smoke` 被跳过，而 `container-images` 的 `needs` 不含它，因此 GHCR 会发布未经完整栈冒烟的镜像。ACR 路径反而有精确候选冒烟——两套发布链的保证强度不同，见 §5。
+13. **删除守卫测试缺口**：`scripts/release/qiniu-android-retention.mjs` 已补齐单测并纳入 `check:release`，`scripts/` 全部脚本均已接入全量语法检查；但 `scripts/release/acr-image-probe.mjs` 的删除守卫目前仍无独立单测。
+14. **`.env.example` 与 compose/脚本的引用面曾不完全重合**（详见 §11）：compose 从宿主机读取但模板未声明的有 `GITHUB_TOKEN`、`GITHUB_REPOSITORY`、`CORE_NOTIFICATION_MAX_ATTEMPTS`、`NOTIFY_MANAGEMENT_CALLERS`（已补进模板）；脚本专用变量 `BACKUP_RETENTION_DAYS`、`PLATFORM_BLACKBOX_TARGETS`、`LEGACY_CAMPUS_DB`、`LEGACY_IOT_DATA_DIR` 仍只在脚本里读，统一登记在 `config/env-contract.json` 的 `internalBaseline`，不再要求逐条写进模板。注意 `BACKUP_RETENTION_DAYS` 代码默认且**硬上限为 14 天**，文档曾写 30 天（已修正）。
+15. **CT8 执行归属已明确**：Core API 调度独立 GitHub 仓库；`automation/ct8-automation/templates/ssh-login.yml` 仅为部署模板，目标仓库维护可执行工作流及 Secrets。本仓服务目录将其登记为 `automation`，不提供常驻服务的健康检查。
+16. **Dependabot 覆盖已补齐**：涵盖 `github-actions`、`docker`（`/infra/docker` 与 `/infra/blackbox`）、全部 12 个 `npm` 子项目及 `gradle`（`/apps/android-app`）。
+17. **`.env.release-smoke` 临时产物已由 `.gitignore` 覆盖**：连同 `release-artifacts.tsv`、`changed-files.txt`、`build-metadata-*.json`、`blackbox-spool.jsonl` 一并忽略。
+18. **另有两个网页端不在 §8 的「四个 Web 应用」之内**：校园后台 `services/campus-service/public/`（线上 `/apps/campus/`）与 IoT 后台 `services/iot-service/public/`（线上 `/apps/iot/`）是无框架、无构建步骤的手写静态页面，随各自服务发布。两者都**没有**接入共享能力：主题各自一套（校园用 `body.dark-theme` + 存储键 `hgu-theme`，IoT 用 `data-theme="light"` 的有无 + 存储键 `mqttapi_theme`），不跟随 `my-platform-theme`；SSO 跳转与登出是 `packages/platform-browser-runtime` 的手抄子集（`campus-service/public/platform-runtime.js`、`iot-service/public/js/apiClient.js`），也没有体验上报。静态资源靠 `index.html` 里手写的 `?v=` 标识版本：校园后台对带 `?v=` 的资源发一年 `immutable`，**改了文件必须同步换版本串**；IoT 的 `express.static` 用默认配置（`max-age=0` + ETag），`?v=` 实际不影响缓存（滞后版本串已同步对齐）。接入共享主题与运行时是候选工作，需单独评估。
+19. **`exam-admin` 的共享样式在三个路由的 CSS 里各有一份**：三个页面在 `<style>` 里 `@import` 珍珠令牌与 `pearl-admin.css`，会被整份内联。改成 `<script>` 模块引入可以去重，但打包器会把共享样式排到页面专属的 Element Plus 组件样式之前，同特异性的覆盖规则（`.el-tabs__item`、`.el-drawer__header` 等）会失效，2026-11-17 实测后已撤回。要去重需先调整 Element Plus 样式的加载顺序并做视觉回归。
 
 ---
 

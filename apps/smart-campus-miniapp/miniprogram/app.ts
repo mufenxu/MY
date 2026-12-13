@@ -1,4 +1,5 @@
 // app.ts
+import { getMiniProgramEnvVersion } from './utils/config'
 import * as logger from './utils/logger'
 
 interface IAppOption {
@@ -84,17 +85,11 @@ App<IAppOption>({
     patchEnterOptionsSafely()
 
     // 生产环境降噪 — 尽量使用同步快速路径
-    try {
-      const info = (wx as any).getAccountInfoSync && (wx as any).getAccountInfoSync()
-      const env = (info && info.miniProgram && info.miniProgram.envVersion) || 'develop'
-      if (env === 'release') {
-        const noop = () => { }
-          ; (console as any).log = noop
-          ; (console as any).info = noop
-          ; (console as any).warn = noop
-      }
-    } catch (e) {
-      // ignore
+    if (getMiniProgramEnvVersion() === 'release') {
+      const noop = () => { }
+        ; (console as any).log = noop
+        ; (console as any).info = noop
+        ; (console as any).warn = noop
     }
 
     logger.debug('App Launch', undefined, 'App')

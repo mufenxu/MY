@@ -14,7 +14,7 @@ const { isWecomEnabled } = require('../services/wecomNotification');
 const { getStatus, TASKS } = require('../services/cronScheduler');
 
 function buildDocId(ownerId) {
-    const safe = (ownerId || 'anonymous').replace(/[^a-zA-Z0-9_:\-]/g, '_');
+    const safe = (ownerId || 'anonymous').replace(/[^a-zA-Z0-9_:-]/g, '_');
     return `resource_${safe}`;
 }
 

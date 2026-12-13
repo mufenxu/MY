@@ -19,6 +19,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { requestJson } from './api.js';
+import { formatDateTime as formatSharedDateTime } from './shared.jsx';
 import { ConfirmDialog, SegmentedTabs, SelectControl } from './UiControls.jsx';
 
 const SCOPE_DETAILS = {
@@ -39,11 +40,7 @@ const EMPTY_ACCESS = {
   legacyKeyConfigured: false,
 };
 
-function formatDateTime(value) {
-  if (!value) return '--';
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? '--' : date.toLocaleString('zh-CN', { hour12: false });
-}
+const formatDateTime = (value) => formatSharedDateTime(value, { fallback: '--', full: true });
 
 function clientState(client) {
   if (client.status === 'revoked') return { label: '已吊销', className: 'revoked', tone: 'neutral' };

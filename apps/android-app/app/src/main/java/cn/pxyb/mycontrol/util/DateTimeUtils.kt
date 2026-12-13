@@ -59,6 +59,16 @@ object DateTimeUtils {
     }
 
     /**
+     * 格式化毫秒时间戳为简短日期时间（MM-dd HH:mm）
+     */
+    fun formatShortDateTime(epochMillis: Long?): String {
+        if (epochMillis == null || epochMillis <= 0L) return "--"
+        return runCatching {
+            platformTimeFormatter.format(Instant.ofEpochMilli(epochMillis))
+        }.getOrElse { "--" }
+    }
+
+    /**
      * 格式化毫秒时间戳为标准日期时间（yyyy-MM-dd HH:mm）
      */
     fun formatStandardTime(epochMillis: Long?): String {

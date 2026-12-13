@@ -148,7 +148,7 @@ class SecretService {
      * @param {string} name 
      * @param {string} username
      */
-    static async deleteSecret(name, username = 'system') {
+    static async deleteSecret(name, _username = 'system') {
         try {
             await SecretCache.findOneAndDelete({ secret_name: name });
             delete memoryCache[name];

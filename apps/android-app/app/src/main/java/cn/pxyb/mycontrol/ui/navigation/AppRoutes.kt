@@ -1,6 +1,5 @@
 package cn.pxyb.mycontrol.ui.navigation
 
-import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.ui.unit.Dp
 import cn.pxyb.mycontrol.ui.components.layout.AppFormContentMaxWidth
 import cn.pxyb.mycontrol.ui.components.layout.AppReadingContentMaxWidth
@@ -10,7 +9,6 @@ import cn.pxyb.mycontrol.ui.feature.auth.AppEntryUiState
 
 internal object AppRoute {
     const val Overview = "overview"
-    const val Events = "events"
     const val Tools = "tools"
     const val Authenticator = "authenticator"
     const val Profile = "profile"
@@ -105,7 +103,7 @@ internal fun primaryTabForRoute(route: String?): MainTab? = when (route) {
     AppRoute.Agenda, AppRoute.Study, AppRoute.Energy, AppRoute.Grades, AppRoute.Screenshot,
     AppRoute.Today, AppRoute.Timetable, AppRoute.Campus, AppRoute.Todos,
     AppRoute.FreeClassrooms, AppRoute.Reservation, AppRoute.LibrarySeatReservation,
-    AppRoute.CampusWaterValve, AppRoute.DailyNews, AppRoute.Notifications, AppRoute.Chaoxing -> MainTab.Overview
+    AppRoute.CampusWaterValve, AppRoute.DailyNews, AppRoute.Notifications, AppRoute.Chaoxing, AppRoute.PickupIdentity -> MainTab.Overview
     AppRoute.MediaDownload, AppRoute.ExpenseLedger, AppRoute.ExpenseCalendar, AppRoute.ExpenseMonthDetails, AppRoute.ExpenseTools,
     AppRoute.ExpenseAccounts, AppRoute.ExpenseAccountDetails, AppRoute.ExpenseReview -> MainTab.Overview
     AppRoute.Operations, AppRoute.Projects, AppRoute.GitHubProjects,

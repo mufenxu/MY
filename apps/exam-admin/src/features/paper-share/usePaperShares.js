@@ -1,10 +1,6 @@
 import { nextTick } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
-
-function readFlag(source) {
-    if (source && typeof source === 'object' && 'value' in source) return Boolean(source.value);
-    return Boolean(source);
-}
+import { readFlag } from '@/features/shared/readFlag';
 
 /**
  * 试卷分享域：分享弹窗表单、二维码渲染调度、分享记录列表与撤销、试卷分析弹窗。

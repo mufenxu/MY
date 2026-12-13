@@ -64,16 +64,12 @@
         "type": "file"
       },
       {
-        "value": "miniprogram/assets/home-bg.jpg",
-        "type": "file"
+        "value": "miniprogram/scripts/**",
+        "type": "glob"
       },
       {
-        "value": "miniprogram/assets/order-course.png",
-        "type": "file"
-      },
-      {
-        "value": "miniprogram/assets/empty.png",
-        "type": "file"
+        "value": "miniprogram/test/**",
+        "type": "glob"
       }
     ],
     "include": []

@@ -38,7 +38,7 @@ function normalizeTask(raw, now = Date.now()) {
     const remindedAt = normalizeOptionalTimestamp(raw.remindedAt, 'remindedAt');
     const priority = normalizeEnum(raw.priority, PRIORITIES, 'normal', 'priority');
     const recurrence = normalizeEnum(raw.recurrence, RECURRENCES, 'none', 'recurrence');
-    const reminderStatus = Boolean(raw.completed)
+    const reminderStatus = raw.completed
         ? 'dismissed'
         : normalizeEnum(raw.reminderStatus, REMINDER_STATUSES, 'pending', 'reminderStatus');
     return {

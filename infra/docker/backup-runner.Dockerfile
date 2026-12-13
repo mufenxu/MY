@@ -26,7 +26,7 @@ COPY --chown=node:node scripts/database/backup-runner.mjs scripts/database/backu
 RUN mongodump --version >/dev/null \
     && mongorestore --version >/dev/null \
     && mkdir -p /app/backups /app/state /app/services/core-api/uploads \
-    && chown -R node:node /app
+    && chown node:node /app/backups /app/state /app/services/core-api/uploads
 
 USER node
 EXPOSE 22103

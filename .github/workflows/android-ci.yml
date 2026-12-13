@@ -1,6 +1,19 @@
 name: Android CI
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/android-app/**'
+      - 'scripts/release/android-release.mjs'
+      - 'scripts/release/android-release.test.mjs'
+      - 'scripts/checks/check-android-design.mjs'
+      - 'scripts/checks/check-android-design.test.mjs'
+      - 'scripts/checks/check-env-reference.mjs'
+      - 'scripts/checks/check-env-reference.test.mjs'
+      - '.env.example'
+      - '.github/workflows/android-ci.yml'
+      - '.github/workflows/android-release.yml'
   pull_request:
     branches: [main]
     paths:

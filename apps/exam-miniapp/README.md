@@ -89,7 +89,7 @@ npm run check:compliance:release
 ### 1. 启动后端
 
 ```bash
-cd backend
+cd ../../services/exam-api
 npm install
 npm run dev
 ```
@@ -107,7 +107,7 @@ npm run dev
 如果数据库里已经有历史考试结果，建议在发布前先回填快照：
 
 ```bash
-cd backend
+cd ../../services/exam-api
 npm run migrate:exam-snapshots
 ```
 
@@ -115,7 +115,7 @@ npm run migrate:exam-snapshots
 
 ### 代码与数据
 
-- 配好 `backend/.env`
+- 按仓库根目录 `.env`（或 [`docs/env-standalone.md`](../../docs/env-standalone.md)）配好 `exam-api` 环境变量
 - 执行 `npm run migrate:exam-snapshots`
 - 确认后台试卷 `isPublished` 状态
 - 确认不需要公开的科目 `showOnHome=false`

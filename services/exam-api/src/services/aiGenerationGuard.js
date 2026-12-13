@@ -188,15 +188,6 @@ async function markBatchStarted(actorKey) {
     );
 }
 
-async function recordGeneration(actorKey, increment = 1) {
-    if (!isStoreAvailable() || increment <= 0) {
-        return;
-    }
-
-    const reservation = await reserveGeneration(actorKey, increment);
-    await commitGeneration(reservation);
-}
-
 async function beforeSingleGeneration(actorKey) {
     return reserveGeneration(actorKey, 1);
 }
@@ -221,8 +212,6 @@ module.exports = {
     beforeSingleGeneration,
     afterSingleGeneration,
     beforeBatchGeneration,
-    assertDailyGenerationAvailable,
-    recordGeneration,
     __testing: {
         releaseUsageCounter,
         reserveUsageCounter,

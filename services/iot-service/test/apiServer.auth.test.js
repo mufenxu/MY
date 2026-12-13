@@ -451,7 +451,10 @@ test('relay control reports broker publish failures instead of false success', a
   const body = await response.json();
 
   assert.equal(response.status, 502);
-  assert.equal(body.code, 'REQUEST_FAILED');
+  assert.equal(body.code, 'UPSTREAM_FAILED');
+  assert.equal(body.ok, false);
+  assert.equal(body.success, false);
+  assert.equal(body.message, body.error);
   assert.match(body.error, /服务器内部错误/);
 });
 

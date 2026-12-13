@@ -8,7 +8,7 @@ const cardSecret = require('../services/cardSecret');
 const cardQuota = require('../services/cardQuota');
 const logAudit = require('../utils/auditLogger');
 const { ok, fail } = require('../utils/respond');
-const { parsePagination } = require('../utils/pagination');
+const { buildPageMeta, parsePagination } = require('../utils/pagination');
 
 const CARD_VERIFY_MESSAGES = {
     CARD_SECRET_NOT_FOUND: '卡号不存在，请核对后重试。',
@@ -212,7 +212,7 @@ exports.listBatches = async (req, res, next) => {
         const { items, total } = await cardSecret.listBatches({ page, limit, status });
         const withStats = await attachBatchStats(items);
 
-        return ok(res, { list: withStats, total, page, limit }, { page: { page, limit, total } });
+        return ok(res, { list: withStats, total, page, limit }, { page: buildPageMeta({ page, limit, total }) });
     } catch (error) {
         return next(error);
     }
@@ -254,7 +254,7 @@ exports.listCodes = async (req, res, next) => {
             limit
         });
 
-        return ok(res, { list: items, total, page, limit }, { page: { page, limit, total } });
+        return ok(res, { list: items, total, page, limit }, { page: buildPageMeta({ page, limit, total }) });
     } catch (error) {
         return next(error);
     }

@@ -39,6 +39,7 @@ MY/
 |-- automation/ct8-automation/  独立仓库自动化任务的部署模板
 |-- config/                     无密钥的服务注册表、拓扑契约与环境变量契约
 |-- docs/                       架构、运维、发布与工程规范
+|-- examples/                   外部接入参考示例（不进生产容器）
 |-- infra/                      Docker、反向代理与部署配置
 `-- scripts/                    按职责分组的工作区维护与 CI 辅助脚本
 ```
@@ -81,6 +82,5 @@ MY/
 以下都是**已核实**的偏差，登记在 [docs/engineering-standards.md §14](docs/engineering-standards.md) 中，附证据与"为何不要顺手改"的说明。改到相关区域前请先看一眼，避免把**有意的分歧**当成 bug 修掉：
 
 - 分页参数 `limit` / `pageSize` 在 `core-api` 与 `exam-api` 中优先级**相反**——这是面向不同客户端的有意设计，两侧均已加注释锁定。
-- 依赖大版本分裂（express 4/5、mongoose 8/9、eslint 8/9、Vite 5/7/8、dotenv 有/无）。
-- 后端有多组**同名但实现不同**的文件（SSO 薄封装 ×4、限流器 ×4、分页 ×3、`httpShutdown` ×2、通知客户端 ×2 等），逐对比对后确认不是可抽取的重复，不要为了去重而合并；前端的 `sequentialPoller`/`readCookie`/体验上报/头像生成器各有多份。
-- `services/core-api` 目前**没有** lint 覆盖；`services/iot-service` 的 `check` 不含 `test`。
+- 依赖大版本分裂（express 4/5、mongoose 8/9、Vite 5/7/8、dotenv 有/无）。
+- 后端有多组**同名但实现不同**的文件（SSO 薄封装 ×4、限流器 ×4、分页 ×3、`httpShutdown` ×2、通知客户端 ×2 等），逐对比对后确认不是可抽取的重复，不要为了去重而合并；前端仍保留少量各自特有的头像生成器与 HTTP 客户端超时配置。

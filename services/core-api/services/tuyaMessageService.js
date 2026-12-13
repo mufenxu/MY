@@ -334,7 +334,7 @@ class TuyaMessageService extends EventEmitter {
             logger.error('Tuya Message Service: WebSocket error:', err.message);
         });
 
-        socket.on('close', (code, reason) => {
+        socket.on('close', (code) => {
             if (this.ws !== socket) return;
             this._clearTimer();
             this.ws = null;

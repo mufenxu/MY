@@ -34,7 +34,7 @@ export function certificateFailureCode(error, depth = 0) {
 
 let dispatcherPromise = null;
 
-// undici 由 cheerio 带入（生产依赖），这里动态加载：拿不到就维持原有严格行为，
+// undici 已正式声明为生产依赖，这里动态加载：拿不到就维持原有严格行为，
 // 绝不因为缺少可选模块让服务启动失败。
 export function loadRelaxedDispatcher() {
   if (!dispatcherPromise) {
@@ -43,10 +43,6 @@ export function loadRelaxedDispatcher() {
       .catch(() => null);
   }
   return dispatcherPromise;
-}
-
-export function resetRelaxedDispatcherForTest() {
-  dispatcherPromise = null;
 }
 
 export function hostOf(url) {

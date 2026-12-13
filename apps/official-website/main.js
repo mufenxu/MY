@@ -1,6 +1,6 @@
 // MY Platform Official Website - Dynamic Floating Island & Responsive Motion Engine
 
-import { mountThemeMenu } from '../../packages/pearl-tokens/theme-menu.js';
+import { mountThemeMenu } from '@my-platform/pearl-tokens/theme-menu.js';
 
 document.addEventListener('DOMContentLoaded', () => {
   initThemeToggle();
@@ -136,7 +136,7 @@ function initQuantumCanvas() {
 
 // 3D Perspective Tilt Cards
 function init3DTiltCards() {
-  const cards = document.querySelectorAll('.tilt-card, .tilt-element');
+  const cards = document.querySelectorAll('.tilt-card');
 
   cards.forEach((card) => {
     card.addEventListener('mousemove', (e) => {

@@ -12,7 +12,7 @@ const LOGIN_RATE_LIMIT_COOLDOWN = 60 * 60 * 1000
 // 内存缓存 Token，减少同步读取 Storage
 let tokenCache: string | null = null
 
-export interface User {
+interface User {
   _id: string
   openid: string
   nickName?: string
@@ -21,7 +21,7 @@ export interface User {
   status?: string
 }
 
-export interface LoginResponse {
+interface LoginResponse {
   success: boolean
   token: string
   user: User
@@ -233,52 +233,4 @@ export async function ensureAuthorized(userInfo?: { nickName: string, avatarUrl?
   })()
 
   return loginPromise
-}
-
-export async function ensureUserDoc(
-  nickName?: string
-): Promise<User | null> {
-  // 只发送昵称到服务器，头像不上传（本地临时路径换设备后不可用）
-  if (nickName) {
-    try {
-      // Call update profile API (不传 avatarUrl)
-      const res = await request<{ success: boolean, user: User }>('/users/me', 'PUT', { nickName })
-      if (res.success && res.user) {
-        wx.setStorageSync('user', res.user)
-        return res.user
-      }
-    } catch (e) {
-      logger.error('Update profile failed', e, 'Auth')
-    }
-  }
-
-  const user = wx.getStorageSync('user')
-  return user || null
-}
-
-export async function getOpenId(): Promise<string> {
-  const user = wx.getStorageSync('user')
-  return user ? user.openid : ''
-}
-
-export async function getCurrentUserId(): Promise<string> {
-  const user = wx.getStorageSync('user')
-  return user ? user._id : ''
-}
-
-export async function getCurrentIdAndLabel(): Promise<{ id: string; label: string }> {
-  const user = wx.getStorageSync('user')
-  if (user) {
-    return { id: user._id, label: 'openid' }
-  }
-  return { id: '', label: '' }
-}
-
-// Stub for compatibility
-export async function ensureMpReady(): Promise<void> {
-  return
-}
-
-export async function ensureBrowseAuthorized(): Promise<void> {
-  return ensureAuthorized()
 }

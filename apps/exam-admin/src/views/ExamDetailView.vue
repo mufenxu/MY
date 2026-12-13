@@ -1217,8 +1217,7 @@ import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { session } from '@/utils/session';
 import { createExamDetailApi } from '@/api/examDetail';
-import { createMockExamDetailApi } from '@/api/examDetailMock';
-import { isUiPreviewMode } from '@/utils/uiPreview';
+import { createLazyMockApi, isUiPreviewMode } from '@/utils/uiPreview';
 import { IS_PLATFORM_SSO } from '@/utils/runtime';
 import QuestionVersionDialog from '@/components/QuestionVersionDialog.vue';
 import { useAiAnalysis } from '@/features/exam-editor/useAiAnalysis';
@@ -1247,12 +1246,14 @@ const loggedInUser = session.getUser();
 const examId = ref(route.query.id || '');
 const scopeType = ref(isConsoleMode ? 'personal' : (route.query.scopeType === 'demo' ? 'demo' : 'admin'));
 
-const examApiFactory = isUiPreviewMode() ? createMockExamDetailApi : createExamDetailApi;
-const examApi = examApiFactory({
+const examApiOptions = {
     getExamId: () => examId.value,
     getScopeType: () => scopeType.value,
     getIsConsoleMode: () => isConsoleMode,
-});
+};
+const examApi = (import.meta.env.DEV || import.meta.env.VITE_ENABLE_UI_PREVIEW === 'true') && isUiPreviewMode()
+    ? createLazyMockApi(() => import('@/api/examDetailMock').then((mod) => mod.createMockExamDetailApi), examApiOptions)
+    : createExamDetailApi(examApiOptions);
 
 const questions = ref([]);
 const selectedIndex = ref(-1);

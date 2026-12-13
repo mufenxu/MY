@@ -1,7 +1,7 @@
 'use strict';
 
 const logger = require('../utils/logger');
-const contract = require('../../../packages/api-contract');
+const contract = require('@my-platform/api-contract');
 const { fail } = require('../utils/respond');
 
 const CODE_SHAPE = /^[A-Z][A-Z0-9_]{2,63}$/;

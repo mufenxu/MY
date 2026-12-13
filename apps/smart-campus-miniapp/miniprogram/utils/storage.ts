@@ -8,7 +8,6 @@ export const STORAGE_KEYS = {
   PERMISSIONS: 'permissions',
   UID_CACHE: 'uidCache',
   ME_USER_PROFILE: 'me_userProfile',
-  LIBROOM_CONFIG_TOKEN: 'libroomConfigToken',
   TOKEN: 'token',
   USER: 'user',
 }
@@ -43,7 +42,7 @@ export function removeStorage(key: string): boolean {
   }
 }
 
-export function removeStorageMultiple(keys: string[]): void {
+function removeStorageMultiple(keys: string[]): void {
   keys.forEach(key => removeStorage(key))
 }
 
@@ -87,10 +86,6 @@ export function setPermissions(permissions: string[]): boolean {
   return setStorage(STORAGE_KEYS.PERMISSIONS, permissions)
 }
 
-export function getUidCache(): any {
-  return getStorage(STORAGE_KEYS.UID_CACHE, null)
-}
-
 export function setUidCache(cache: any): boolean {
   return setStorage(STORAGE_KEYS.UID_CACHE, cache)
 }
@@ -101,14 +96,6 @@ export function getUserProfile(): any {
 
 export function setUserProfile(profile: any): boolean {
   return setStorage(STORAGE_KEYS.ME_USER_PROFILE, profile)
-}
-
-export function getLibroomConfigToken(): string {
-  return getStorage(STORAGE_KEYS.LIBROOM_CONFIG_TOKEN, '')
-}
-
-export function setLibroomConfigToken(token: string): boolean {
-  return setStorage(STORAGE_KEYS.LIBROOM_CONFIG_TOKEN, token)
 }
 
 export function isAdmin(): boolean {

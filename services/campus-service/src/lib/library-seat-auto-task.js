@@ -24,9 +24,6 @@ const NEIGHBOUR_RADIUS = 20;
 // 运行中刷新空位只取最空的几个阅览区：每个区一次查询，取太多会把窗口耗在查询上。
 const REFRESH_MAX_AREAS = 10;
 
-export const LIBRARY_SEAT_AUTO_TASK_DEFAULT_MIN_LABEL = DEFAULT_MIN_LABEL;
-export const LIBRARY_SEAT_AUTO_TASK_DEFAULT_MAX_LABEL = DEFAULT_MAX_LABEL;
-
 // 学校在「目标日前一天 21:55」放出次日座位，默认就按这个时刻跑。
 export const LIBRARY_SEAT_AUTO_TASK_DEFAULT_RUN_MINUTE = 21 * 60 + 55;
 
@@ -42,11 +39,11 @@ export const LIBRARY_SEAT_AUTO_TASK_MAX_ATTEMPTS = Math.max(40,
   Math.ceil(LIBRARY_SEAT_AUTO_TASK_RETRY_WINDOW_MS / 7_500));
 // 提交请求单独给长一点的超时：放号高峰排队很常见，15 秒就掐断只会制造
 // 大量「结果未知」，反而更难处理。
-export const LIBRARY_SEAT_AUTO_TASK_SUBMIT_TIMEOUT_MS = Math.max(5_000,
+const LIBRARY_SEAT_AUTO_TASK_SUBMIT_TIMEOUT_MS = Math.max(5_000,
   Math.trunc(Number(process.env.LIBRARY_SEAT_AUTO_SUBMIT_TIMEOUT_MS)) || 30_000);
 // 提交超时后要核对「我的预约」：单次查不到不代表没受理（记录可能还没同步），
 // 连续核对到阈值且间隔够久，才认定这次提交没有生效。
-export const LIBRARY_SEAT_AUTO_TASK_CONFIRM_GRACE_MS = 5_000;
+const LIBRARY_SEAT_AUTO_TASK_CONFIRM_GRACE_MS = 5_000;
 const CONFIRM_CLEAN_CHECKS = 2;
 
 function fail(message, code = "INVALID_LIBRARY_SEAT_AUTO_TASK") {
@@ -321,7 +318,7 @@ function areaList(payload) {
   return Array.isArray(payload?.areas) ? payload.areas : [];
 }
 
-export function librarySeatAutoTaskTierText(tier, label) {
+function librarySeatAutoTaskTierText(tier, label) {
   const suffix = Number.isInteger(label) ? `（${label} 号）` : "";
   if (tier === "preferred") return `已按你指定的座位预约成功${suffix}。`;
   if (tier === "neighbour") return `指定座位已被占用，改为相邻的座位${suffix}。`;

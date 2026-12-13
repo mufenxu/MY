@@ -66,6 +66,7 @@ function escapeHtml(value) {
 }
 
 function plainText(value, fallback = '') {
+    // eslint-disable-next-line no-control-regex
     const text = String(value ?? '').replace(/[\u0000-\u001f\u007f]+/g, ' ').trim();
     return text || fallback;
 }

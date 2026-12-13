@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { Table, Input, Select, Modal, Tooltip, Typography, Form, Switch, Row, Col, Pagination } from 'antd';
-import { SyncOutlined, RedoOutlined, DeleteOutlined, FileTextOutlined, PlusOutlined, EditOutlined, EyeOutlined, EyeInvisibleOutlined, SearchOutlined, WarningOutlined } from '@ant-design/icons';
+import { SyncOutlined, RedoOutlined, DeleteOutlined, PlusOutlined, EditOutlined, EyeOutlined, EyeInvisibleOutlined, SearchOutlined, WarningOutlined } from '@ant-design/icons';
 import api from '../utils/api';
 import useIsMobile from '../hooks/useIsMobile';
 import { message } from '../utils/feedback';
@@ -98,7 +98,11 @@ const CourseOrders = () => {
     }, [query]);
 
     useEffect(() => {
-        fetchOrders();
+        let cancelled = false;
+        Promise.resolve().then(() => {
+            if (!cancelled) void fetchOrders();
+        });
+        return () => { cancelled = true; };
     }, [fetchOrders]);
 
     // 获取网课分类列表（用于录入时选择平台）

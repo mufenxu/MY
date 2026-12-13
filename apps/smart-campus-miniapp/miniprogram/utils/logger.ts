@@ -1,5 +1,7 @@
 // 日志工具函数
-export enum LogLevel {
+import { getMiniProgramEnvVersion } from './config'
+
+enum LogLevel {
   DEBUG = 'DEBUG',
   INFO = 'INFO',
   WARN = 'WARN',
@@ -7,13 +9,7 @@ export enum LogLevel {
   FILTER = 'FILTER', // 用于过滤的关键日志
 }
 
-let env = 'develop'
-try {
-  const info = (wx as any).getAccountInfoSync && (wx as any).getAccountInfoSync()
-  env = (info && info.miniProgram && info.miniProgram.envVersion) || 'develop'
-} catch (e) {
-  env = 'develop'
-}
+const env = getMiniProgramEnvVersion()
 const isDev = env === 'develop'
 const isProd = env === 'release'
 
@@ -76,29 +72,6 @@ export function filter(key: string, data: any): void {
   }
 }
 
-export function safeExecute<T>(fn: () => T, errorMsg: string, tag?: string, defaultValue?: T): T | undefined {
-  try {
-    return fn()
-  } catch (err) {
-    error(errorMsg, err, tag)
-    return defaultValue
-  }
-}
-
-export async function safeExecuteAsync<T>(
-  fn: () => Promise<T>,
-  errorMsg: string,
-  tag?: string,
-  defaultValue?: T
-): Promise<T | undefined> {
-  try {
-    return await fn()
-  } catch (err) {
-    error(errorMsg, err, tag)
-    return defaultValue
-  }
-}
-
 export function showLoading(title: string = '加载中...'): void {
   wx.showLoading({ title, mask: true })
 }
@@ -113,14 +86,5 @@ export function showSuccess(title: string, duration: number = 2000): void {
 
 export function showError(title: string, duration: number = 2000): void {
   wx.showToast({ title, icon: 'none', duration })
-}
-
-export async function withLoading<T>(fn: () => Promise<T>, loadingText: string = '加载中...'): Promise<T> {
-  showLoading(loadingText)
-  try {
-    return await fn()
-  } finally {
-    hideLoading()
-  }
 }
 
