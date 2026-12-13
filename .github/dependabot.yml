@@ -56,6 +56,15 @@ updates:
     directory: /apps/android-app
     schedule:
       interval: weekly
+    ignore:
+      # AGP / Gradle Wrapper / Kotlin / backdrop 强绑定工具链版本，需人工成套评估升级
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "agp"
+      - dependency-name: "com.android.*"
+      - dependency-name: "gradle-wrapper"
+      - dependency-name: "org.jetbrains.kotlin*"
+      - dependency-name: "io.github.kyant0:backdrop"
     groups:
       android-dependencies:
         patterns: ["*"]

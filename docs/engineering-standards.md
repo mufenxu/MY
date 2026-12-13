@@ -357,7 +357,7 @@ CI（[ci.yml](../.github/workflows/ci.yml)）在 `main` 推送与 PR 上运行�
 
 以下为**已核实**的偏差，登记在此以免被反复当作"新发现的 bug"，也避免有人"顺手统一"而改变行为。修或不修需要单独决策。
 
-1. **依赖大版本分裂**：express 5 与 4.22（notification-service 仍为 4）；mongoose 9 与 8；`express-rate-limit` 8 与 7；dotenv 17 与 16 与"不用 dotenv"。升大版本需逐个服务回归，**不要夹在其它改动里做**。
+1. **依赖大版本分裂**：express 5 与 4.22（notification-service 仍为 4）；`express-rate-limit` 8 与 7；dotenv 17 与 16 与"不用 dotenv"（`core-api` 与 `exam-api` 已统一至 mongoose 9）。升大版本需逐个服务回归，**不要夹在其它改动里做**。
 2. **分页参数的优先级相反**：`core-api/utils/pagination.js` 优先 `limit`，`exam-api/src/utils/pagination.js` 优先 `pageSize`（两者其余逐字节相同）。这是面向不同客户端的有意分歧，**两侧都已加注释锁定意图，禁止"对齐"**。
 3. **同名但并非同一份实现**（2026-11-19 逐对比对）：下列文件名字相近，曾被登记为"重复实现"，实际只有前两项算得上重复，其余是各服务的不同实现，**不要为了去重而抽取**。
    - SSO 验签包装器 ×4：验签逻辑早已在 `packages/platform-auth` 的 `verifyPlatformSsoRequest`，各服务只剩 7 行、绑定各自默认 `audience` 的薄封装（`notification-service` 直接调用，没有封装）。没有可再抽的逻辑。
