@@ -2,9 +2,11 @@ package cn.pxyb.mycontrol.ui.feature.authenticator
 
 import android.app.Application
 import android.security.keystore.UserNotAuthenticatedException
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import cn.pxyb.mycontrol.AppSessionLifecycle
+import cn.pxyb.mycontrol.MyControlApplication
 import cn.pxyb.mycontrol.data.*
 import java.util.UUID
 import javax.crypto.AEADBadTagException
@@ -16,7 +18,10 @@ import kotlinx.coroutines.flow.update
 import org.json.JSONArray
 import org.json.JSONObject
 
+@Immutable
 data class VaultHistory(val revision: Int, val updatedAt: Long)
+
+@Immutable
 data class AuthenticatorUiState(
   val loading: Boolean = false,
   val entries: List<AuthenticatorEntry> = emptyList(),
@@ -35,8 +40,9 @@ data class AuthenticatorUiState(
 )
 
 class AuthenticatorViewModel(application: Application) : AndroidViewModel(application) {
-  private val sessions = SessionStore(application)
-  private val api = PlatformApi(sessions, ResponseSnapshotStore(application))
+  private val container = (application as MyControlApplication).container
+  private val sessions = container.sessionStore
+  private val api = container.api
   private val mutableState = MutableStateFlow(AuthenticatorUiState())
   val state: StateFlow<AuthenticatorUiState> = mutableState.asStateFlow()
   private var visible = false

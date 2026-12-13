@@ -45,6 +45,7 @@ fun AppMetricCell(
             text = value,
             style = MaterialTheme.typography.titleMedium.copy(
                 fontWeight = FontWeight.Bold,
+                fontFeatureSettings = "tnum",
             ),
             color = valueColor,
             maxLines = 1,

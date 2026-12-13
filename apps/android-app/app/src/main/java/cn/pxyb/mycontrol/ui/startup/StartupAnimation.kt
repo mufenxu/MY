@@ -51,6 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cn.pxyb.mycontrol.ui.theme.isAppInDarkTheme
+import cn.pxyb.mycontrol.ui.theme.isReduceMotionEnabled
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import cn.pxyb.mycontrol.ui.theme.MotionTokens
@@ -96,35 +97,45 @@ fun ModernAnimatedSplashScreen(
     onSplashExitFinished: (() -> Unit)? = null,
 ) {
     val isDark = isAppInDarkTheme()
+    val reduceMotion = isReduceMotionEnabled()
     val primaryColor = MaterialTheme.colorScheme.primary
     val secondaryColor = MaterialTheme.colorScheme.secondary
 
     // 动效控制器 (Animatable)
-    val introProgress = remember { Animatable(0f) }
+    val introProgress = remember { Animatable(if (reduceMotion) 1f else 0f) }
     val gleamProgress = remember { Animatable(0f) }
-    val beamProgress = remember { Animatable(0f) }
+    val beamProgress = remember { Animatable(if (reduceMotion) 1f else 0f) }
     val exitProgress = remember { Animatable(0f) }
 
-    // 循环环境呼吸与星轨自转动效
-    val infiniteTransition = rememberInfiniteTransition(label = "SplashInfiniteTransition")
-    val orbitAngle by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 6000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "orbitAngle",
-    )
-    val ambientPulse by infiniteTransition.animateFloat(
-        initialValue = 0.85f,
-        targetValue = 1.15f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2400, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "ambientPulse",
-    )
+    // 循环环境呼吸与星轨自转动效（减弱动效时停用连续旋转与脉冲）
+    val orbitAngle: Float
+    val ambientPulse: Float
+    if (reduceMotion) {
+        orbitAngle = 0f
+        ambientPulse = 1f
+    } else {
+        val infiniteTransition = rememberInfiniteTransition(label = "SplashInfiniteTransition")
+        val animatedOrbitAngle by infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 6000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "orbitAngle",
+        )
+        val animatedAmbientPulse by infiniteTransition.animateFloat(
+            initialValue = 0.85f,
+            targetValue = 1.15f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2400, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "ambientPulse",
+        )
+        orbitAngle = animatedOrbitAngle
+        ambientPulse = animatedAmbientPulse
+    }
 
     // 静态缓存渐变颜色与 Brush，彻底规避每帧 GC 分配
     val bgGradient = remember(isDark) {

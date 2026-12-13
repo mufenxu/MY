@@ -67,6 +67,7 @@ class MainActivity : ComponentActivity() {
     private val permissionPreferences by lazy { getSharedPreferences("permission_requests", MODE_PRIVATE) }
     private val connectivityManager by lazy { getSystemService(ConnectivityManager::class.java) }
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var lastOverlayHintAtMs = 0L
 
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -75,11 +76,15 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) window.setHideOverlayWindows(true)
+        // Android 13+ 使用系统级 API 禁止最近任务页截屏预览，无需在 onPause 粗暴加 FLAG_SECURE 影响分屏体验。
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            setRecentsScreenshotEnabled(false)
+        }
         // 分享草稿和待识别的图片由 SavedStateHandle 恢复，重建时无需再次投递。
         if (savedInstanceState == null || intent?.action != Intent.ACTION_SEND) handleOpenIntent(intent)
         enableEdgeToEdge()
         setContent {
-            val appPreferences = remember { AppPreferences(this) }
+            val appPreferences = container.appPreferences
             val themePreference = remember { mutableStateOf(appPreferences.themePreference()) }
             val useDarkTheme = when (themePreference.value) {
                 AppThemePreference.System -> androidx.compose.foundation.isSystemInDarkTheme()
@@ -137,32 +142,77 @@ class MainActivity : ComponentActivity() {
         if (!appViewModel.state.value.booting && sessionStore.isLocked()) appViewModel.lockSession()
         appViewModel.setAppInForeground(true)
         notificationsEnabled.value = hasNotificationPermission()
+        val initialOnline = runCatching {
+            val active = connectivityManager.activeNetwork
+            val caps = active?.let(connectivityManager::getNetworkCapabilities)
+            caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        }.getOrDefault(true)
+        appViewModel.setNetworkOnline(initialOnline)
         val callback = object : ConnectivityManager.NetworkCallback() {
             private var validatedNetwork: Network? = null
 
             override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
-                if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
+                val validated = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                if (validated) {
+                    val becameOnline = validatedNetwork == null
                     if (validatedNetwork == network) return
                     validatedNetwork = network
                     val source = this
                     lifecycleScope.launch {
-                        if (networkCallback === source) appViewModel.onNetworkAvailable()
+                        if (networkCallback === source) {
+                            appViewModel.setNetworkOnline(true)
+                            if (becameOnline || !initialOnline) appViewModel.onNetworkAvailable()
+                        }
                     }
                 } else if (validatedNetwork == network) {
                     validatedNetwork = null
+                    val source = this
+                    lifecycleScope.launch {
+                        if (networkCallback === source) appViewModel.setNetworkOnline(false)
+                    }
                 }
             }
 
             override fun onLost(network: Network) {
                 if (validatedNetwork == network) validatedNetwork = null
+                val source = this
+                lifecycleScope.launch {
+                    if (networkCallback === source) {
+                        val stillOnline = runCatching {
+                            val active = connectivityManager.activeNetwork
+                            val caps = active?.let(connectivityManager::getNetworkCapabilities)
+                            caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+                        }.getOrDefault(false)
+                        appViewModel.setNetworkOnline(stillOnline)
+                    }
+                }
+            }
+
+            override fun onUnavailable() {
+                validatedNetwork = null
+                val source = this
+                lifecycleScope.launch {
+                    if (networkCallback === source) appViewModel.setNetworkOnline(false)
+                }
             }
         }
         networkCallback = callback
-        connectivityManager.registerDefaultNetworkCallback(callback)
+        runCatching { connectivityManager.registerDefaultNetworkCallback(callback) }
     }
 
     override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
-        if (event.flags and (android.view.MotionEvent.FLAG_WINDOW_IS_OBSCURED or android.view.MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED) != 0) return true
+        // 仅拦截全遮挡（防点击劫持）；放行部分遮挡（如国产系统悬浮球、小窗、录屏球），避免误杀正常交互。
+        if (event.flags and android.view.MotionEvent.FLAG_WINDOW_IS_OBSCURED != 0) {
+            if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (now - lastOverlayHintAtMs > 3_000L) {
+                    lastOverlayHintAtMs = now
+                    Toast.makeText(this, "检测到屏幕遮挡，为保护账号安全已暂停点击，请关闭悬浮窗后重试。", Toast.LENGTH_SHORT).show()
+                }
+            }
+            return true
+        }
         return super.dispatchTouchEvent(event)
     }
 
@@ -292,8 +342,10 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
-        // 切出到多任务列表预览时自动加上安全标记，防止Recent Apps系统缩略图泄露敏感凭据与会话
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        // Android 12 及以下且非分屏模式时，通过 FLAG_SECURE 防止最近任务缩略图泄露；Android 13+ 已由 setRecentsScreenshotEnabled(false) 接管。
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && !isInMultiWindowMode) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
         runCatching { nfcAdapter?.disableForegroundDispatch(this) }
         super.onPause()
     }

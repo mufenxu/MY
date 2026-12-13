@@ -82,6 +82,7 @@ internal fun ExpenseAccountsScreen(
   var creating by remember { mutableStateOf(false) }
   val today = LocalDate.now()
   val accounts = state.settings.accounts
+  val sortedAccounts = remember(accounts) { accounts.sortedBy(ExpenseAccount::archived) }
   val balances = remember(state.snapshot, today) {
     accounts.associate { it.id to state.snapshot.balanceOf(it, today) }
   }
@@ -160,7 +161,7 @@ internal fun ExpenseAccountsScreen(
         }
       }
     }
-    items(accounts.sortedBy(ExpenseAccount::archived), key = ExpenseAccount::id) { account ->
+    items(sortedAccounts, key = ExpenseAccount::id, contentType = { "expense-account" }) { account ->
       val accountBalance = balances.getValue(account.id)
       AppPanel {
         AppActionRow(

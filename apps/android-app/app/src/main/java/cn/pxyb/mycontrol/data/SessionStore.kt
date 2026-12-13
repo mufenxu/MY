@@ -108,12 +108,13 @@ class SessionStore(context: Context) {
             true
         } catch (error: Exception) {
             if (error is UserNotAuthenticatedException) throw error
+            cachedUnlockedKey = null
             clear()
             false
         }
     }
 
-    fun prepareProtection() {
+    fun prepareProtection() = synchronized(sessionLock) {
         val key = getOrCreateKey(keyAlias, userAuthenticationRequired = true)
         runCatching { Cipher.getInstance(TRANSFORMATION).init(Cipher.ENCRYPT_MODE, key) }
             .onFailure { error ->
@@ -170,13 +171,17 @@ class SessionStore(context: Context) {
         activeCredentials = credentials
     }
 
-    fun readLastUsername(): String = preferences.getString("last_username", "").orEmpty()
+    fun readLastUsername(): String = synchronized(sessionLock) {
+        preferences.getString("last_username", "").orEmpty()
+    }
 
-    fun writeLastUsername(username: String) {
+    fun writeLastUsername(username: String) = synchronized(sessionLock) {
         preferences.edit().putString("last_username", username.trim()).apply()
     }
 
-    fun readActiveUsername(): String? = preferences.getString(KEY_ACTIVE_USERNAME, null)?.trim()?.takeIf(String::isNotBlank)
+    fun readActiveUsername(): String? = synchronized(sessionLock) {
+        preferences.getString(KEY_ACTIVE_USERNAME, null)?.trim()?.takeIf(String::isNotBlank)
+    }
 
     fun readOrCreateDeviceId(): String = synchronized(sessionLock) {
         preferences.getString(KEY_DEVICE_ID, null)?.trim()?.takeIf(String::isNotBlank)?.let { return@synchronized it }
@@ -236,7 +241,9 @@ class SessionStore(context: Context) {
         valid
     }
 
-    fun isLockEnabled(): Boolean = preferences.getBoolean(KEY_LOCK_ENABLED, true)
+    fun isLockEnabled(): Boolean = synchronized(sessionLock) {
+        preferences.getBoolean(KEY_LOCK_ENABLED, true)
+    }
 
     fun setLockEnabled(enabled: Boolean) = synchronized(sessionLock) {
         if (hasSession()) {
@@ -269,12 +276,24 @@ class SessionStore(context: Context) {
         return cipher.doFinal(bytes, IV_SIZE, bytes.size - IV_SIZE)
     }
 
-    private fun existingKey(alias: String): SecretKey =
-        KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.getKey(alias, null) as SecretKey
+    private fun existingKey(alias: String): SecretKey {
+        if (alias == unlockedKeyAlias) {
+            cachedUnlockedKey?.let { return it }
+        }
+        val key = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.getKey(alias, null) as SecretKey
+        if (alias == unlockedKeyAlias) cachedUnlockedKey = key
+        return key
+    }
 
     private fun getOrCreateKey(alias: String, userAuthenticationRequired: Boolean): SecretKey {
+        if (alias == unlockedKeyAlias && !userAuthenticationRequired) {
+            cachedUnlockedKey?.let { return it }
+        }
         val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (keyStore.getKey(alias, null) as? SecretKey)?.let { return it }
+        (keyStore.getKey(alias, null) as? SecretKey)?.let { existing ->
+            if (alias == unlockedKeyAlias && !userAuthenticationRequired) cachedUnlockedKey = existing
+            return existing
+        }
         return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").run {
             val builder = KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
                 .setKeySize(256).setBlockModes(KeyProperties.BLOCK_MODE_GCM)
@@ -290,7 +309,9 @@ class SessionStore(context: Context) {
                 }
             }
             init(builder.build())
-            generateKey()
+            generateKey().also { generated ->
+                if (alias == unlockedKeyAlias && !userAuthenticationRequired) cachedUnlockedKey = generated
+            }
         }
     }
 
@@ -307,6 +328,7 @@ class SessionStore(context: Context) {
         @Volatile var generation = 0L
         var activeCredentials: SessionCredentials? = null
         var activeDataKey: ByteArray? = null
+        var cachedUnlockedKey: SecretKey? = null
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val IV_SIZE = 12
         const val STORAGE_VERSION = 4

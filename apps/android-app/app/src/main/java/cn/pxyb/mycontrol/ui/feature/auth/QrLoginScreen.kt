@@ -130,7 +130,7 @@ private fun QrConfirmationScreen(
             Text(
                 target.verificationCode,
                 color = MaterialTheme.colorScheme.onBackground,
-                style = MaterialTheme.typography.displayMedium,
+                style = MaterialTheme.typography.displayMedium.copy(fontFeatureSettings = "tnum"),
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 0.sp,
                 modifier = Modifier.padding(top = 4.dp),

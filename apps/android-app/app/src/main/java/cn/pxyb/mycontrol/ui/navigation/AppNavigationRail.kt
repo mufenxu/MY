@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -76,6 +77,7 @@ fun AppNavigationRail(
     onOpenQrLogin: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    offline: Boolean = false,
     contentPadding: PaddingValues = PaddingValues(),
 ) {
     val primaryColor = MaterialTheme.colorScheme.primary
@@ -121,6 +123,7 @@ fun AppNavigationRail(
                     )
                 }
 
+                val statusColor = if (offline) ColorTokens.Amber.foreground else ColorTokens.Green.foreground
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -129,16 +132,16 @@ fun AppNavigationRail(
                     Box(
                         modifier = Modifier
                             .size(5.dp)
-                            .background(ColorTokens.Green.foreground, CircleShape),
+                            .background(statusColor, CircleShape),
                     )
                     Text(
-                        "LIVE",
+                        if (offline) "离线" else "在线",
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.Bold,
                             fontSize = 9.sp,
                             letterSpacing = 0.5.sp,
                         ),
-                        color = ColorTokens.Green.foreground,
+                        color = statusColor,
                     )
                 }
             }
@@ -264,7 +267,7 @@ private fun NavigationRailItem(
             .selectable(
                 selected = selected,
                 interactionSource = interactionSource,
-                indication = null,
+                indication = LocalIndication.current,
                 role = Role.Tab,
                 onClick = onClick,
             )

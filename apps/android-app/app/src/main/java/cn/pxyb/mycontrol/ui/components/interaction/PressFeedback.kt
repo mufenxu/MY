@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import cn.pxyb.mycontrol.ui.theme.MotionTokens
+import cn.pxyb.mycontrol.ui.theme.isReduceMotionEnabled
 
 /** 统一按压反馈：轻微下压与缩放共用进度，松开平滑恢复。 */
 @Composable
@@ -17,8 +18,9 @@ fun Modifier.pressFeedback(
     interactionSource: MutableInteractionSource,
     pressedScale: Float = MotionTokens.PressedScale,
 ): Modifier {
+    if (isReduceMotionEnabled()) return this
     val pressed by interactionSource.collectIsPressedAsState()
-    val minimumScale = pressedScale.coerceIn(MotionTokens.PressedScale, 1f)
+    val minimumScale = pressedScale.coerceIn(0.88f, 1f)
     val pressOffset = with(LocalDensity.current) { 1.dp.toPx() }
     val progress = animateFloatAsState(
         targetValue = if (pressed) 1f else 0f,

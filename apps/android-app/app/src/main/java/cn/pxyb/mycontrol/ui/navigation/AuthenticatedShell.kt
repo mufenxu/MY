@@ -18,9 +18,11 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -36,10 +38,16 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -64,6 +72,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -84,6 +93,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import cn.pxyb.mycontrol.data.AppThemePreference
+import cn.pxyb.mycontrol.data.CrashReporter
 import cn.pxyb.mycontrol.ui.AppViewModel
 import cn.pxyb.mycontrol.ui.QrScanDestination
 import cn.pxyb.mycontrol.ui.components.feedback.AppToast
@@ -112,6 +122,7 @@ import cn.pxyb.mycontrol.ui.feature.scenes.ScenesScreen
 import cn.pxyb.mycontrol.ui.feature.search.GlobalSearchScreen
 import cn.pxyb.mycontrol.ui.feature.search.todoSearchItem
 import cn.pxyb.mycontrol.ui.feature.tools.ToolsScreen
+import cn.pxyb.mycontrol.ui.theme.ColorTokens
 import cn.pxyb.mycontrol.ui.theme.MotionTokens
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
@@ -148,7 +159,8 @@ internal fun AuthenticatedShell(
     var initialSetupOpen by remember(showInitialSetup, state.user) {
         mutableStateOf(showInitialSetup && state.user != null)
     }
-    val settingsProfileState by viewModel.profileState.collectAsStateWithLifecycle()
+    val unreadAlerts by viewModel.unreadAlertsState.collectAsStateWithLifecycle()
+    val accessibilityManager = LocalAccessibilityManager.current
     val toastDismissThreshold = with(LocalDensity.current) { 72.dp.toPx() }
     val animatedToastOffset by animateFloatAsState(
         targetValue = toastDragOffset,
@@ -162,16 +174,22 @@ internal fun AuthenticatedShell(
     }
     val currentBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = currentBackStackEntry?.destination?.route ?: initialRoute
+    LaunchedEffect(currentRoute) {
+        CrashReporter.recordRoute(currentRoute)
+    }
     val isSubScreen = parentTabForSubScreen(currentRoute, null) != null
-    val navigateBackFromSubScreen: () -> Unit = {
-        val previousRoute = navController.previousBackStackEntry?.destination?.route
-        val parentRoute = parentRouteForSubScreen(currentRoute, previousRoute)
-        if (parentRoute != null) {
-            primaryTabForRoute(parentRoute)?.let { viewModel.syncNavigationDestination(it, autoRefresh = false) }
-            if (!navController.popBackStack(parentRoute, inclusive = false)) {
-                navController.navigate(parentRoute) {
-                    popUpTo(navController.graph.findStartDestination().id) { inclusive = true }
-                    launchSingleTop = true
+    val navigateBackFromSubScreen: () -> Unit = remember(navController, viewModel) {
+        {
+            val activeRoute = navController.currentBackStackEntry?.destination?.route ?: initialRoute
+            val previousRoute = navController.previousBackStackEntry?.destination?.route
+            val parentRoute = parentRouteForSubScreen(activeRoute, previousRoute)
+            if (parentRoute != null) {
+                primaryTabForRoute(parentRoute)?.let { viewModel.syncNavigationDestination(it, autoRefresh = false) }
+                if (!navController.popBackStack(parentRoute, inclusive = false)) {
+                    navController.navigate(parentRoute) {
+                        popUpTo(navController.graph.findStartDestination().id) { inclusive = true }
+                        launchSingleTop = true
+                    }
                 }
             }
         }
@@ -213,7 +231,7 @@ internal fun AuthenticatedShell(
         }
     }
 
-    val navigateToTab: (MainTab) -> Unit = remember(navController, navigateToSubScreen) {
+    val navigateToTab: (MainTab) -> Unit = remember(navController, navigateToSubScreen, viewModel) {
         { tab ->
             val targetRoute = tab.route()
             val current = navController.currentBackStackEntry?.destination?.route
@@ -225,30 +243,14 @@ internal fun AuthenticatedShell(
                     launchSingleTop = true
                     restoreState = true
                 }
+            } else {
+                // 再次点击当前主 Tab 时触发主动刷新。
+                viewModel.refreshCurrentTab(true)
             }
         }
     }
 
     val onRefresh = remember(viewModel) { { viewModel.refreshCurrentTab(true) } }
-
-    if (state.qrLoginOpen) {
-        val qrLoginState by viewModel.qrLoginState.collectAsStateWithLifecycle()
-        QrLoginScreen(
-            state = qrLoginState,
-            onCodeDetected = { rawCode ->
-                when (viewModel.scanQrCode(rawCode)) {
-                    QrScanDestination.Authenticator -> navigateToSubScreen(AppRoute.Authenticator)
-                    QrScanDestination.WaterValve -> navigateToSubScreen(AppRoute.CampusWaterValve)
-                    QrScanDestination.Login, QrScanDestination.Unsupported -> Unit
-                }
-            },
-            onApprove = { viewModel.approveQrLogin(onPasskeyRequest) },
-            onReject = viewModel::rejectQrLogin,
-            onRetry = viewModel::resetQrScanner,
-            onClose = viewModel::closeQrLogin,
-        )
-        return
-    }
 
     // 外部 Tab 请求单独消费，避免与下方路由回写互相触发。
     LaunchedEffect(state.pendingTabNavigation) {
@@ -258,10 +260,10 @@ internal fun AuthenticatedShell(
         viewModel.consumeTabNavigation(tab)
     }
 
-    // 响应由 ViewModel 显式打开的二级子界面。
-    val expenseLedgerState by viewModel.expenseLedger.state.collectAsStateWithLifecycle()
-    LaunchedEffect(expenseLedgerState.pendingOpenRecord, expenseLedgerState.pendingCaptureId, currentRoute) {
-        if ((expenseLedgerState.pendingOpenRecord || expenseLedgerState.pendingCaptureId != null) && currentRoute != AppRoute.ExpenseLedger) {
+    // 响应由 ViewModel 显式打开的二级子界面（仅订阅窄导航意图，避免记账页编辑触发顶层壳层重组）。
+    val expenseLedgerPending by viewModel.expenseLedgerPendingNavigation.collectAsStateWithLifecycle()
+    LaunchedEffect(expenseLedgerPending.first, expenseLedgerPending.second, currentRoute) {
+        if ((expenseLedgerPending.first || expenseLedgerPending.second != null) && currentRoute != AppRoute.ExpenseLedger) {
             navigateToSubScreen(AppRoute.ExpenseLedger)
         }
     }
@@ -333,12 +335,18 @@ internal fun AuthenticatedShell(
             toastVisible = false
         }
     }
-    LaunchedEffect(toastVisible, toastDragging, state.error, state.message) {
-        // 错误持续显示，由用户关闭、滑走或重试解除；只有成功提示自动收起。
+    LaunchedEffect(toastVisible, toastDragging, state.error, state.message, accessibilityManager) {
+        // 错误持续显示，由用户关闭、滑走或重试解除；只有成功提示自动收起，并尊重系统无障碍建议时长。
         if (toastVisible && !toastDragging && state.error == null) {
             val displayedError = state.error
             val displayedMessage = state.message
-            delay(3800)
+            val timeoutMs = accessibilityManager?.calculateRecommendedTimeoutMillis(
+                originalTimeoutMillis = 3800L,
+                containsIcons = true,
+                containsText = true,
+                containsControls = false,
+            ) ?: 3800L
+            delay(timeoutMs)
             toastVisible = false
             viewModel.clearFeedback(displayedError, displayedMessage)
         }
@@ -421,7 +429,8 @@ internal fun AuthenticatedShell(
                 AppNavigationRail(
                     selectedTab = primaryTabForRoute(currentRoute) ?: state.selectedTab,
                     onSelectTab = navigateToTab,
-                    unreadAlerts = settingsProfileState.unreadAlerts,
+                    unreadAlerts = unreadAlerts,
+                    offline = !state.networkOnline || state.offlineMode,
                     onOpenNotifications = {
                         viewModel.openWorkspace(WorkspaceDestination.Notifications)
                         navigateToSubScreen(AppRoute.Notifications)
@@ -904,6 +913,7 @@ internal fun AuthenticatedShell(
             )
 
             if (settingsOpen || initialSetupOpen) {
+                val settingsProfileState by viewModel.profileState.collectAsStateWithLifecycle()
                 AppSettingsDialog(
                     profile = settingsProfileState,
                     notificationsEnabled = notificationsEnabled,
@@ -918,6 +928,39 @@ internal fun AuthenticatedShell(
                         settingsOpen = false
                     },
                 )
+            }
+
+            // 实时断网非打扰胶囊：避免无网时界面静默卡顿或误以为在线。
+            androidx.compose.animation.AnimatedVisibility(
+                visible = !state.networkOnline && !toastVisible,
+                enter = slideInVertically(animationSpec = MotionTokens.standardTween()) { -it / 2 } +
+                    fadeIn(animationSpec = MotionTokens.standardTween()),
+                exit = slideOutVertically(animationSpec = MotionTokens.fastTween()) { -it / 2 } +
+                    fadeOut(animationSpec = MotionTokens.fastTween()),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(horizontal = AppPageHorizontalPadding, vertical = 10.dp)
+                    .zIndex(8f),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = ColorTokens.Amber.container,
+                    contentColor = ColorTokens.Amber.foreground,
+                    shadowElevation = 2.dp,
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Outlined.CloudOff, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Text(
+                            text = "当前处于离线状态，已展示本地缓存",
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                    }
+                }
             }
 
             androidx.compose.animation.AnimatedVisibility(
@@ -990,6 +1033,29 @@ internal fun AuthenticatedShell(
                 )
             }
         }
+        }
+        // 扫码页以全屏覆盖层挂载，避免早退卸载 NavHost 导致当前页面滚动位置与返回栈丢失。
+        if (state.qrLoginOpen) {
+            val qrLoginState by viewModel.qrLoginState.collectAsStateWithLifecycle()
+            Surface(
+                modifier = Modifier.fillMaxSize().zIndex(20f),
+                color = MaterialTheme.colorScheme.background,
+            ) {
+                QrLoginScreen(
+                    state = qrLoginState,
+                    onCodeDetected = { rawCode ->
+                        when (viewModel.scanQrCode(rawCode)) {
+                            QrScanDestination.Authenticator -> navigateToSubScreen(AppRoute.Authenticator)
+                            QrScanDestination.WaterValve -> navigateToSubScreen(AppRoute.CampusWaterValve)
+                            QrScanDestination.Login, QrScanDestination.Unsupported -> Unit
+                        }
+                    },
+                    onApprove = { viewModel.approveQrLogin(onPasskeyRequest) },
+                    onReject = viewModel::rejectQrLogin,
+                    onRetry = viewModel::resetQrScanner,
+                    onClose = viewModel::closeQrLogin,
+                )
+            }
         }
     }
 }

@@ -1,8 +1,10 @@
 package cn.pxyb.mycontrol.data
 
+import androidx.compose.runtime.Immutable
 import java.time.LocalDate
 import java.time.YearMonth
 
+@Immutable
 internal data class ExpenseDailyReminderConfig(
   val enabled: Boolean = false,
   val hour: Int = 21,
@@ -11,6 +13,7 @@ internal data class ExpenseDailyReminderConfig(
   val formattedTime: String get() = "%02d:%02d".format(hour.coerceIn(0, 23), minute.coerceIn(0, 59))
 }
 
+@Immutable
 internal data class ExpenseYearlyMonth(
   val month: YearMonth,
   val netExpenseCents: Long,
@@ -18,11 +21,13 @@ internal data class ExpenseYearlyMonth(
   val entryCount: Int,
 )
 
+@Immutable
 internal data class ExpenseYearlyCategoryTotal(
   val categoryId: String,
   val netCents: Long,
 )
 
+@Immutable
 internal data class ExpenseYearlySummary(
   val year: Int,
   val totalNetExpenseCents: Long,

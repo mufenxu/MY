@@ -92,15 +92,29 @@ fun NotificationCenterScreen(
         onSearchTargetConsumed()
     }
 
-    val now = System.currentTimeMillis()
-    val selectedAlert = state.alerts.firstOrNull { it.id == selectedAlertId && it.id != pendingArchiveId }
-    val pendingAlert = state.alerts.firstOrNull { it.id == pendingArchiveId }
-    val activeAlerts = state.alerts.filterNot { it.id == pendingArchiveId }
-    val visibleAlerts = filterNotifications(activeAlerts, filterTab, query, now)
-    val sections = notificationDaySections(visibleAlerts, now)
-    val stats = notificationStats(activeAlerts, now)
-    val unreadCount = activeAlerts.activeUnreadCount(now)
-    val hasReadAlerts = activeAlerts.any(AppAlertRecord::read)
+    val derived = remember(state.alerts, pendingArchiveId, filterTab, query) {
+        val now = System.currentTimeMillis()
+        val active = state.alerts.filterNot { it.id == pendingArchiveId }
+        val visible = filterNotifications(active, filterTab, query, now)
+        NotificationDerivedData(
+            activeAlerts = active,
+            sections = notificationDaySections(visible, now),
+            stats = notificationStats(active, now),
+            unreadCount = active.activeUnreadCount(now),
+            hasReadAlerts = active.any(AppAlertRecord::read),
+        )
+    }
+    val selectedAlert = remember(state.alerts, selectedAlertId, pendingArchiveId) {
+        state.alerts.firstOrNull { it.id == selectedAlertId && it.id != pendingArchiveId }
+    }
+    val pendingAlert = remember(state.alerts, pendingArchiveId) {
+        state.alerts.firstOrNull { it.id == pendingArchiveId }
+    }
+    val activeAlerts = derived.activeAlerts
+    val sections = derived.sections
+    val stats = derived.stats
+    val unreadCount = derived.unreadCount
+    val hasReadAlerts = derived.hasReadAlerts
     val isLoading = refreshing && state.alerts.isEmpty()
 
     LaunchedEffect(state.alerts, pendingArchiveId) {

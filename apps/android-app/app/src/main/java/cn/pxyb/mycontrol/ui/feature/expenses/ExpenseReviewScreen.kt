@@ -272,7 +272,11 @@ private fun LazyListScope.expenseReceivableList(
     AppEmptyState(title = "还没有待收款", detail = "在支出详情中标记待报销或代垫。",
       actionText = "查找原支出", onAction = onSearch)
   }
-  items(receivables.sortedBy { (paidByExpense[it.expenseId] ?: 0L) >= it.expectedCents }, key = ExpenseReceivable::expenseId) { item ->
+  items(
+    receivables.sortedBy { (paidByExpense[it.expenseId] ?: 0L) >= it.expectedCents },
+    key = ExpenseReceivable::expenseId,
+    contentType = { "receivable" },
+  ) { item ->
     val paid = paidByExpense[item.expenseId] ?: 0L
     val remaining = (item.expectedCents - paid).coerceAtLeast(0L)
     val name = item.note.ifBlank { originals[item.expenseId]?.note?.takeIf(String::isNotBlank) ?: item.kind.label }

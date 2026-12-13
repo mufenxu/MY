@@ -100,6 +100,7 @@ data class AppUiState(
     val pendingChaoxingOpen: Boolean = false,
     val error: String? = null,
     val message: String? = null,
+    val networkOnline: Boolean = true,
     val offlineMode: Boolean = false,
     val cachedAtMillis: Long? = null,
     val sectionLoadStates: Map<DataSection, SectionLoadState> = emptyMap(),

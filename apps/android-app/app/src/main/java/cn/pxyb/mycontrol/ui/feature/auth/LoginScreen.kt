@@ -38,6 +38,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -46,11 +47,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.autofill.AutofillType
+import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.dropShadow
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
@@ -82,7 +83,7 @@ import cn.pxyb.mycontrol.ui.components.input.verificationCodeDigits
 
 internal enum class SecondFactorMode { Totp, RecoveryCode }
 
-@OptIn(ExperimentalComposeUiApi::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun LoginScreen(
     state: AppEntryUiState,
@@ -111,9 +112,21 @@ internal fun LoginScreen(
         }
     }
     val focusManager = LocalFocusManager.current
+    val passwordFocusRequester = remember { FocusRequester() }
+    val canSubmitCredentials = !state.loginBusy &&
+        username.isNotBlank() &&
+        password.isNotBlank() &&
+        (!state.botChallengeRequired || state.botChallengeReady)
+    val canSubmitSecondFactor = !state.loginBusy && (
+        factorMode == SecondFactorMode.RecoveryCode && factor.isNotBlank() ||
+            factorMode == SecondFactorMode.Totp && factor.length == 6
+        )
     val submit = {
-        focusManager.clearFocus()
-        onLogin(username, password, factor, factorMode == SecondFactorMode.RecoveryCode)
+        val allowed = if (state.secondFactorRequired) canSubmitSecondFactor else canSubmitCredentials
+        if (allowed) {
+            focusManager.clearFocus()
+            onLogin(username, password, factor, factorMode == SecondFactorMode.RecoveryCode)
+        }
     }
 
     val adaptive = LocalAdaptiveWindow.current
@@ -172,8 +185,9 @@ internal fun LoginScreen(
                 placeholder = "请输入您的账号",
                 icon = Icons.Outlined.Person,
                 enabled = !state.loginBusy,
-                autofillType = AutofillType.Username,
+                autofillContentType = ContentType.Username,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                keyboardActions = KeyboardActions(onNext = { passwordFocusRequester.requestFocus() }),
                 testTag = "login-username",
             )
 
@@ -186,11 +200,12 @@ internal fun LoginScreen(
                 placeholder = "请输入您的密码",
                 icon = Icons.Outlined.Lock,
                 enabled = !state.loginBusy,
-                autofillType = AutofillType.Password,
+                autofillContentType = ContentType.Password,
+                focusRequester = passwordFocusRequester,
                 trailingIcon = {
                     IconButton(
                         onClick = { passwordVisible = !passwordVisible },
-                        modifier = Modifier.size(34.dp)
+                        modifier = Modifier.minimumInteractiveComponentSize(),
                     ) {
                         Icon(
                             if (passwordVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
@@ -211,7 +226,7 @@ internal fun LoginScreen(
             PrimaryLoginButton(
                 text = "登录",
                 onClick = submit,
-                enabled = !state.loginBusy && username.isNotBlank() && password.isNotBlank() && (!state.botChallengeRequired || state.botChallengeReady),
+                enabled = canSubmitCredentials,
                 loading = state.loginBusy,
             )
 
@@ -274,10 +289,7 @@ internal fun LoginScreen(
             PrimaryLoginButton(
                 text = "验证并登录",
                 onClick = submit,
-                enabled = !state.loginBusy && (
-                    factorMode == SecondFactorMode.RecoveryCode && factor.isNotBlank()
-                        || factorMode == SecondFactorMode.Totp && factor.length == 6
-                    ),
+                enabled = canSubmitSecondFactor,
                 loading = state.loginBusy,
             )
 

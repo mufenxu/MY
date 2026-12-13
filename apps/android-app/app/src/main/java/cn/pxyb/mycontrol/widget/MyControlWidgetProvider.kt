@@ -16,10 +16,24 @@ import cn.pxyb.mycontrol.data.OverviewData
 import cn.pxyb.mycontrol.data.QuickScenePreference
 import cn.pxyb.mycontrol.ui.navigation.MainTab
 import java.util.Date
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 class MyControlWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, widgetIds: IntArray) {
-        widgetIds.forEach { manager.updateAppWidget(it, buildViews(context)) }
+        val pendingResult = goAsync()
+        val appContext = context.applicationContext
+        val ids = widgetIds.copyOf()
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try {
+                val views = buildViews(appContext)
+                ids.forEach { manager.updateAppWidget(it, views) }
+            } finally {
+                pendingResult.finish()
+            }
+        }
     }
 
     companion object {

@@ -19,7 +19,8 @@ class DailyBriefWorker(
     params: WorkerParameters,
 ) : CoroutineWorker(appContext, params) {
     override suspend fun doWork(): Result {
-        val username = SessionStore(applicationContext).readActiveUsername() ?: return Result.success()
+        val container = (applicationContext as? MyControlApplication)?.container
+        val username = (container?.sessionStore ?: SessionStore(applicationContext)).readActiveUsername() ?: return Result.success()
         val store = PersonalWorkspaceStore(applicationContext).apply { setAccount(username) }
         val preferences = store.readAlertPreferences()
         if (!preferences.dailyBriefEnabled) return Result.success()

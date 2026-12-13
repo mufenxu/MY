@@ -1,6 +1,7 @@
 package cn.pxyb.mycontrol
 
 import android.content.Context
+import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -39,11 +40,12 @@ class OperationalSyncWorker(
         CourseWidgetProvider.refresh(applicationContext)
         if (AppSessionLifecycle.isForeground) return Result.success()
 
-        val sessionStore = SessionStore(applicationContext)
+        val container = (applicationContext as? MyControlApplication)?.container
+        val sessionStore = container?.sessionStore ?: SessionStore(applicationContext)
         if (!sessionStore.hasSession() || sessionStore.isLockEnabled()) return Result.success()
         val session = sessionStore.captureRequestSession()
         val accountUsername = session.username ?: return Result.success()
-        val api = PlatformApi(sessionStore, ResponseSnapshotStore(applicationContext))
+        val api = container?.api ?: PlatformApi(sessionStore, ResponseSnapshotStore(applicationContext))
         val personalStore = PersonalWorkspaceStore(applicationContext).apply { setAccount(accountUsername) }
         val alertNotifier = AlertNotifier(applicationContext).apply { setAccount(accountUsername) }
         val syncPreferences = applicationContext.getSharedPreferences(OperationalSyncScheduler.PREFERENCES_NAME, Context.MODE_PRIVATE)
@@ -144,7 +146,8 @@ class OperationalSyncWorker(
             }.value
         } catch (error: Throwable) {
             if (error is CancellationException) throw error
-            if (error is IOException || error is ApiException && error.status >= 500) Result.retry() else Result.failure()
+            val transient = error is IOException || error is ApiException && error.status >= 500
+            if (transient && runAttemptCount < MAX_RETRY_ATTEMPTS) Result.retry() else Result.failure()
         }
         OperationalSyncScheduler.recordResult(applicationContext, accountUsername, result)
         return result
@@ -161,9 +164,13 @@ class OperationalSyncWorker(
     }
 
     private fun syncResult(): Result = when {
-        retryRequired -> Result.retry()
+        retryRequired && runAttemptCount < MAX_RETRY_ATTEMPTS -> Result.retry()
         syncFailed -> Result.failure()
         else -> Result.success()
+    }
+
+    private companion object {
+        const val MAX_RETRY_ATTEMPTS = 3
     }
 }
 
@@ -195,7 +202,13 @@ object OperationalSyncScheduler {
 
     fun schedule(context: Context) {
         val request = PeriodicWorkRequestBuilder<OperationalSyncWorker>(15, TimeUnit.MINUTES)
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .setConstraints(
+                Constraints.Builder()
+                    .setRequiredNetworkType(NetworkType.CONNECTED)
+                    .setRequiresBatteryNotLow(true)
+                    .build(),
+            )
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 5, TimeUnit.MINUTES)
             .build()
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(
             WORK_NAME,
@@ -208,6 +221,7 @@ object OperationalSyncScheduler {
         val request = OneTimeWorkRequestBuilder<OperationalSyncWorker>()
             .setInputData(androidx.work.workDataOf("force_full" to true))
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 2, TimeUnit.MINUTES)
             .build()
         WorkManager.getInstance(context).enqueueUniqueWork(
             "$WORK_NAME-now",

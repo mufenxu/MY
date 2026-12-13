@@ -3,10 +3,10 @@ package cn.pxyb.mycontrol.ui.components.dialog
 import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -16,6 +16,9 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,13 +26,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -43,19 +48,20 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
@@ -66,6 +72,8 @@ import cn.pxyb.mycontrol.ui.components.layout.LocalAdaptiveWindow
 import cn.pxyb.mycontrol.ui.components.layout.ProvideAppContentLayout
 import cn.pxyb.mycontrol.ui.theme.MotionTokens
 import cn.pxyb.mycontrol.ui.theme.isAppInDarkTheme
+import cn.pxyb.mycontrol.ui.theme.isReduceMotionEnabled
+import kotlinx.coroutines.launch
 
 enum class AppDialogSize(val maxWidth: Dp) {
     Compact(480.dp),
@@ -107,17 +115,15 @@ fun AppDialog(
     ) {
         val view = LocalView.current
         val dark = isAppInDarkTheme()
+        val reduceMotion = isReduceMotionEnabled()
         val dimAlpha = if (dark) 0.42f else 0.28f
         LaunchedEffect(view, dark) {
             val window = (view.parent as? DialogWindowProvider)?.window ?: return@LaunchedEffect
             WindowCompat.setDecorFitsSystemWindows(window, false)
             window.setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT))
-            window.statusBarColor = android.graphics.Color.TRANSPARENT
-            window.navigationBarColor = android.graphics.Color.TRANSPARENT
             window.setDimAmount(dimAlpha)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 window.isStatusBarContrastEnforced = false
-                window.isNavigationBarContrastEnforced = false
             }
             WindowCompat.getInsetsController(window, view).apply {
                 isAppearanceLightStatusBars = !dark
@@ -126,6 +132,16 @@ fun AppDialog(
         }
 
         val centered = centerOnPhone || LocalAdaptiveWindow.current.isTabletOrExpanded
+        val scope = rememberCoroutineScope()
+        val dragOffsetY = remember { Animatable(0f) }
+        val dismissDragThresholdPx = with(LocalDensity.current) { 88.dp.toPx() }
+        val draggableState = rememberDraggableState { delta ->
+            if (!centered) {
+                scope.launch {
+                    dragOffsetY.snapTo((dragOffsetY.value + delta).coerceAtLeast(0f))
+                }
+            }
+        }
 
         val sheetColor = MaterialTheme.colorScheme.surface
         val sheetBorder = MaterialTheme.colorScheme.outlineVariant
@@ -148,7 +164,9 @@ fun AppDialog(
         ) {
             AnimatedVisibility(
                 visibleState = visibility,
-                enter = if (centered) {
+                enter = if (reduceMotion) {
+                    fadeIn(animationSpec = tween(MotionTokens.DurationShort))
+                } else if (centered) {
                     fadeIn(animationSpec = tween(MotionTokens.DurationShort, easing = MotionTokens.FastEasing)) +
                         scaleIn(initialScale = 0.96f, animationSpec = MotionTokens.softSpring())
                 } else {
@@ -157,7 +175,9 @@ fun AppDialog(
                         animationSpec = MotionTokens.sheetSpring(),
                     ) + fadeIn(animationSpec = tween(MotionTokens.DurationShort, easing = MotionTokens.FastEasing))
                 },
-                exit = if (centered) {
+                exit = if (reduceMotion) {
+                    fadeOut(animationSpec = tween(MotionTokens.DurationShort))
+                } else if (centered) {
                     fadeOut(animationSpec = tween(MotionTokens.DurationShort, easing = MotionTokens.FastEasing)) +
                         scaleOut(targetScale = 0.96f, animationSpec = tween(MotionTokens.DurationShort, easing = MotionTokens.FastEasing))
                 } else {
@@ -176,9 +196,13 @@ fun AppDialog(
                             onClick = {},
                         )
                 } else {
+                    // 贴底抽屉表面延展到屏幕底边，避免三键导航栏上方出现悬空缝隙；
+                    // 仅对顶部状态栏和挖孔做外侧避让，底部由内容列吸收导航栏与输入法安全区。
                     Modifier
-                        .windowInsetsPadding(WindowInsets.safeDrawing)
+                        .statusBarsPadding()
+                        .displayCutoutPadding()
                         .fillMaxWidth()
+                        .graphicsLayer { translationY = dragOffsetY.value }
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
@@ -199,21 +223,42 @@ fun AppDialog(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(bottom = if (!centered) 8.dp else 0.dp),
+                            .then(
+                                if (!centered) Modifier.navigationBarsPadding().imePadding().padding(bottom = 8.dp)
+                                else Modifier
+                            ),
                     ) {
-                        // 顶部小手柄（仅手机底置模式展示）
+                        // 顶部拖拽手柄（仅手机底置模式展示，支持下拉关闭）
                         if (!centered) {
                             Box(
                                 modifier = Modifier
-                                    .padding(top = 10.dp, bottom = 4.dp)
-                                    .size(width = 36.dp, height = 4.dp)
-                                    .clip(RoundedCornerShape(50))
-                                    .background(
-                                        if (dark) Color.White.copy(alpha = 0.24f)
-                                        else Color.Black.copy(alpha = 0.16f)
+                                    .fillMaxWidth()
+                                    .draggable(
+                                        state = draggableState,
+                                        orientation = Orientation.Vertical,
+                                        onDragStopped = { velocity ->
+                                            if (dragOffsetY.value > dismissDragThresholdPx || velocity > 900f) {
+                                                requestDismiss()
+                                            } else {
+                                                scope.launch {
+                                                    dragOffsetY.animateTo(0f, MotionTokens.softSpring())
+                                                }
+                                            }
+                                        },
                                     )
-                                    .align(Alignment.CenterHorizontally),
-                            )
+                                    .padding(top = 10.dp, bottom = 6.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(width = 36.dp, height = 4.dp)
+                                        .clip(RoundedCornerShape(50))
+                                        .background(
+                                            if (dark) Color.White.copy(alpha = 0.24f)
+                                            else Color.Black.copy(alpha = 0.16f)
+                                        ),
+                                )
+                            }
                         }
 
                         // 页眉栏：左侧图标与标题，右侧圆形关闭键
@@ -255,6 +300,7 @@ fun AppDialog(
                                             text = title,
                                             style = MaterialTheme.typography.titleLarge,
                                             color = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.semantics { heading() },
                                         )
                                     }
                                     if (subtitle != null) {

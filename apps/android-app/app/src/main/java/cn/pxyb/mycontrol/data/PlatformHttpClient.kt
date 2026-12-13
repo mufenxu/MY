@@ -4,15 +4,23 @@ import cn.pxyb.mycontrol.BuildConfig
 import cn.pxyb.mycontrol.core.network.HttpClientProvider
 import java.io.IOException
 import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
@@ -56,7 +64,14 @@ internal class PlatformHttpClient(
     private val snapshotStore: ResponseSnapshotStore,
 ) {
     private val client = HttpClientProvider.client.newBuilder()
-        .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build()
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .retryOnConnectionFailure(false)
+        // 带登录 Cookie/DPoP 的业务响应走 ResponseSnapshotStore 加密快照，绝不落明文 OkHttp 磁盘缓存。
+        .cache(null)
+        .build()
+    private val inFlightScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val inFlightGets = ConcurrentHashMap<String, InFlightGet>()
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
     private val baseUrl = BuildConfig.PLATFORM_BASE_URL.toHttpUrl()
     private var pendingRegistration: DeviceRegistration? = null
@@ -207,6 +222,172 @@ internal class PlatformHttpClient(
         val bodyBytes = if (method == "GET" || method == "HEAD") ByteArray(0) else (body ?: JSONObject()).toString().toByteArray(Charsets.UTF_8)
         val cookie = cookieOverride ?: if (authenticated) session?.cookie else null
         val proofAlias = deviceKeyAlias ?: if (authenticated) session?.credentials?.deviceKeyAlias else pendingRegistration?.alias
+        val requestClient = if (timeoutSeconds == 30L) client else client.newBuilder()
+            .readTimeout(timeoutSeconds, TimeUnit.SECONDS)
+            .writeTimeout(timeoutSeconds, TimeUnit.SECONDS)
+            .callTimeout(timeoutSeconds + 15, TimeUnit.SECONDS)
+            .build()
+        val allowCache = batch?.allowCache != false
+        val canCoalesce = authenticated && method == "GET" && onAssistantDelta == null &&
+            cookieOverride == null && deviceKeyAlias == null && session != null
+
+        if (canCoalesce && session != null) {
+            val key = "${session.generation}|${session.accountScope}|$path|$allowCache|$timeoutSeconds"
+            val outcome = runCoalescedGet(key) {
+                executeWithRetry(
+                    path = path,
+                    method = method,
+                    url = url,
+                    bodyBytes = bodyBytes,
+                    cookie = cookie,
+                    proofAlias = proofAlias,
+                    session = session,
+                    requestClient = requestClient,
+                    cacheable = cacheable,
+                    allowCache = allowCache,
+                    batch = null,
+                    onAssistantDelta = null,
+                )
+            }
+            outcome.endedGeneration?.let { batch?.endedGeneration = it }
+            outcome.cachedAtMillis?.let { batch?.recordCache(it) }
+            return outcome.response
+        }
+
+        val outcome = executeWithRetry(
+            path = path,
+            method = method,
+            url = url,
+            bodyBytes = bodyBytes,
+            cookie = cookie,
+            proofAlias = proofAlias,
+            session = session,
+            requestClient = requestClient,
+            cacheable = cacheable,
+            allowCache = allowCache,
+            batch = batch,
+            onAssistantDelta = onAssistantDelta,
+        )
+        outcome.endedGeneration?.let { batch?.endedGeneration = it }
+        outcome.cachedAtMillis?.let { batch?.recordCache(it) }
+        return outcome.response
+    }
+
+    private suspend fun runCoalescedGet(
+        key: String,
+        producer: suspend () -> ExecutionOutcome,
+    ): ExecutionOutcome {
+        while (true) {
+            val existing = inFlightGets[key]
+            if (existing != null && existing.tryAcquire()) {
+                return awaitInFlight(key, existing)
+            }
+            val created = InFlightGet(
+                deferred = inFlightScope.async(start = CoroutineStart.LAZY) {
+                    producer()
+                },
+            )
+            if (inFlightGets.putIfAbsent(key, created) == null) {
+                created.deferred.invokeOnCompletion {
+                    inFlightGets.remove(key, created)
+                }
+                created.deferred.start()
+                return awaitInFlight(key, created)
+            }
+        }
+    }
+
+    private suspend fun awaitInFlight(key: String, entry: InFlightGet): ExecutionOutcome {
+        try {
+            return entry.deferred.await()
+        } catch (cancel: CancellationException) {
+            if (entry.releaseAndCheckEmpty()) {
+                inFlightGets.remove(key, entry)
+                entry.deferred.cancel(cancel)
+            }
+            throw cancel
+        }
+    }
+
+    private suspend fun executeWithRetry(
+        path: String,
+        method: String,
+        url: okhttp3.HttpUrl,
+        bodyBytes: ByteArray,
+        cookie: String?,
+        proofAlias: String?,
+        session: SessionRequest?,
+        requestClient: okhttp3.OkHttpClient,
+        cacheable: Boolean,
+        allowCache: Boolean,
+        batch: RequestBatch?,
+        onAssistantDelta: ((String) -> Unit)?,
+    ): ExecutionOutcome {
+        val maxRetries = if (isRetryableMethod(method) && onAssistantDelta == null) MAX_IDEMPOTENT_RETRIES else 0
+        var attempt = 0
+        while (true) {
+            val attemptResult = executeOnce(
+                path = path,
+                method = method,
+                url = url,
+                bodyBytes = bodyBytes,
+                cookie = cookie,
+                proofAlias = proofAlias,
+                session = session,
+                requestClient = requestClient,
+                cacheable = cacheable,
+                batch = batch,
+                onAssistantDelta = onAssistantDelta,
+            )
+            when (attemptResult) {
+                is AttemptResult.Success -> return attemptResult.outcome
+                is AttemptResult.RetryableHttpError -> {
+                    if (attempt < maxRetries) {
+                        delay(computeRetryDelayMillis(attempt, attemptResult.retryAfterHeader))
+                        attempt += 1
+                        continue
+                    }
+                    throw attemptResult.error
+                }
+                is AttemptResult.NetworkFailure -> {
+                    if (attempt < maxRetries && isRetryableIoException(attemptResult.error)) {
+                        delay(computeRetryDelayMillis(attempt))
+                        attempt += 1
+                        continue
+                    }
+                    // 重试耗尽后，幂等可缓存接口平滑回落至本机加密快照。
+                    if (cacheable && allowCache) {
+                        val cached = sessionStore.withRequestSession(session) {
+                            snapshotStore.read(path, scope = session?.accountScope)?.let { snapshot ->
+                                val (json, array) = decodePlatformJson(snapshot.body)
+                                ExecutionOutcome(
+                                    response = PlatformResponse(json, array, null),
+                                    cachedAtMillis = snapshot.savedAtMillis,
+                                )
+                            }
+                        }
+                        if (cached != null) return cached
+                    }
+                    throw IOException(describeNetworkError(attemptResult.error), attemptResult.error)
+                }
+            }
+        }
+    }
+
+    private suspend fun executeOnce(
+        path: String,
+        method: String,
+        url: okhttp3.HttpUrl,
+        bodyBytes: ByteArray,
+        cookie: String?,
+        proofAlias: String?,
+        session: SessionRequest?,
+        requestClient: okhttp3.OkHttpClient,
+        cacheable: Boolean,
+        batch: RequestBatch?,
+        onAssistantDelta: ((String) -> Unit)?,
+    ): AttemptResult {
+        // 每次尝试都重新构建请求并重新签发 DPoP（含独立 jti/iat），防止重试被服务端判定为重放。
         val request = Request.Builder()
             .url(url)
             .header("Accept", if (onAssistantDelta == null) "application/json" else "text/event-stream, application/json")
@@ -220,39 +401,10 @@ internal class PlatformHttpClient(
                 .header("Origin", BuildConfig.PLATFORM_BASE_URL)
         }
         request.method(method, if (method == "GET" || method == "HEAD") null else bodyBytes.toRequestBody(jsonMediaType))
-        val requestClient = if (timeoutSeconds == 30L) client else client.newBuilder()
-            .readTimeout(timeoutSeconds, TimeUnit.SECONDS)
-            .writeTimeout(timeoutSeconds, TimeUnit.SECONDS)
-            .callTimeout(timeoutSeconds + 15, TimeUnit.SECONDS)
-            .build()
 
         return suspendCancellableCoroutine { continuation ->
             val call = requestClient.newCall(request.build())
             continuation.invokeOnCancellation { call.cancel() }
-            fun failOrReadCache(error: Exception) {
-                if (!continuation.isActive) return
-                try {
-                    val result = sessionStore.withRequestSession(session) {
-                        if (error !is IOException || call.isCanceled() || !cacheable || batch?.allowCache == false) throw error
-                        val snapshot = snapshotStore.read(path, scope = session?.accountScope) ?: throw error
-                        val (json, array) = decodePlatformJson(snapshot.body)
-                        batch?.recordCache(snapshot.savedAtMillis)
-                        PlatformResponse(json, array, null)
-                    }
-                    continuation.resume(result)
-                } catch (failure: Exception) {
-                    if (continuation.isActive) {
-                        val reported = if (failure is IOException) IOException(
-                            when (failure) {
-                                is javax.net.ssl.SSLException -> "安全连接验证失败，请检查设备时间或网络环境。"
-                                is java.io.InterruptedIOException -> "请求超时，请稍后重试。"
-                                else -> "网络连接失败，请检查网络后重试。"
-                            }, failure,
-                        ) else failure
-                        continuation.resumeWithException(reported)
-                    }
-                }
-            }
             try {
                 sessionStore.withRequestSession(session) {
                     if (!continuation.isActive) throw CancellationException("请求已取消")
@@ -281,31 +433,51 @@ internal class PlatformHttpClient(
                                         if (!continuation.isActive) throw CancellationException("请求已取消")
                                         if (!response.isSuccessful) {
                                             val code = json.optString("code", "HTTP_ERROR")
+                                            var endedGeneration: Long? = null
                                             if (session != null && shouldInvalidatePlatformSession(response.code, code)) {
-                                                val endedGeneration = sessionStore.clearRequestSession(session)
+                                                endedGeneration = sessionStore.clearRequestSession(session)
                                                 batch?.endedGeneration = endedGeneration
                                             }
-                                            throw ApiException(
+                                            val apiError = ApiException(
                                                 json.optString("message", json.optString("error", "请求失败（HTTP ${response.code}）")),
                                                 response.code, code, json.optJSONObject("details"),
                                             )
+                                            if (isRetryableStatus(response.code)) {
+                                                return@withRequestSession AttemptResult.RetryableHttpError(
+                                                    error = apiError,
+                                                    retryAfterHeader = response.header("Retry-After"),
+                                                )
+                                            }
+                                            throw apiError
                                         }
                                         if (session != null) sessionStore.markUsed()
                                         if (cacheable) snapshotStore.write(path, raw, scope = session?.accountScope)
-                                        PlatformResponse(json, array, response.headers.values("Set-Cookie")
+                                        val setCookie = response.headers.values("Set-Cookie")
                                             .map { it.substringBefore(';').trim() }
-                                            .firstOrNull { it.startsWith("__Host-my_platform_session=") || it.startsWith("my_platform_session=") })
+                                            .firstOrNull { it.startsWith("__Host-my_platform_session=") || it.startsWith("my_platform_session=") }
+                                        AttemptResult.Success(
+                                            ExecutionOutcome(PlatformResponse(json, array, setCookie)),
+                                        )
                                     }
                                 }
-                                continuation.resume(result)
+                                if (continuation.isActive) continuation.resume(result)
                             } catch (error: Exception) {
-                                if (error is IOException) failOrReadCache(error)
-                                else if (continuation.isActive) continuation.resumeWithException(error)
+                                if (!continuation.isActive) return
+                                when {
+                                    error is IOException && !call.isCanceled() ->
+                                        continuation.resume(AttemptResult.NetworkFailure(error))
+                                    else -> continuation.resumeWithException(error)
+                                }
                             }
                         }
 
                         override fun onFailure(call: Call, e: IOException) {
-                            failOrReadCache(e)
+                            if (!continuation.isActive) return
+                            if (call.isCanceled()) {
+                                continuation.resumeWithException(CancellationException("请求已取消", e))
+                            } else {
+                                continuation.resume(AttemptResult.NetworkFailure(e))
+                            }
                         }
                     })
                 }
@@ -313,6 +485,32 @@ internal class PlatformHttpClient(
                 continuation.cancel(error)
             }
         }
+    }
+
+    private class ExecutionOutcome(
+        val response: PlatformResponse,
+        val cachedAtMillis: Long? = null,
+        val endedGeneration: Long? = null,
+    )
+
+    private sealed interface AttemptResult {
+        class Success(val outcome: ExecutionOutcome) : AttemptResult
+        class RetryableHttpError(val error: ApiException, val retryAfterHeader: String?) : AttemptResult
+        class NetworkFailure(val error: IOException) : AttemptResult
+    }
+
+    private class InFlightGet(val deferred: Deferred<ExecutionOutcome>) {
+        private val waiters = AtomicInteger(1)
+
+        fun tryAcquire(): Boolean {
+            while (true) {
+                val current = waiters.get()
+                if (current <= 0 || !deferred.isActive) return false
+                if (waiters.compareAndSet(current, current + 1)) return true
+            }
+        }
+
+        fun releaseAndCheckEmpty(): Boolean = waiters.decrementAndGet() <= 0
     }
 
     private fun readAssistantEvents(response: Response, onDelta: (String) -> Unit): JSONObject {
@@ -362,6 +560,7 @@ internal class PlatformHttpClient(
     }
 
     private companion object {
+        const val MAX_IDEMPOTENT_RETRIES = 2
         val refreshMutex = Mutex()
         val CACHEABLE_PATHS = setOf(
             "/api/auth/status", "/api/operations/overview", "/api/incidents?limit=100", "/api/tasks?limit=100",

@@ -141,7 +141,7 @@ fun PullToRefresh(
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
                 val delta = available.y
                 // 当列表已经滚动到最顶部且无法再滚动、产生剩余正向位移时，才触发下拉刷新
-                if (currentEnabled && source == NestedScrollSource.Drag && delta > 0f && !currentIsRefreshing) {
+                if (currentEnabled && currentAtTop() && source == NestedScrollSource.Drag && delta > 0f && !currentIsRefreshing) {
                     settleJob.value?.cancel()
                     indicatorVisible = true
                     pullOffset = (pullOffset + delta * dragMultiplier).coerceAtMost(maxPullPx)
@@ -164,23 +164,20 @@ fun PullToRefresh(
         }
     }
 
-    val dragReleaseModifier = if (pullOffset > 0f) {
-        Modifier.pointerInput(Unit) {
-            awaitEachGesture {
-                val down = awaitFirstDown(requireUnconsumed = false)
-                var watching = true
-                while (watching) {
-                    val event = awaitPointerEvent(PointerEventPass.Final)
-                    val change = event.changes.firstOrNull { it.id == down.id }
-                    if (change == null || !change.pressed) {
-                        if (pullOffset > 0f) settlePull()
-                        watching = false
-                    }
+    // 常驻 pointerInput 监听抬手回弹，避免动态挂卸 Modifier 导致下拉临界点手势中断。
+    val dragReleaseModifier = Modifier.pointerInput(Unit) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            var watching = true
+            while (watching) {
+                val event = awaitPointerEvent(PointerEventPass.Final)
+                val change = event.changes.firstOrNull { it.id == down.id }
+                if (change == null || !change.pressed) {
+                    if (pullOffset > 0f) settlePull()
+                    watching = false
                 }
             }
         }
-    } else {
-        Modifier
     }
 
     Box(

@@ -51,6 +51,7 @@ import cn.pxyb.mycontrol.ui.theme.AppHaptics
 import cn.pxyb.mycontrol.ui.theme.ColorTokens
 import cn.pxyb.mycontrol.ui.theme.MotionTokens
 import cn.pxyb.mycontrol.ui.theme.isAppInDarkTheme
+import cn.pxyb.mycontrol.ui.theme.isReduceMotionEnabled
 import com.kyant.backdrop.backdrops.LayerBackdrop
 import kotlin.math.roundToInt
 
@@ -141,18 +142,19 @@ private fun NavigationBarSurface(
     val pressed by key(selectedIndex) { interactions[selectedIndex].collectIsPressedAsState() }
     var dragIndex by remember(selectedIndex, itemWidthPx, direction) { mutableFloatStateOf(Float.NaN) }
     val dragging = !dragIndex.isNaN()
+    val reduceMotion = isReduceMotionEnabled()
     val indicatorIndex by animateFloatAsState(
         targetValue = if (dragging) dragIndex else selectedIndex.toFloat(),
-        animationSpec = if (dragging) snap() else MotionTokens.navigationTween(),
+        animationSpec = if (dragging || reduceMotion) snap() else MotionTokens.navigationTween(),
         label = "nav-indicator-index",
     )
-    val lifted = useGlass && (pressed || dragging)
+    val lifted = useGlass && !reduceMotion && (pressed || dragging)
     val lift by animateFloatAsState(
         targetValue = if (lifted) 1f else 0f,
-        animationSpec = if (lifted) MotionTokens.pressTween() else MotionTokens.BouncySpring,
+        animationSpec = if (reduceMotion) snap() else if (lifted) MotionTokens.pressTween() else MotionTokens.BouncySpring,
         label = "nav-indicator-lift",
     )
-    val dragGesture = if (useGlass && itemWidthPx > 0) {
+    val dragGesture = if (itemWidthPx > 0) {
         Modifier.pointerInput(selectedIndex, itemWidthPx, direction, haptics) {
             detectHorizontalDragGestures(
                 onDragStart = { dragIndex = selectedIndex.toFloat() },
@@ -285,7 +287,7 @@ private fun BottomNavigationItem(
             .clip(NavItemShape)
             .selectable(selected = selected, role = Role.Tab,
                 interactionSource = interaction, indication = LocalIndication.current,
-                onClick = { if (!selected || expanded) { AppHaptics.tick(haptics); onClick() } })
+                onClick = { AppHaptics.tick(haptics); onClick() })
             .padding(vertical = 4.dp)
     val content: @Composable () -> Unit = {
         Icon(item.icon, contentDescription = null, tint = foreground, modifier = Modifier.size(NavIconSize))

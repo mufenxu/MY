@@ -325,52 +325,56 @@ fun AppFeedbackBanner(
 
                         Box(
                             modifier = Modifier
-                                .size(28.dp)
                                 .minimumInteractiveComponentSize()
+                                .clip(CircleShape)
                                 .pressFeedback(closeInteraction, pressedScale = 0.90f)
                                 .clickable(
                                     interactionSource = closeInteraction,
-                                    indication = null,
                                     onClick = handleDismiss,
                                 ),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Canvas(modifier = Modifier.size(26.dp)) {
-                                val strokeWidth = 1.6.dp.toPx()
-                                val radius = (size.minDimension - strokeWidth) / 2f
-                                val center = Offset(size.width / 2f, size.height / 2f)
+                            Box(
+                                modifier = Modifier.size(28.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Canvas(modifier = Modifier.size(26.dp)) {
+                                    val strokeWidth = 1.6.dp.toPx()
+                                    val radius = (size.minDimension - strokeWidth) / 2f
+                                    val center = Offset(size.width / 2f, size.height / 2f)
 
-                                // 绘制底轨圆环
-                                drawCircle(
-                                    color = if (dark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.09f),
-                                    radius = radius,
-                                    center = center,
-                                    style = Stroke(width = strokeWidth),
-                                )
-
-                                // 绘制 4 秒平滑倒计时收缩圆弧
-                                if (isAutoDismissable && currentProgress > 0f) {
-                                    drawArc(
-                                        color = accentColor,
-                                        startAngle = -90f,
-                                        sweepAngle = currentProgress * 360f,
-                                        useCenter = false,
-                                        topLeft = Offset(center.x - radius, center.y - radius),
-                                        size = Size(radius * 2f, radius * 2f),
-                                        style = Stroke(
-                                            width = strokeWidth + 0.4.dp.toPx(),
-                                            cap = StrokeCap.Round,
-                                        ),
+                                    // 绘制底轨圆环
+                                    drawCircle(
+                                        color = if (dark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.09f),
+                                        radius = radius,
+                                        center = center,
+                                        style = Stroke(width = strokeWidth),
                                     )
-                                }
-                            }
 
-                            Icon(
-                                imageVector = Icons.Outlined.Close,
-                                contentDescription = "关闭提示",
-                                tint = if (dark) Color.White.copy(alpha = 0.85f) else Color.Black.copy(alpha = 0.70f),
-                                modifier = Modifier.size(13.dp),
-                            )
+                                    // 绘制 4 秒平滑倒计时收缩圆弧
+                                    if (isAutoDismissable && currentProgress > 0f) {
+                                        drawArc(
+                                            color = accentColor,
+                                            startAngle = -90f,
+                                            sweepAngle = currentProgress * 360f,
+                                            useCenter = false,
+                                            topLeft = Offset(center.x - radius, center.y - radius),
+                                            size = Size(radius * 2f, radius * 2f),
+                                            style = Stroke(
+                                                width = strokeWidth + 0.4.dp.toPx(),
+                                                cap = StrokeCap.Round,
+                                            ),
+                                        )
+                                    }
+                                }
+
+                                Icon(
+                                    imageVector = Icons.Outlined.Close,
+                                    contentDescription = "关闭提示",
+                                    tint = if (dark) Color.White.copy(alpha = 0.85f) else Color.Black.copy(alpha = 0.70f),
+                                    modifier = Modifier.size(13.dp),
+                                )
+                            }
                         }
                     }
                 }

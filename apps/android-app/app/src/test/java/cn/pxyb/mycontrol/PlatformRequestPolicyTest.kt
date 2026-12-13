@@ -67,4 +67,47 @@ class PlatformRequestPolicyTest {
         assertTrue(refreshFailureEndsSession(IllegalArgumentException("Failed requirement.")))
         assertTrue(refreshFailureEndsSession(IllegalStateException("无法安全保存更新后的会话。")))
     }
+
+    @Test
+    fun idempotentRetryOnlyAllowsGetAndHeadWithTransientFailures() {
+        assertTrue(isRetryableMethod("GET"))
+        assertTrue(isRetryableMethod("get"))
+        assertTrue(isRetryableMethod("HEAD"))
+        assertFalse(isRetryableMethod("POST"))
+        assertFalse(isRetryableMethod("PUT"))
+        assertFalse(isRetryableMethod("DELETE"))
+        assertFalse(isRetryableMethod("PATCH"))
+
+        assertTrue(isRetryableStatus(429))
+        assertTrue(isRetryableStatus(502))
+        assertTrue(isRetryableStatus(503))
+        assertTrue(isRetryableStatus(504))
+        assertFalse(isRetryableStatus(400))
+        assertFalse(isRetryableStatus(401))
+        assertFalse(isRetryableStatus(404))
+        assertFalse(isRetryableStatus(500))
+
+        assertTrue(isRetryableIoException(java.net.SocketTimeoutException("timeout")))
+        assertTrue(isRetryableIoException(java.net.UnknownHostException("dns")))
+        assertFalse(isRetryableIoException(javax.net.ssl.SSLHandshakeException("pin mismatch")))
+    }
+
+    @Test
+    fun retryDelayRespectsRetryAfterWithinBoundsAndUsesExponentialBackoff() {
+        assertEquals(350L, computeRetryDelayMillis(0))
+        assertEquals(900L, computeRetryDelayMillis(1))
+        assertEquals(1_800L, computeRetryDelayMillis(2))
+        assertEquals(2_000L, computeRetryDelayMillis(0, "2"))
+        assertEquals(5_000L, computeRetryDelayMillis(0, "60"))
+        assertEquals(350L, computeRetryDelayMillis(0, "invalid"))
+    }
+
+    @Test
+    fun describeNetworkErrorClassifiesCommonIoFailures() {
+        assertTrue(describeNetworkError(javax.net.ssl.SSLHandshakeException("cert")).contains("安全连接"))
+        assertTrue(describeNetworkError(java.net.UnknownHostException("host")).contains("解析"))
+        assertTrue(describeNetworkError(java.net.ConnectException("refused")).contains("连接"))
+        assertTrue(describeNetworkError(java.net.SocketTimeoutException("timeout")).contains("超时"))
+        assertTrue(describeNetworkError(java.io.IOException("generic")).contains("网络连接失败"))
+    }
 }

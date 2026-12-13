@@ -22,7 +22,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil3.compose.SubcomposeAsyncImage
+import coil3.compose.AsyncImage
+
+@Composable
+private fun avatarAccentFor(name: String): AccentColors = when (Math.floorMod(name.hashCode(), 6)) {
+    0 -> ColorTokens.Blue
+    1 -> ColorTokens.Purple
+    2 -> ColorTokens.Green
+    3 -> ColorTokens.Amber
+    4 -> ColorTokens.Pink
+    else -> ColorTokens.Cyan
+}
 
 /**
  * 通用头像组件
@@ -36,9 +46,7 @@ fun AppAvatar(
     shape: Shape = CircleShape,
     statusColor: Color? = null,
 ) {
-    val accents = listOf(ColorTokens.Blue, ColorTokens.Purple, ColorTokens.Green,
-        ColorTokens.Amber, ColorTokens.Pink, ColorTokens.Cyan)
-    val accent = accents[Math.floorMod(name.hashCode(), accents.size)]
+    val accent = avatarAccentFor(name)
 
     val initials = remember(name) {
         val trimmed = name.trim()
@@ -50,23 +58,17 @@ fun AppAvatar(
     }
 
     Box(modifier = modifier.size(size)) {
+        // 底层始终先绘制首字母占位，上层使用轻量 AsyncImage 覆写，避免 SubcomposeAsyncImage 的子组合开销。
+        DefaultInitialsAvatar(initials, accent, shape, size)
         if (!imageUrl.isNullOrBlank()) {
-            SubcomposeAsyncImage(
+            AsyncImage(
                 model = imageUrl,
                 contentDescription = name,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .size(size)
                     .clip(shape),
-                loading = {
-                    DefaultInitialsAvatar(initials, accent, shape, size)
-                },
-                error = {
-                    DefaultInitialsAvatar(initials, accent, shape, size)
-                },
             )
-        } else {
-            DefaultInitialsAvatar(initials, accent, shape, size)
         }
 
         if (statusColor != null) {

@@ -62,7 +62,11 @@ internal fun LazyListScope.expenseCreditBills(
   }
   val names = cards.associate { it.id to it.name }
   val remaining = bills.associate { it.id to state.snapshot.creditBillRemaining(it) }
-  items(bills.sortedWith(compareBy({ remaining[it.id] == 0L }, { it.dueDate })), key = ExpenseCreditBill::id) { bill ->
+  items(
+    bills.sortedWith(compareBy({ remaining[it.id] == 0L }, { it.dueDate })),
+    key = ExpenseCreditBill::id,
+    contentType = { "credit-bill" },
+  ) { bill ->
     val due = remaining.getValue(bill.id)
     val detail = when {
       due == 0L -> "已还清"

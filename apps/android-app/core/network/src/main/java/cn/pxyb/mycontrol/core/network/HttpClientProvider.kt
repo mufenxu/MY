@@ -1,15 +1,32 @@
 package cn.pxyb.mycontrol.core.network
 
+import okhttp3.Cache
 import okhttp3.CertificatePinner
 import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
+import java.io.File
 import java.util.concurrent.TimeUnit
 
 /**
- * 全局共享的 OkHttpClient 提供者：统一连接池、超时、重试与证书固定，
+ * 全局共享的 OkHttpClient 提供者：统一连接池、并发调度器、超时、重试、证书固定与静态资源磁盘缓存，
  * 避免各调用方各自创建客户端导致连接池与调度器重复。
  */
 object HttpClientProvider {
+
+    @Volatile
+    private var configuredCache: Cache? = null
+
+    /** 在应用启动早期注入 OkHttp 磁盘缓存目录（仅在 [client] 首次初始化前生效）。 */
+    fun configureDiskCache(cacheDir: File, maxSizeBytes: Long = 16L * 1024L * 1024L) {
+        if (configuredCache != null) return
+        synchronized(this) {
+            if (configuredCache == null) {
+                val target = File(cacheDir, "http_cache")
+                configuredCache = Cache(target, maxSizeBytes)
+            }
+        }
+    }
 
     private val certificatePinner = CertificatePinner.Builder()
         // pxyb.cn 改由 TrustAsia LiteSSL RSA CA 2025 签发：固定其中间 CA 与根 CA，
@@ -28,16 +45,22 @@ object HttpClientProvider {
         )
         .build()
 
-    /** 共享客户端：默认 12s 连接 / 30s 读写超时，供常规接口调用复用。 */
+    /** 共享客户端：默认 12s 连接 / 30s 读写超时，提升同主机并发上限以减少首页多区块排队。 */
     val client: OkHttpClient by lazy {
+        val dispatcher = Dispatcher().apply {
+            maxRequests = 32
+            maxRequestsPerHost = 10
+        }
         OkHttpClient.Builder()
+            .dispatcher(dispatcher)
             .connectTimeout(12, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
             .callTimeout(60, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
-            .connectionPool(ConnectionPool(5, 5, TimeUnit.MINUTES))
+            .connectionPool(ConnectionPool(8, 5, TimeUnit.MINUTES))
             .certificatePinner(certificatePinner)
+            .apply { configuredCache?.let(::cache) }
             .build()
     }
 

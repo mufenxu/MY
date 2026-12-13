@@ -115,7 +115,12 @@ internal fun TermTimetable(
     val currentWeekCourses = remember(orderedCourses, selectedWeek) {
         orderedCourses.filter { it.weeks.isEmpty() || selectedWeek in it.weeks }
     }
-    val totalCourseCount = orderedCourses.map(CampusCourse::courseName).distinct().size
+    val totalCourseCount = remember(orderedCourses) {
+        orderedCourses.map(CampusCourse::courseName).distinct().size
+    }
+    val coursesByDay = remember(orderedCourses) {
+        orderedCourses.groupBy(CampusCourse::day)
+    }
     val compactHeader = appContentWidth() < 520.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
     val displayModes: @Composable (Modifier) -> Unit = { modeModifier ->
         AppSegmentedControl(
@@ -193,7 +198,7 @@ internal fun TermTimetable(
                             selectedCourseId = selectedCourseId,
                         )
                     } else {
-                        orderedCourses.groupBy(CampusCourse::day).forEach { (day, sessions) ->
+                        coursesByDay.forEach { (day, sessions) ->
                             AppSectionHeader(
                                 title = sessions.firstOrNull()?.dayName?.takeIf(String::isNotBlank) ?: weekdayLabel(day),
                                 subtitle = "${sessions.size} 节安排",

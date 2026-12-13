@@ -455,10 +455,12 @@ fun AppInlineDangerButton(
 
     Surface(
         onClick = {
-            AppHaptics.tick(haptics)
+            AppHaptics.heavy(haptics)
             onClick()
         },
-        modifier = modifier.pressFeedback(interactionSource)
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .pressFeedback(interactionSource, pressedScale = 0.96f)
             .drawWithContent {
                 drawContent()
                 drawTopLight(topLight, size.minDimension / 2f)

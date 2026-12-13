@@ -234,6 +234,8 @@ class AppViewModel(
     val toolsState = deriveState(relayFeedback.state, AppUiState::toToolsUiState)
     val projectsState = deriveState(AppUiState::toProjectsUiState)
     val profileState = deriveState(AppUiState::toProfileUiState)
+    val appUpdateState = deriveState { it.appUpdate }
+    val unreadAlertsState = deriveState { it.alerts.activeUnreadCount() }
     val dailyNewsState = deriveState(AppUiState::toDailyNewsUiState)
     val accountManagementState = deriveState(accountSecurity.state) { state, securityFlow ->
         state.toAccountManagementUiState(securityFlow)
@@ -313,6 +315,10 @@ class AppViewModel(
         account = { accountStorageScope(mutableState.value.takeIf { it.canRunRequest() }?.user?.username) },
         onSessionExpired = ::forceReauthentication,
     )
+    internal val expenseLedgerPendingNavigation = expenseLedger.state
+        .map { it.pendingOpenRecord to it.pendingCaptureId }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false to null)
     val unicom = cn.pxyb.mycontrol.ui.feature.unicom.UnicomStateHolder(
         viewModelScope, api.unicom,
         canRun = { mutableState.value.canRunRequest() },
@@ -786,7 +792,7 @@ class AppViewModel(
             todos.cancelPending()
             notifications.cancelPending()
             actions.cancelPending()
-            appUpdates.cancelPending()
+            // 锁屏不取消正在进行的应用内更新下载，仅退出或切号时终止，避免用户锁屏一次白下几十 MB APK。
             androidReleases.cancelPending()
             reservations.cancelPending()
             librarySeats.cancelPending()
@@ -854,7 +860,14 @@ class AppViewModel(
         }
     }
 
+    fun setNetworkOnline(online: Boolean) {
+        if (mutableState.value.networkOnline != online) {
+            mutableState.update { it.copy(networkOnline = online) }
+        }
+    }
+
     fun onNetworkAvailable() {
+        setNetworkOnline(true)
         if (!appInForeground) return
         if (mutableState.value.loginCapabilitiesError != null) refreshLoginCapabilities()
         if (mutableState.value.let { it.user == null || it.locked || it.busyAction == "logout" }) return
@@ -873,11 +886,13 @@ class AppViewModel(
     }
 
     fun setAppLockEnabled(enabled: Boolean) {
-        runCatching { sessionStore.setLockEnabled(enabled) }
-            .onSuccess { mutableState.update { it.copy(appLockEnabled = enabled) } }
-            .onFailure {
-                mutableState.update { it.copy(error = "无法更新本地安全设置，请稍后重试。") }
-            }
+        viewModelScope.launch {
+            runCatching { withContext(Dispatchers.IO) { sessionStore.setLockEnabled(enabled) } }
+                .onSuccess { mutableState.update { it.copy(appLockEnabled = enabled) } }
+                .onFailure {
+                    mutableState.update { it.copy(error = "无法更新本地安全设置，请稍后重试。") }
+                }
+        }
     }
 
     fun updateHomeQuickActions(order: List<HomeQuickAction>, hidden: Set<HomeQuickAction>) {
@@ -963,6 +978,7 @@ class AppViewModel(
             unicom.reset()
             mediaDownload.reset()
             githubProjects.reset()
+            expenseLedger.reset()
             featureAccountUsername = username
         }
         notifications.reset()
@@ -1009,7 +1025,8 @@ class AppViewModel(
         networkRecoveryJob = null
         agenda.cancelPending()
         study.cancelPending()
-        expenseLedger.reset()
+        // 仅取消挂起请求，保留未消费的记账深链/捕获导航意图；切号或登出时才彻底 reset()。
+        expenseLedger.cancelPending()
         energy.cancelPending()
         grades.cancelPending()
         screenshot.cancelPending()

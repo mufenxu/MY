@@ -8,6 +8,7 @@ import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material.icons.outlined.Security
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.key
 import androidx.compose.ui.graphics.vector.ImageVector
 import cn.pxyb.mycontrol.data.AppAlertRecord
@@ -34,9 +35,20 @@ internal enum class NotificationFilter(val id: String, val label: String) {
     Snoozed("snoozed", "稍后"),
 }
 
+@Immutable
 internal data class NotificationStats(val unread: Int, val today: Int, val urgent: Int)
 
+@Immutable
 internal data class NotificationDaySection(val key: String, val label: String, val alerts: List<AppAlertRecord>)
+
+@Immutable
+internal data class NotificationDerivedData(
+    val activeAlerts: List<AppAlertRecord>,
+    val sections: List<NotificationDaySection>,
+    val stats: NotificationStats,
+    val unreadCount: Int,
+    val hasReadAlerts: Boolean,
+)
 
 internal fun notificationSubtitle(unreadCount: Int): String =
     if (unreadCount > 0) "$unreadCount 条未读消息" else "系统告警、任务与日程消息"

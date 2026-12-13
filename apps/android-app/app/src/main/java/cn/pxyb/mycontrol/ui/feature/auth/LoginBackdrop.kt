@@ -3,7 +3,6 @@ package cn.pxyb.mycontrol.ui.feature.auth
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.Configuration
-import android.provider.Settings
 import android.view.LayoutInflater
 import androidx.annotation.OptIn
 import androidx.compose.animation.core.animateFloatAsState
@@ -20,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,6 +49,7 @@ import androidx.media3.ui.PlayerView
 import cn.pxyb.mycontrol.R
 import cn.pxyb.mycontrol.ui.theme.ColorTokens
 import cn.pxyb.mycontrol.ui.theme.isAppInDarkTheme
+import cn.pxyb.mycontrol.ui.theme.isReduceMotionEnabled
 import kotlinx.coroutines.delay
 
 /** 手机版母版 1080×1920，与 `res/raw/login_bg_phone.mp4` 保持一致。 */
@@ -96,18 +97,15 @@ internal fun LoginBackdrop(modifier: Modifier = Modifier) {
 
 @Composable
 private fun BoxScope.LoginBackdropVideo(landscape: Boolean, fadeColor: Color) {
-    val context = LocalContext.current
     val videoRes = if (landscape) R.raw.login_bg_tablet else R.raw.login_bg_phone
     val posterRes = if (landscape) R.drawable.login_poster_tablet else R.drawable.login_poster_phone
     // 系统开启「移除动画」时不再播放，只留静态首帧，避免无障碍设置被忽略。
-    val reduceMotion = remember(context) {
-        Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
-    }
+    val reduceMotion = isReduceMotionEnabled()
     var firstFrameReady by remember { mutableStateOf(false) }
     // 旋转后换成另一套素材，重新用海报压住切换瞬间。
     LaunchedEffect(videoRes) { firstFrameReady = false }
     val posterAlpha by animateFloatAsState(
-        targetValue = if (firstFrameReady || reduceMotion) 0f else 1f,
+        targetValue = if (firstFrameReady && !reduceMotion) 0f else 1f,
         animationSpec = tween(durationMillis = LOGIN_BG_POSTER_FADE_MS),
         label = "login-poster-alpha",
     )
@@ -256,22 +254,24 @@ private fun LoginBackdropPlayer(
         label = "login-bg-swap",
     )
 
-    AndroidView(
-        factory = { ctx -> createBackdropView(ctx, landscape) },
-        update = { view ->
-            if (playersAttached && view.player !== players[0]) view.player = players[0]
-            view.alpha = 1f
-        },
-        modifier = Modifier.fillMaxSize(),
-    )
-    AndroidView(
-        factory = { ctx -> createBackdropView(ctx, landscape) },
-        update = { view ->
-            if (playersAttached && view.player !== players[1]) view.player = players[1]
-            view.alpha = topAlpha
-        },
-        modifier = Modifier.fillMaxSize(),
-    )
+    key(videoRes, landscape) {
+        AndroidView(
+            factory = { ctx -> createBackdropView(ctx, landscape) },
+            update = { view ->
+                if (playersAttached && view.player !== players[0]) view.player = players[0]
+            },
+            onRelease = { view -> view.player = null },
+            modifier = Modifier.fillMaxSize(),
+        )
+        AndroidView(
+            factory = { ctx -> createBackdropView(ctx, landscape) },
+            update = { view ->
+                if (playersAttached && view.player !== players[1]) view.player = players[1]
+            },
+            onRelease = { view -> view.player = null },
+            modifier = Modifier.fillMaxSize().graphicsLayer { alpha = topAlpha },
+        )
+    }
 }
 
 // Compose 的 AndroidView 自行管理子视图布局，不需要 root 来解析 layout params，

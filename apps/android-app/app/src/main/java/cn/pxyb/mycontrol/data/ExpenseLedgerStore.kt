@@ -21,10 +21,10 @@ internal class ExpenseLedgerStore(private val context: Context) :
   private val resolver = context.contentResolver
   private val inputs by lazy { context.getSharedPreferences("expense_ledger_inputs", Context.MODE_PRIVATE) }
 
-  fun readRecordDraft(account: String): ExpenseDraft? {
-    val key = scopedStorageKey(account, "draft") ?: return null
-    val raw = inputs.getString(key, null) ?: return null
-    return runCatching {
+  fun readRecordDraft(account: String): ExpenseDraft? = synchronized(ledgerLock) {
+    val key = scopedStorageKey(account, "draft") ?: return@synchronized null
+    val raw = inputs.getString(key, null) ?: return@synchronized null
+    runCatching {
       val json = JSONObject(raw)
       fun optional(name: String) = json.optString(name).takeIf(String::isNotEmpty)
       ExpenseDraft(
@@ -37,8 +37,8 @@ internal class ExpenseLedgerStore(private val context: Context) :
     }.getOrNull()
   }
 
-  fun writeRecordDraft(account: String, draft: ExpenseDraft?) {
-    val key = scopedStorageKey(account, "draft") ?: return
+  fun writeRecordDraft(account: String, draft: ExpenseDraft?) = synchronized(ledgerLock) {
+    val key = scopedStorageKey(account, "draft") ?: return@synchronized
     val editor = inputs.edit()
     if (draft == null) editor.remove(key)
     else editor.putString(key, JSONObject()
@@ -49,36 +49,36 @@ internal class ExpenseLedgerStore(private val context: Context) :
     editor.apply()
   }
 
-  fun readImportAccounts(account: String, provider: String): Map<String, String> {
-    val key = scopedStorageKey(account, "import_$provider") ?: return emptyMap()
-    return runCatching {
+  fun readImportAccounts(account: String, provider: String): Map<String, String> = synchronized(ledgerLock) {
+    val key = scopedStorageKey(account, "import_$provider") ?: return@synchronized emptyMap()
+    runCatching {
       val json = JSONObject(inputs.getString(key, "{}").orEmpty())
       json.keys().asSequence().associateWith { json.getString(it) }
     }.getOrDefault(emptyMap())
   }
 
-  fun rememberImportAccounts(account: String, provider: String, groups: Set<String>, chosen: Map<String, String>) {
-    val key = scopedStorageKey(account, "import_$provider") ?: return
+  fun rememberImportAccounts(account: String, provider: String, groups: Set<String>, chosen: Map<String, String>) = synchronized(ledgerLock) {
+    val key = scopedStorageKey(account, "import_$provider") ?: return@synchronized
     val mapping = (readImportAccounts(account, provider) - groups) + chosen.filterKeys { it in groups }
     inputs.edit().putString(key, JSONObject(mapping).toString()).apply()
   }
 
-  fun readLastAccountId(account: String): String? {
-    val key = scopedStorageKey(account, "last_account_id") ?: return null
-    return inputs.getString(key, null)?.takeIf(String::isNotBlank)
+  fun readLastAccountId(account: String): String? = synchronized(ledgerLock) {
+    val key = scopedStorageKey(account, "last_account_id") ?: return@synchronized null
+    inputs.getString(key, null)?.takeIf(String::isNotBlank)
   }
 
-  fun writeLastAccountId(account: String, accountId: String?) {
-    val key = scopedStorageKey(account, "last_account_id") ?: return
+  fun writeLastAccountId(account: String, accountId: String?) = synchronized(ledgerLock) {
+    val key = scopedStorageKey(account, "last_account_id") ?: return@synchronized
     val editor = inputs.edit()
     if (accountId.isNullOrBlank()) editor.remove(key) else editor.putString(key, accountId)
     editor.apply()
   }
 
-  fun readDailyReminder(account: String): ExpenseDailyReminderConfig {
-    val key = scopedStorageKey(account, "daily_reminder") ?: return ExpenseDailyReminderConfig()
-    val raw = inputs.getString(key, null) ?: return ExpenseDailyReminderConfig()
-    return runCatching {
+  fun readDailyReminder(account: String): ExpenseDailyReminderConfig = synchronized(ledgerLock) {
+    val key = scopedStorageKey(account, "daily_reminder") ?: return@synchronized ExpenseDailyReminderConfig()
+    val raw = inputs.getString(key, null) ?: return@synchronized ExpenseDailyReminderConfig()
+    runCatching {
       val json = JSONObject(raw)
       ExpenseDailyReminderConfig(
         enabled = json.optBoolean("enabled", false),
@@ -89,20 +89,22 @@ internal class ExpenseLedgerStore(private val context: Context) :
   }
 
   fun writeDailyReminder(account: String, config: ExpenseDailyReminderConfig) {
-    val key = scopedStorageKey(account, "daily_reminder") ?: return
-    val payload = JSONObject()
-      .put("enabled", config.enabled)
-      .put("hour", config.hour.coerceIn(0, 23))
-      .put("minute", config.minute.coerceIn(0, 59))
-      .toString()
-    inputs.edit().putString(key, payload).apply()
+    synchronized(ledgerLock) {
+      val key = scopedStorageKey(account, "daily_reminder") ?: return
+      val payload = JSONObject()
+        .put("enabled", config.enabled)
+        .put("hour", config.hour.coerceIn(0, 23))
+        .put("minute", config.minute.coerceIn(0, 59))
+        .toString()
+      inputs.edit().putString(key, payload).apply()
+    }
     cn.pxyb.mycontrol.ExpenseDailyReminderScheduler.scheduleNext(context, account, config)
   }
 
-  fun readAutoCaptureConfig(account: String): ExpenseAutoCaptureConfig {
-    val key = scopedStorageKey(account, "auto_capture_config") ?: return ExpenseAutoCaptureConfig()
-    val raw = inputs.getString(key, null) ?: return ExpenseAutoCaptureConfig()
-    return runCatching {
+  fun readAutoCaptureConfig(account: String): ExpenseAutoCaptureConfig = synchronized(ledgerLock) {
+    val key = scopedStorageKey(account, "auto_capture_config") ?: return@synchronized ExpenseAutoCaptureConfig()
+    val raw = inputs.getString(key, null) ?: return@synchronized ExpenseAutoCaptureConfig()
+    runCatching {
       val json = JSONObject(raw)
       ExpenseAutoCaptureConfig(
         enabled = json.optBoolean("enabled", false),
@@ -113,8 +115,8 @@ internal class ExpenseLedgerStore(private val context: Context) :
     }.getOrDefault(ExpenseAutoCaptureConfig())
   }
 
-  fun writeAutoCaptureConfig(account: String, config: ExpenseAutoCaptureConfig) {
-    val key = scopedStorageKey(account, "auto_capture_config") ?: return
+  fun writeAutoCaptureConfig(account: String, config: ExpenseAutoCaptureConfig) = synchronized(ledgerLock) {
+    val key = scopedStorageKey(account, "auto_capture_config") ?: return@synchronized
     val payload = JSONObject()
       .put("enabled", config.enabled)
       .put("wechatEnabled", config.wechatEnabled)
@@ -124,11 +126,10 @@ internal class ExpenseLedgerStore(private val context: Context) :
     inputs.edit().putString(key, payload).apply()
   }
 
-  @Synchronized
-  fun readCapturedExpenses(account: String): List<ExpenseCaptureCandidate> {
-    val key = scopedStorageKey(account, "captured_expenses") ?: return emptyList()
-    val raw = inputs.getString(key, null) ?: return emptyList()
-    return runCatching {
+  fun readCapturedExpenses(account: String): List<ExpenseCaptureCandidate> = synchronized(ledgerLock) {
+    val key = scopedStorageKey(account, "captured_expenses") ?: return@synchronized emptyList()
+    val raw = inputs.getString(key, null) ?: return@synchronized emptyList()
+    runCatching {
       val array = JSONArray(raw)
       buildList {
         for (i in 0 until array.length()) {
@@ -158,35 +159,32 @@ internal class ExpenseLedgerStore(private val context: Context) :
     }.getOrDefault(emptyList())
   }
 
-  @Synchronized
-  fun findCapturedExpense(account: String, id: String): ExpenseCaptureCandidate? =
+  fun findCapturedExpense(account: String, id: String): ExpenseCaptureCandidate? = synchronized(ledgerLock) {
     readCapturedExpenses(account).firstOrNull { it.id == id }
+  }
 
-  @Synchronized
-  fun appendCapturedExpense(account: String, candidate: ExpenseCaptureCandidate): Boolean {
-    val key = scopedStorageKey(account, "captured_expenses") ?: return false
+  fun appendCapturedExpense(account: String, candidate: ExpenseCaptureCandidate): Boolean = synchronized(ledgerLock) {
+    val key = scopedStorageKey(account, "captured_expenses") ?: return@synchronized false
     val existing = readCapturedExpenses(account)
     val isDuplicate = existing.any { item ->
       item.fingerprint == candidate.fingerprint &&
         kotlin.math.abs(candidate.capturedAtMillis - item.capturedAtMillis) <= EXPENSE_CAPTURE_DEDUP_WINDOW_MS
     }
-    if (isDuplicate) return false
+    if (isDuplicate) return@synchronized false
     val updated = (listOf(candidate) + existing).take(EXPENSE_CAPTURE_MAX_PENDING)
     writeCapturedList(key, updated)
-    return true
+    true
   }
 
-  @Synchronized
-  fun removeCapturedExpense(account: String, id: String): List<ExpenseCaptureCandidate> {
-    val key = scopedStorageKey(account, "captured_expenses") ?: return emptyList()
+  fun removeCapturedExpense(account: String, id: String): List<ExpenseCaptureCandidate> = synchronized(ledgerLock) {
+    val key = scopedStorageKey(account, "captured_expenses") ?: return@synchronized emptyList()
     val updated = readCapturedExpenses(account).filterNot { it.id == id }
     writeCapturedList(key, updated)
-    return updated
+    updated
   }
 
-  @Synchronized
-  fun clearCapturedExpenses(account: String) {
-    val key = scopedStorageKey(account, "captured_expenses") ?: return
+  fun clearCapturedExpenses(account: String) = synchronized(ledgerLock) {
+    val key = scopedStorageKey(account, "captured_expenses") ?: return@synchronized
     inputs.edit().remove(key).apply()
   }
 
@@ -324,6 +322,9 @@ internal class ExpenseLedgerStore(private val context: Context) :
     return ExpenseLedgerSnapshot(entries, settings)
   }
 
+  private companion object {
+    val ledgerLock = Any()
+  }
 }
 
 private fun csvField(text: String): String {

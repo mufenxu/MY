@@ -106,6 +106,7 @@ import cn.pxyb.mycontrol.ui.theme.isAppInDarkTheme
 import cn.pxyb.mycontrol.util.authenticateDevice
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.resume
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
@@ -121,6 +122,65 @@ import org.json.JSONObject
 import cn.pxyb.mycontrol.ui.components.dialog.AppWebVerificationDialog
 
 private val webIoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+internal data class WebLaunchSecretPayload(
+    val autoLogin: ExternalApplicationAutoLogin? = null,
+    val initialCookies: List<PlatformWebCookie> = emptyList(),
+)
+
+/**
+ * WebView 一次性内存凭据暂存盒：避免将外链自动登录密码和初始 Cookie 明文写入 Intent Bundle，
+ * 防止进程快照、系统日志或异常回溯泄露敏感凭据。
+ */
+internal object WebLaunchSecretStore {
+    private const val TTL_MS = 5 * 60_000L
+    private const val MAX_ENTRIES = 16
+
+    private data class Entry(
+        val payload: WebLaunchSecretPayload,
+        val createdAtMs: Long,
+    )
+
+    private val entries = ConcurrentHashMap<String, Entry>()
+
+    fun put(
+        payload: WebLaunchSecretPayload,
+        nowMs: Long = System.currentTimeMillis(),
+    ): String {
+        val token = UUID.randomUUID().toString()
+        entries[token] = Entry(payload, nowMs)
+        prune(nowMs)
+        return token
+    }
+
+    fun take(
+        token: String?,
+        nowMs: Long = System.currentTimeMillis(),
+    ): WebLaunchSecretPayload? {
+        prune(nowMs)
+        if (token.isNullOrBlank()) return null
+        val entry = entries.remove(token) ?: return null
+        if (nowMs - entry.createdAtMs > TTL_MS) return null
+        return entry.payload
+    }
+
+    fun clear() {
+        entries.clear()
+    }
+
+    private fun prune(nowMs: Long) {
+        entries.entries.removeIf { (_, entry) -> nowMs - entry.createdAtMs > TTL_MS }
+        while (entries.size > MAX_ENTRIES) {
+            val oldest = entries.entries.minByOrNull { it.value.createdAtMs }?.key ?: break
+            entries.remove(oldest)
+        }
+    }
+}
+
+internal fun isBlockedWebViewScheme(scheme: String?): Boolean {
+    val normalized = scheme?.lowercase()?.trim().orEmpty()
+    return normalized.isEmpty() || normalized in setOf("file", "content", "intent", "javascript", "data", "blob", "about")
+}
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -192,6 +252,7 @@ class PlatformWebActivity : ComponentActivity() {
 
     private var webViewInstance: WebView? = null
     private val sessionStore by lazy { SessionStore(this) }
+    private var lastOverlayHintAtMs = 0L
     private var webOwner: String? = null
     private var webPrepared by mutableStateOf(false)
     private var webAccess by mutableStateOf(WebAccess.Checking)
@@ -228,32 +289,29 @@ class PlatformWebActivity : ComponentActivity() {
             return
         }
         enableEdgeToEdge()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            setRecentsScreenshotEnabled(false)
+        }
         webOwner = sessionStore.readActiveUsername()
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && !isInMultiWindowMode) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
         webDownloadSupport = PlatformWebDownloadSupport(this) { webViewInstance }
 
         val initialUrl = intent.getStringExtra(EXTRA_URL).orEmpty()
         val initialTitle = intent.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { "管理后台" }
         val trustedDownloadUrl = intent.getStringExtra(EXTRA_TRUSTED_DOWNLOAD_URL)
-        val autoLogin = intent.getStringExtra(EXTRA_AUTO_LOGIN_LOGIN_URL)?.takeIf { it.isNotBlank() }?.let { loginUrl ->
-            ExternalApplicationAutoLogin(
-                loginUrl = loginUrl,
-                username = intent.getStringExtra(EXTRA_AUTO_LOGIN_USERNAME).orEmpty(),
-                password = intent.getStringExtra(EXTRA_AUTO_LOGIN_PASSWORD).orEmpty(),
-                homeUrl = intent.getStringExtra(EXTRA_AUTO_LOGIN_HOME_URL)?.takeIf { it.isNotBlank() },
-                allowInsecure = intent.getBooleanExtra(EXTRA_AUTO_LOGIN_ALLOW_INSECURE, false),
-            )
-        }
+        val secretToken = intent.getStringExtra(EXTRA_SECRET_TOKEN)
+        val secretPayload = WebLaunchSecretStore.take(secretToken)
+        intent.removeExtra(EXTRA_SECRET_TOKEN)
+        val autoLogin = secretPayload?.autoLogin
         if (autoLogin != null && !isAutoLoginOrigin(initialUrl, autoLogin.loginUrl, autoLogin.allowInsecure)) {
             Toast.makeText(this, "自动登录地址未通过安全验证：启动地址需与登录页同一站点，或为该站点配置 HTTPS。", Toast.LENGTH_LONG).show()
             finish()
             return
         }
-        val initialCookies = intent.getStringArrayListExtra(EXTRA_INITIAL_COOKIE_URLS).orEmpty()
-            .zip(intent.getStringArrayListExtra(EXTRA_INITIAL_COOKIE_VALUES).orEmpty())
-            .mapNotNull { (url, value) ->
-                if (url.startsWith("https://") && "=" in value) PlatformWebCookie(url, value) else null
-            }
+        val initialCookies = secretPayload?.initialCookies.orEmpty()
+            .filter { it.url.startsWith("https://") && "=" in it.value }
 
         setContent {
             val preference = remember { AppPreferences(this).themePreference() }
@@ -456,8 +514,10 @@ class PlatformWebActivity : ComponentActivity() {
     }
 
     override fun onPause() {
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        if (sessionStore.isLockEnabled()) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && !isInMultiWindowMode) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+        if (sessionStore.isLockEnabled() && !isInMultiWindowMode) {
             if (webAccess == WebAccess.Ready) webAccess = WebAccess.Checking
             webViewInstance?.visibility = View.INVISIBLE
         }
@@ -488,14 +548,22 @@ class PlatformWebActivity : ComponentActivity() {
             uploadsDirectory.deleteRecursively()
         }
         if (isFinishing) {
-            listOf(EXTRA_AUTO_LOGIN_USERNAME, EXTRA_AUTO_LOGIN_PASSWORD, EXTRA_INITIAL_COOKIE_URLS, EXTRA_INITIAL_COOKIE_VALUES)
-                .forEach(intent::removeExtra)
+            intent.removeExtra(EXTRA_SECRET_TOKEN)
         }
         super.onDestroy()
     }
 
     override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
-        if (event.flags and (android.view.MotionEvent.FLAG_WINDOW_IS_OBSCURED or android.view.MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED) != 0) return true
+        if (event.flags and android.view.MotionEvent.FLAG_WINDOW_IS_OBSCURED != 0) {
+            if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (now - lastOverlayHintAtMs > 3_000L) {
+                    lastOverlayHintAtMs = now
+                    Toast.makeText(this, "检测到屏幕遮挡，为保护网页会话已暂停点击，请关闭悬浮窗后重试。", Toast.LENGTH_SHORT).show()
+                }
+            }
+            return true
+        }
         return super.dispatchTouchEvent(event)
     }
 
@@ -505,13 +573,7 @@ class PlatformWebActivity : ComponentActivity() {
         const val RESULT_CHAOXING_SESSION = "chaoxing_login_session"
         private const val EXTRA_CHAOXING_LOGIN = "chaoxing_login"
         private const val EXTRA_TRUSTED_DOWNLOAD_URL = "extra_trusted_download_url"
-        private const val EXTRA_INITIAL_COOKIE_URLS = "extra_initial_cookie_urls"
-        private const val EXTRA_INITIAL_COOKIE_VALUES = "extra_initial_cookie_values"
-        private const val EXTRA_AUTO_LOGIN_LOGIN_URL = "extra_auto_login_login_url"
-        private const val EXTRA_AUTO_LOGIN_USERNAME = "extra_auto_login_username"
-        private const val EXTRA_AUTO_LOGIN_PASSWORD = "extra_auto_login_password"
-        private const val EXTRA_AUTO_LOGIN_HOME_URL = "extra_auto_login_home_url"
-        private const val EXTRA_AUTO_LOGIN_ALLOW_INSECURE = "extra_auto_login_allow_insecure"
+        private const val EXTRA_SECRET_TOKEN = "extra_secret_token"
         private const val WEBVIEW_UPLOAD_CACHE_DIR = "webview-uploads"
 
         fun createChaoxingLoginIntent(context: Context): Intent =
@@ -525,21 +587,21 @@ class PlatformWebActivity : ComponentActivity() {
             initialCookies: List<PlatformWebCookie> = emptyList(),
             autoLogin: ExternalApplicationAutoLogin? = null,
         ): Intent {
+            val secretToken = if (autoLogin != null || initialCookies.isNotEmpty()) {
+                WebLaunchSecretStore.put(
+                    WebLaunchSecretPayload(
+                        autoLogin = autoLogin,
+                        initialCookies = initialCookies,
+                    ),
+                )
+            } else {
+                null
+            }
             return Intent(context, PlatformWebActivity::class.java).apply {
                 putExtra(EXTRA_URL, url)
                 putExtra(EXTRA_TITLE, title)
                 trustedDownloadUrl?.let { putExtra(EXTRA_TRUSTED_DOWNLOAD_URL, it) }
-                autoLogin?.let {
-                    putExtra(EXTRA_AUTO_LOGIN_LOGIN_URL, it.loginUrl)
-                    putExtra(EXTRA_AUTO_LOGIN_USERNAME, it.username)
-                    putExtra(EXTRA_AUTO_LOGIN_PASSWORD, it.password)
-                    putExtra(EXTRA_AUTO_LOGIN_ALLOW_INSECURE, it.allowInsecure)
-                    it.homeUrl?.let { homeUrl -> putExtra(EXTRA_AUTO_LOGIN_HOME_URL, homeUrl) }
-                }
-                if (initialCookies.isNotEmpty()) {
-                    putStringArrayListExtra(EXTRA_INITIAL_COOKIE_URLS, ArrayList(initialCookies.map { it.url }))
-                    putStringArrayListExtra(EXTRA_INITIAL_COOKIE_VALUES, ArrayList(initialCookies.map { it.value }))
-                }
+                secretToken?.let { putExtra(EXTRA_SECRET_TOKEN, it) }
             }
         }
     }
@@ -606,6 +668,7 @@ private fun PlatformWebScreen(
     onConfirmLogin: (() -> Unit)? = null,
 ) {
     var webView by remember { mutableStateOf<WebView?>(null) }
+    var canGoBack by remember { mutableStateOf(false) }
     var pageLoading by remember { mutableStateOf(true) }
     var loadProgress by remember { mutableFloatStateOf(0f) }
     var firstPageReady by remember { mutableStateOf(false) }
@@ -626,10 +689,14 @@ private fun PlatformWebScreen(
         label = "web-page-opening-offset",
     )
 
-    BackHandler {
-        if (webView?.canGoBack() == true) {
-            webView?.goBack()
+    // 仅在网页存在可回退历史时拦截返回键，无历史时交还系统以保留 Android 14+ 预测性返回动画。
+    BackHandler(enabled = canGoBack) {
+        val current = webView
+        if (current?.canGoBack() == true) {
+            current.goBack()
+            canGoBack = current.canGoBack()
         } else {
+            canGoBack = false
             onFinish()
         }
     }
@@ -711,6 +778,7 @@ private fun PlatformWebScreen(
                             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                                 webDownloadSupport.closeMessagePort()
                                 super.onPageStarted(view, url, favicon)
+                                canGoBack = view?.canGoBack() == true
                                 navigationId++
                                 showNavigationProgress = firstPageReady
                                 pageLoading = true
@@ -724,8 +792,14 @@ private fun PlatformWebScreen(
                                 waitForFirstFrame(view, url)
                             }
 
+                            override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                                super.doUpdateVisitedHistory(view, url, isReload)
+                                canGoBack = view?.canGoBack() == true
+                            }
+
                             override fun onPageFinished(view: WebView?, url: String?) {
                                 super.onPageFinished(view, url)
+                                canGoBack = view?.canGoBack() == true
                                 if (pageError != null) {
                                     pageLoading = false
                                     return
@@ -767,10 +841,19 @@ private fun PlatformWebScreen(
                                 if (scheme == "http" || scheme == "https") {
                                     return false // 在当前 WebView 内部直接加载
                                 }
+                                if (isBlockedWebViewScheme(scheme)) {
+                                    return true
+                                }
+                                val externalIntent = Intent(Intent.ACTION_VIEW, uri).apply {
+                                    addCategory(Intent.CATEGORY_BROWSABLE)
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
                                 return runCatching {
-                                    context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                                    if (externalIntent.resolveActivity(context.packageManager) != null) {
+                                        context.startActivity(externalIntent)
+                                    }
                                     true
-                                }.getOrDefault(false)
+                                }.getOrDefault(true)
                             }
 
                             override fun onReceivedError(view: WebView, request: WebResourceRequest, failure: android.webkit.WebResourceError) {

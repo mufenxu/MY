@@ -32,17 +32,22 @@ import cn.pxyb.mycontrol.ui.components.button.AppInlineDangerButton
 import cn.pxyb.mycontrol.ui.components.button.AppSecondaryButton
 import cn.pxyb.mycontrol.ui.components.layout.AppHeaderIconButton
 import cn.pxyb.mycontrol.ui.components.layout.AppPanel
-import coil3.compose.SubcomposeAsyncImage
+import coil3.compose.AsyncImage
 import cn.pxyb.mycontrol.ui.components.feedback.AppLinearProgressIndicator
 
 @Composable
 private fun MediaCover(url: String) {
   val shape = RoundedCornerShape(12.dp)
   Box(Modifier.size(64.dp).clip(shape).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
-    if (url.isBlank()) Icon(Icons.Outlined.Movie, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-    else SubcomposeAsyncImage(model = url, contentDescription = "视频封面", contentScale = ContentScale.Crop,
-      modifier = Modifier.size(64.dp),
-      error = { Box(contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Movie, contentDescription = null) } })
+    Icon(Icons.Outlined.Movie, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (url.isNotBlank()) {
+      AsyncImage(
+        model = url,
+        contentDescription = "视频封面",
+        contentScale = ContentScale.Crop,
+        modifier = Modifier.size(64.dp),
+      )
+    }
   }
 }
 

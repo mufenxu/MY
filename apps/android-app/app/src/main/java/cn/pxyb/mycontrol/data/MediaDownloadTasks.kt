@@ -1,5 +1,6 @@
 package cn.pxyb.mycontrol.data
 
+import androidx.compose.runtime.Immutable
 import android.app.DownloadManager
 import android.content.Context
 import androidx.work.WorkInfo
@@ -9,6 +10,7 @@ import java.util.UUID
 import org.json.JSONArray
 import org.json.JSONObject
 
+@Immutable
 internal data class MediaDownloadTask(
   val id: String,
   val hls: Boolean,
@@ -78,29 +80,32 @@ internal class MediaDownloadTasks(private val context: Context) {
     val direct = tasks.filterNot { it.hls }
     if (direct.isNotEmpty()) {
       val found = mutableSetOf<String>()
-      manager.query(DownloadManager.Query().setFilterById(*direct.map { it.id.toLong() }.toLongArray()))?.use { cursor ->
-        while (cursor.moveToNext()) {
-          val id = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_ID)).toString()
-          found += id
-          val status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
-          val total = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
-          val downloaded = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
-          val percent = if (total > 0) (downloaded * 100 / total).toInt().coerceIn(0, 100) else -1
-          val (state, detail) = when (status) {
-            DownloadManager.STATUS_SUCCESSFUL -> "completed" to "已保存到下载目录"
-            DownloadManager.STATUS_FAILED -> "failed" to "下载失败，请重新解析链接后下载"
-            DownloadManager.STATUS_PAUSED -> "queued" to "等待网络或系统恢复下载"
-            DownloadManager.STATUS_RUNNING -> "downloading" to "正在下载${if (percent >= 0) " · $percent%" else ""}"
-            else -> "queued" to "等待下载"
+      val directIds = direct.mapNotNull { it.id.toLongOrNull() }.toLongArray()
+      if (directIds.isNotEmpty()) {
+        manager.query(DownloadManager.Query().setFilterById(*directIds))?.use { cursor ->
+          while (cursor.moveToNext()) {
+            val id = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_ID)).toString()
+            found += id
+            val status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+            val total = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
+            val downloaded = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
+            val percent = if (total > 0) (downloaded * 100 / total).toInt().coerceIn(0, 100) else -1
+            val (state, detail) = when (status) {
+              DownloadManager.STATUS_SUCCESSFUL -> "completed" to "已保存到下载目录"
+              DownloadManager.STATUS_FAILED -> "failed" to "下载失败，请重新解析链接后下载"
+              DownloadManager.STATUS_PAUSED -> "queued" to "等待网络或系统恢复下载"
+              DownloadManager.STATUS_RUNNING -> "downloading" to "正在下载${if (percent >= 0) " · $percent%" else ""}"
+              else -> "queued" to "等待下载"
+            }
+            update(account, id, state, detail, percent)
           }
-          update(account, id, state, detail, percent)
         }
       }
       direct.filterNot { it.id in found }.forEach { update(account, it.id, "cancelled", "下载任务已取消或移除") }
     }
     val workManager = WorkManager.getInstance(context)
     tasks.filter { it.hls }.forEach { task ->
-      val work = workManager.getWorkInfoById(UUID.fromString(task.id)).get()
+      val work = runCatching { workManager.getWorkInfoById(UUID.fromString(task.id)).get() }.getOrNull()
       when (work?.state) {
         WorkInfo.State.CANCELLED -> update(account, task.id, "cancelled", "下载已取消")
         WorkInfo.State.FAILED -> update(account, task.id, "failed", work.outputData.getString(HlsDownloadWorker.STATUS) ?: "下载失败，请重新解析")
@@ -113,8 +118,8 @@ internal class MediaDownloadTasks(private val context: Context) {
   }
 
   fun cancel(account: String?, task: MediaDownloadTask) {
-    if (task.hls) WorkManager.getInstance(context).cancelWorkById(UUID.fromString(task.id)).result.get()
-    else context.getSystemService(DownloadManager::class.java).remove(task.id.toLong())
+    if (task.hls) runCatching { WorkManager.getInstance(context).cancelWorkById(UUID.fromString(task.id)).result.get() }
+    else task.id.toLongOrNull()?.let { context.getSystemService(DownloadManager::class.java).remove(it) }
     update(account, task.id, "cancelled", "下载已取消")
   }
 

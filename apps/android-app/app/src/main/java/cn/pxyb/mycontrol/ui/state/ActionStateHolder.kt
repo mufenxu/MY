@@ -1,5 +1,6 @@
 package cn.pxyb.mycontrol.ui.state
 
+import androidx.compose.runtime.Immutable
 import cn.pxyb.mycontrol.data.PlatformApi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -11,6 +12,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+@Immutable
 data class ActionUiState(
     val running: Set<String> = emptySet(),
     val errors: Map<String, String> = emptyMap(),

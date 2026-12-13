@@ -1,13 +1,18 @@
 package cn.pxyb.mycontrol.ui.components.layout
 
 import android.os.Build
+import android.os.PowerManager
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import cn.pxyb.mycontrol.ui.theme.isReduceMotionEnabled
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.drawBackdrop
@@ -27,6 +32,22 @@ internal fun NavigationGlass(
     modifier: Modifier = Modifier,
     strongerTint: Boolean = false,
 ) {
+    val context = LocalContext.current
+    val reduceMotion = isReduceMotionEnabled()
+    val powerSaveMode = remember(context) {
+        runCatching { context.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true }
+            .getOrDefault(false)
+    }
+    if (reduceMotion || powerSaveMode) {
+        // 减弱动效或省电模式下降级为低开销半透明表面，避免逐帧运行透镜/色散 GPU Shader。
+        Spacer(
+            modifier.background(
+                color = surface.copy(alpha = if (dark) 0.92f else 0.94f),
+                shape = shape,
+            ),
+        )
+        return
+    }
     val clearGlass = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
     val tint = surface.copy(
         alpha = when {

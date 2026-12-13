@@ -67,6 +67,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
@@ -204,7 +205,7 @@ fun AppSecondaryHeader(
     actions: (@Composable RowScope.() -> Unit)? = null,
 ) {
     val progress = LocalTopBarProgress.current
-    val titleSize = 18f - 2f * progress
+    val titleScale = 1f - (2f / 18f) * progress
     Column(modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         val barWidth = maxWidth - (maxWidth - minOf(maxWidth, 186.dp)) * progress
@@ -220,9 +221,22 @@ fun AppSecondaryHeader(
                     modifier = Modifier.size(28.dp),
                 )
             }
-            Text(title, modifier = Modifier.weight(1f).padding(horizontal = 4.dp).semantics { heading() },
-                style = MaterialTheme.typography.titleLarge.copy(fontSize = titleSize.sp),
-                color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                title,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 4.dp)
+                    .graphicsLayer {
+                        scaleX = titleScale
+                        scaleY = titleScale
+                        transformOrigin = TransformOrigin(0f, 0.5f)
+                    }
+                    .semantics { heading() },
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
             if (actions != null) AppTopBarActions(progress, actions)
         }
         }

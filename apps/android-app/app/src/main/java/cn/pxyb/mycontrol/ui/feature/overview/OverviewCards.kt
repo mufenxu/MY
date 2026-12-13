@@ -135,7 +135,9 @@ internal fun HomeScheduleCard(
                     }
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(course?.timeRange?.ifBlank { "查看日程" } ?: "查看日程",
-                        modifier = Modifier.weight(1f), style = if (course != null) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.titleLarge)
+                        modifier = Modifier.weight(1f),
+                        style = (if (course != null) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.titleLarge)
+                            .copy(fontFeatureSettings = "tnum"))
                     Box(Modifier.size(44.dp).clip(CircleShape).background(onAccent), contentAlignment = Alignment.Center) {
                         Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, tint = accent, modifier = Modifier.size(22.dp))
                     }

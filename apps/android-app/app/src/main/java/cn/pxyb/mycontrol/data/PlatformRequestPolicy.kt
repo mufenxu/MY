@@ -87,3 +87,40 @@ internal fun refreshFailureEndsSession(error: Throwable): Boolean = when (error)
  */
 internal fun isSchoolAccountRequired(status: Int, code: String): Boolean =
     status == 401 && code == SCHOOL_ACCOUNT_REQUIRED
+
+/** 仅幂等读取方法允许弱网自动重试，避免 POST/PUT/DELETE 重复提交产生副作用。 */
+internal fun isRetryableMethod(method: String): Boolean =
+    method.equals("GET", ignoreCase = true) || method.equals("HEAD", ignoreCase = true)
+
+/** 仅限流或上游瞬时不可用状态码触发受控重试。 */
+internal fun isRetryableStatus(status: Int): Boolean =
+    status == 429 || status == 502 || status == 503 || status == 504
+
+/** TLS/证书校验失败属于环境或安全问题，重试无意义；其余 IO 异常允许幂等重试。 */
+internal fun isRetryableIoException(error: IOException): Boolean =
+    error !is javax.net.ssl.SSLException
+
+/**
+ * 计算幂等重试等待时长（毫秒）。
+ * 优先尊重数字秒级 Retry-After（封顶 5 秒防阻塞交互），否则按 350ms / 900ms 指数退避。
+ */
+internal fun computeRetryDelayMillis(attempt: Int, retryAfterHeader: String? = null): Long {
+    val parsedSeconds = retryAfterHeader?.trim()?.toLongOrNull()
+    if (parsedSeconds != null && parsedSeconds > 0L) {
+        return (parsedSeconds * 1_000L).coerceIn(250L, 5_000L)
+    }
+    return when {
+        attempt <= 0 -> 350L
+        attempt == 1 -> 900L
+        else -> 1_800L
+    }
+}
+
+/** 将底层网络异常归类为用户可理解的中文提示。 */
+internal fun describeNetworkError(error: IOException): String = when (error) {
+    is javax.net.ssl.SSLException -> "安全连接验证失败，请检查设备时间或网络环境。"
+    is java.net.UnknownHostException -> "无法解析服务器地址，请检查网络连接。"
+    is java.net.ConnectException -> "无法连接到服务器，请检查网络或稍后重试。"
+    is java.io.InterruptedIOException -> "请求超时，当前网络较慢，请稍后重试。"
+    else -> "网络连接失败，请检查网络后重试。"
+}

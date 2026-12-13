@@ -11,8 +11,20 @@ import cn.pxyb.mycontrol.data.ExpenseLedgerStore
 import cn.pxyb.mycontrol.data.SessionStore
 import cn.pxyb.mycontrol.data.accountStorageScope
 import cn.pxyb.mycontrol.data.parsePaymentNotification
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 class ExpenseNotificationListenerService : NotificationListenerService() {
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    override fun onDestroy() {
+        serviceScope.cancel()
+        super.onDestroy()
+    }
+
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         val statusBarNotification = sbn ?: return
         val sourcePackage = statusBarNotification.packageName ?: return
@@ -22,30 +34,38 @@ class ExpenseNotificationListenerService : NotificationListenerService() {
         if ((flags and Notification.FLAG_ONGOING_EVENT) != 0) return
         if ((flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
 
-        val appContext = applicationContext
-        val username = SessionStore(appContext).readActiveUsername() ?: return
-        val store = ExpenseLedgerStore(appContext)
-        val config = store.readAutoCaptureConfig(username)
-        if (!config.enabled) return
-
+        // 在通知回调线程仅提取纯文本载荷，避免跨线程持有系统 StatusBarNotification 且零磁盘/Keystore IO。
         val extras = notification.extras ?: return
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
         val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()
         val text = bigText?.takeIf(String::isNotBlank)
             ?: extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
         val subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()
+        val postTime = statusBarNotification.postTime.takeIf { it > 0L } ?: System.currentTimeMillis()
+        val appContext = applicationContext
 
-        val candidate = parsePaymentNotification(
-            packageName = sourcePackage,
-            title = title,
-            text = text,
-            subText = subText,
-            config = config,
-            nowMillis = statusBarNotification.postTime.takeIf { it > 0L } ?: System.currentTimeMillis(),
-        ) ?: return
+        serviceScope.launch {
+            runCatching {
+                val container = (appContext as? MyControlApplication)?.container
+                val sessionStore = container?.sessionStore ?: SessionStore(appContext)
+                val username = sessionStore.readActiveUsername() ?: return@launch
+                val store = container?.expenseLedgerStore ?: ExpenseLedgerStore(appContext)
+                val config = store.readAutoCaptureConfig(username)
+                if (!config.enabled) return@launch
 
-        if (!store.appendCapturedExpense(username, candidate)) return
-        AlertNotifier(appContext).apply { setAccount(username) }.notifyExpenseCapture(candidate)
+                val candidate = parsePaymentNotification(
+                    packageName = sourcePackage,
+                    title = title,
+                    text = text,
+                    subText = subText,
+                    config = config,
+                    nowMillis = postTime,
+                ) ?: return@launch
+
+                if (!store.appendCapturedExpense(username, candidate)) return@launch
+                AlertNotifier(appContext).apply { setAccount(username) }.notifyExpenseCapture(candidate)
+            }
+        }
     }
 }
 

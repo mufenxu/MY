@@ -1,5 +1,6 @@
 package cn.pxyb.mycontrol.ui.feature.agenda
 
+import androidx.compose.runtime.Immutable
 import cn.pxyb.mycontrol.data.CampusRepository
 import cn.pxyb.mycontrol.data.CampusMyReservation
 import cn.pxyb.mycontrol.data.LibrarySeatReservationRecord
@@ -8,6 +9,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+@Immutable
 data class AgendaUiState(
     val loading: Boolean = false,
     val rooms: List<CampusMyReservation> = emptyList(),

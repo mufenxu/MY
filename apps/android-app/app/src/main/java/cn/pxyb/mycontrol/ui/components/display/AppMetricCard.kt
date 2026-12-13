@@ -62,7 +62,7 @@ fun AppMetricCard(
                 role = Role.Button,
                 onClickLabel = "查看$label",
                 interactionSource = interactionSource,
-                indication = null,
+                indication = androidx.compose.foundation.LocalIndication.current,
             ) {
                 AppHaptics.tick(haptics)
                 onClick()
@@ -118,6 +118,7 @@ fun AppMetricCard(
                     text = value,
                     style = MaterialTheme.typography.headlineMedium.copy(
                         fontWeight = FontWeight.Bold,
+                        fontFeatureSettings = "tnum",
                     ),
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.alignByBaseline(),

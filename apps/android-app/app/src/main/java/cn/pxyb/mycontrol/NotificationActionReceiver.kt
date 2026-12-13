@@ -41,12 +41,13 @@ class NotificationActionReceiver : BroadcastReceiver() {
             return
         }
         val alertId = intent.getStringExtra(EXTRA_ALERT_ID)?.takeIf(String::isNotBlank) ?: return
-        val sessionStore = SessionStore(context)
+        val container = (context as? MyControlApplication)?.container
+        val sessionStore = container?.sessionStore ?: SessionStore(context)
         val session = sessionStore.captureRequestSession()
         val username = session.username ?: return
         if (intent.getStringExtra(EXTRA_ACCOUNT_SCOPE) != session.accountScope) return
         val store = PersonalWorkspaceStore(context).apply { setAccount(username) }
-        val api = PlatformApi(sessionStore, ResponseSnapshotStore(context))
+        val api = container?.api ?: PlatformApi(sessionStore, ResponseSnapshotStore(context))
         api.withRequestMetadata {
             val alerts = sessionStore.withRequestSession(session) { store.readAlerts() }
             val alert = alerts.firstOrNull { it.id == alertId }
@@ -87,12 +88,13 @@ class NotificationActionReceiver : BroadcastReceiver() {
 
     private suspend fun handleExpenseCaptureAction(context: Context, intent: Intent, action: String) {
         val captureId = intent.getStringExtra(EXTRA_CAPTURE_ID)?.takeIf(String::isNotBlank) ?: return
-        val sessionStore = SessionStore(context)
+        val container = (context as? MyControlApplication)?.container
+        val sessionStore = container?.sessionStore ?: SessionStore(context)
         val session = sessionStore.captureRequestSession()
         val username = session.username ?: return
         val scope = session.accountScope ?: return
         if (intent.getStringExtra(EXTRA_ACCOUNT_SCOPE) != scope) return
-        val store = ExpenseLedgerStore(context)
+        val store = container?.expenseLedgerStore ?: ExpenseLedgerStore(context)
         val notificationId = intent.getIntExtra(EXTRA_NOTIFICATION_ID, 0)
         if (action == ACTION_DISMISS_EXPENSE_CAPTURE) {
             store.removeCapturedExpense(username, captureId)
@@ -104,8 +106,8 @@ class NotificationActionReceiver : BroadcastReceiver() {
             dismissNotification(context, notificationId)
             return
         }
-        val api = PlatformApi(sessionStore, ResponseSnapshotStore(context))
-        val repository = ExpenseLedgerRepository(api, store) { accountScope, snapshot ->
+        val api = container?.api ?: PlatformApi(sessionStore, ResponseSnapshotStore(context))
+        val repository = container?.expenseLedgerRepository ?: ExpenseLedgerRepository(api, store) { accountScope, snapshot ->
             ExpenseCreditReminderScheduler.schedule(context, accountScope, snapshot)
         }
         val defaultAccountId = store.readLastAccountId(username)

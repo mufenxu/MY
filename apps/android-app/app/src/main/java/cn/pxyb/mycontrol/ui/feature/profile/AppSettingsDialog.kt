@@ -52,6 +52,7 @@ import cn.pxyb.mycontrol.ui.components.display.AppActionRow
 import cn.pxyb.mycontrol.ui.components.display.AppDetailRow
 import cn.pxyb.mycontrol.ui.components.display.AppSectionHeader
 import cn.pxyb.mycontrol.ui.components.layout.AppAdaptivePanes
+import cn.pxyb.mycontrol.ui.components.layout.AppInsetPanel
 import cn.pxyb.mycontrol.ui.components.layout.AppListDetailMinWidth
 import cn.pxyb.mycontrol.ui.components.layout.AppPanel
 import cn.pxyb.mycontrol.ui.components.layout.useTwoPaneLayout
@@ -163,13 +164,11 @@ internal fun AppSettingsDialog(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         sections.forEach { section ->
-                            AppPanel {
+                            AppPanel(selected = selectedSection == section) {
                                 AppActionRow(
                                     title = section.title,
                                     icon = section.icon,
-                                    modifier = Modifier
-                                        .background(if (selectedSection == section) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent)
-                                        .semantics { selected = selectedSection == section; role = Role.Tab },
+                                    modifier = Modifier.semantics { role = Role.Tab },
                                     onClick = { selectedSection = section },
                                     trailingContent = {
                                         if (selectedSection == section) Icon(Icons.Outlined.CheckCircle, contentDescription = "已选中")
@@ -205,12 +204,7 @@ private fun SettingsStatusRow(
     actionLabel: String?,
     onAction: () -> Unit,
 ) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    ) {
+    AppInsetPanel(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,

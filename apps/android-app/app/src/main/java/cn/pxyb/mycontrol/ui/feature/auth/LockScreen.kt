@@ -39,10 +39,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import cn.pxyb.mycontrol.ui.components.button.AppSecondaryButton
 import cn.pxyb.mycontrol.ui.theme.ColorTokens
 import cn.pxyb.mycontrol.ui.components.dialog.AppConfirmDialog
 import cn.pxyb.mycontrol.ui.components.display.BrandMark
@@ -142,7 +144,8 @@ internal fun LockScreen(onUnlock: () -> Unit, onUseLogin: () -> Unit, error: Str
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 0.sp
                     ),
-                    color = MaterialTheme.colorScheme.onBackground
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.semantics { heading() },
                 )
 
                 Text(
@@ -179,25 +182,11 @@ internal fun LockScreen(onUnlock: () -> Unit, onUseLogin: () -> Unit, error: Str
 
                 Spacer(Modifier.height(12.dp))
 
-                Surface(
+                AppSecondaryButton(
+                    text = "改用平台账号登录",
                     onClick = { confirmUseLogin = true },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp),
-                    shape = RoundedCornerShape(16.dp),
-                    color = surfaceColor.copy(alpha = 0.6f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.22f)),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(
-                            "改用平台账号登录",
-                            style = MaterialTheme.typography.labelLarge.copy(
-                                fontWeight = FontWeight.Medium,
-                            ),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
 
             Surface(

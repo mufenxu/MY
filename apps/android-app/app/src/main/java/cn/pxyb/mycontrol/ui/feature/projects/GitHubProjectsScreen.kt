@@ -325,8 +325,9 @@ private fun GitHubReleasesPane(
             items(
                 releases,
                 key = { release ->
-                    "${release.tagName}:${release.publishedAt}:${release.assetsCount}"
+                    "${release.tagName}:${release.publishedAt}"
                 },
+                contentType = { "github-release" },
             ) { release ->
                 GitHubReleaseCard(release)
             }

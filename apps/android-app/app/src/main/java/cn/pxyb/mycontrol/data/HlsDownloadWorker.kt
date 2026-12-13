@@ -13,9 +13,11 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import androidx.core.app.NotificationCompat
+import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
+import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
@@ -50,6 +52,9 @@ class HlsDownloadWorker(context: Context, parameters: WorkerParameters) : Corout
     var failureMessage = "视频下载失败，请检查网络和存储空间后重新下载。"
     try {
       setForeground(getForegroundInfo())
+      if (applicationContext.cacheDir.usableSpace < MIN_FREE_SPACE_BYTES) {
+        throw HlsDownloadException("设备可用存储空间不足（需至少 128 MB），请清理空间后重试。")
+      }
       val url = inputData.getString("url") ?: throw HlsDownloadException("下载地址已失效，请重新解析。")
       val headerJson = JSONObject(inputData.getString("headers") ?: "{}")
       val headers = headerJson.keys().asSequence().associateWith { headerJson.getString(it) }
@@ -172,6 +177,7 @@ class HlsDownloadWorker(context: Context, parameters: WorkerParameters) : Corout
     const val STATUS = "status"
     private const val CHANNEL = "media_download"
     private const val NOTIFICATION_ID = 7401
+    private const val MIN_FREE_SPACE_BYTES = 128L * 1024L * 1024L
 
     fun enqueue(context: Context, url: String, headers: Map<String, String>, title: String, fileName: String,
       account: String, source: String, cover: String, format: String) {
@@ -180,6 +186,7 @@ class HlsDownloadWorker(context: Context, parameters: WorkerParameters) : Corout
         "已有视频正在下载或合并，请完成或取消后再下载。"
       }
       val request = OneTimeWorkRequestBuilder<HlsDownloadWorker>()
+        .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
         .setInputData(workDataOf("url" to url, "headers" to JSONObject(headers).toString(), "title" to title, "fileName" to fileName, "account" to account))
         .build()
       val tasks = MediaDownloadTasks(context)

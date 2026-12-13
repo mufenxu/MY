@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,35 +25,30 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.autofill.AutofillNode
-import androidx.compose.ui.autofill.AutofillType
+import androidx.compose.ui.autofill.ContentType
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalAutofill
-import androidx.compose.ui.platform.LocalAutofillTree
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import cn.pxyb.mycontrol.ui.components.button.AppButton
 import cn.pxyb.mycontrol.ui.components.filter.AppSegmentedControl
 
-@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 internal fun LoginTextField(
     value: String,
@@ -63,7 +58,8 @@ internal fun LoginTextField(
     icon: ImageVector,
     enabled: Boolean,
     modifier: Modifier = Modifier,
-    autofillType: AutofillType? = null,
+    autofillContentType: ContentType? = null,
+    focusRequester: FocusRequester? = null,
     trailingIcon: (@Composable () -> Unit)? = null,
     visualTransformation: VisualTransformation = VisualTransformation.None,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
@@ -72,20 +68,6 @@ internal fun LoginTextField(
     testTag: String? = null,
 ) {
     var isFocused by remember { mutableStateOf(false) }
-    val autofill = LocalAutofill.current
-    val autofillTree = LocalAutofillTree.current
-    val currentOnValueChange by rememberUpdatedState(onValueChange)
-    val autofillNode = remember(autofillType) {
-        autofillType?.let { type ->
-            AutofillNode(autofillTypes = listOf(type), onFill = { currentOnValueChange(it) })
-        }
-    }
-    if (autofillNode != null) {
-        DisposableEffect(autofillTree, autofillNode) {
-            autofillTree += autofillNode
-            onDispose { autofillTree.children.remove(autofillNode.id) }
-        }
-    }
 
     val primaryColor = MaterialTheme.colorScheme.primary
     // 与 AppTextField 保持同一套字段材质：填充定形，聚焦转亮并出现主色描边。
@@ -113,7 +95,7 @@ internal fun LoginTextField(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(54.dp),
+                .heightIn(min = 54.dp),
             shape = fieldShape,
             color = containerBgColor,
             border = BorderStroke(if (isFocused) 1.5.dp else 1.dp, borderColor),
@@ -121,8 +103,9 @@ internal fun LoginTextField(
         ) {
             Row(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 16.dp),
+                    .fillMaxWidth()
+                    .heightIn(min = 54.dp)
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
@@ -136,8 +119,7 @@ internal fun LoginTextField(
 
                 Box(
                     modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
+                        .weight(1f),
                     contentAlignment = Alignment.CenterStart
                 ) {
                     if (value.isEmpty()) {
@@ -153,15 +135,16 @@ internal fun LoginTextField(
                         modifier = Modifier
                             .fillMaxWidth()
                             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
-                            .onGloballyPositioned { coordinates ->
-                                autofillNode?.boundingBox = coordinates.boundsInWindow()
-                            }
+                            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+                            .then(
+                                if (autofillContentType != null) {
+                                    Modifier.semantics { contentType = autofillContentType }
+                                } else {
+                                    Modifier
+                                },
+                            )
                             .onFocusChanged { focusState ->
                                 isFocused = focusState.isFocused
-                                autofillNode?.let { node ->
-                                    if (focusState.isFocused) autofill?.requestAutofillForNode(node)
-                                    else autofill?.cancelAutofillForNode(node)
-                                }
                             },
                         singleLine = true,
                         enabled = enabled,
@@ -179,7 +162,7 @@ internal fun LoginTextField(
                 if (value.isNotEmpty() && enabled && trailingIcon == null) {
                     IconButton(
                         onClick = { onValueChange("") },
-                        modifier = Modifier.size(30.dp)
+                        modifier = Modifier.minimumInteractiveComponentSize()
                     ) {
                         Icon(
                             Icons.Outlined.Cancel,

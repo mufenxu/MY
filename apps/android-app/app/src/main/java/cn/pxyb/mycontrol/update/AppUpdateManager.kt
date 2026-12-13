@@ -1,11 +1,13 @@
 package cn.pxyb.mycontrol.update
 
+import androidx.compose.runtime.Immutable
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.SystemClock
 import android.app.DownloadManager
 import androidx.core.content.FileProvider
 import cn.pxyb.mycontrol.BuildConfig
@@ -37,6 +39,7 @@ enum class AppUpdatePhase {
     Error,
 }
 
+@Immutable
 data class AppUpdateUiState(
     val phase: AppUpdatePhase = AppUpdatePhase.Idle,
     val info: AppUpdateInfo? = null,
@@ -60,8 +63,13 @@ class AppUpdateManager(private val context: Context) {
 
     fun cleanupInstalledUpdates() {
         val files = File(context.cacheDir, "updates").listFiles() ?: return
+        val now = System.currentTimeMillis()
         files.forEach { file ->
             if (!file.isFile) return@forEach
+            if (file.name.endsWith(".part")) {
+                if (now - file.lastModified() > STALE_PART_MAX_AGE_MS) file.delete()
+                return@forEach
+            }
             val packageInfo = runCatching {
                 context.packageManager.getPackageArchiveInfo(file.path, 0)
             }.getOrNull()
@@ -90,6 +98,11 @@ class AppUpdateManager(private val context: Context) {
         onProgress: (Int) -> Unit,
     ): File = withContext(Dispatchers.IO) {
         val updateDirectory = File(context.cacheDir, "updates").apply { mkdirs() }
+        val requiredSpace = maxOf(update.apkSize * 2L, MIN_UPDATE_FREE_BYTES)
+        if (updateDirectory.usableSpace < requiredSpace) {
+            val requiredMb = ((requiredSpace + 1024L * 1024L - 1L) / (1024L * 1024L)).coerceAtLeast(1L)
+            throw IOException("设备可用存储空间不足，请清理至少 $requiredMb MB 后重试")
+        }
         val target = File(updateDirectory, "my-control-${update.versionName}.apk")
         val temporary = File(updateDirectory, "${target.name}.part")
         var lastError: Throwable? = null
@@ -230,7 +243,7 @@ class AppUpdateManager(private val context: Context) {
         }
     }
 
-    private fun downloadArtifact(
+    private suspend fun downloadArtifact(
         apkUrl: String,
         update: AppUpdateInfo,
         temporary: File,
@@ -241,28 +254,40 @@ class AppUpdateManager(private val context: Context) {
             .header("Accept", "application/vnd.android.package-archive")
             .header("User-Agent", "MY-Control-Android/${BuildConfig.VERSION_NAME}")
             .build()
-        client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) throw IOException("APK 下载失败（HTTP ${response.code}）")
-            val body = response.body ?: throw IOException("APK 下载内容为空")
-            body.byteStream().use { input ->
-                temporary.outputStream().use { output ->
-                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                    var total = 0L
-                    var lastProgress = -1
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read < 0) break
-                        total += read
-                        require(total <= update.apkSize) { "APK 下载大小超过版本清单" }
-                        output.write(buffer, 0, read)
-                        val progress = ((total * 100L) / update.apkSize).toInt().coerceIn(0, 100)
-                        if (progress != lastProgress) {
-                            lastProgress = progress
-                            onProgress(progress)
+        val call = client.newCall(request)
+        try {
+            call.execute().use { response ->
+                if (!response.isSuccessful) throw IOException("APK 下载失败（HTTP ${response.code}）")
+                val body = response.body ?: throw IOException("APK 下载内容为空")
+                body.byteStream().use { input ->
+                    temporary.outputStream().use { output ->
+                        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                        var total = 0L
+                        var lastProgress = -1
+                        var lastEmitElapsed = 0L
+                        while (true) {
+                            currentCoroutineContext().ensureActive()
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            total += read
+                            require(total <= update.apkSize) { "APK 下载大小超过版本清单" }
+                            output.write(buffer, 0, read)
+                            val progress = ((total * 100L) / update.apkSize).toInt().coerceIn(0, 100)
+                            val nowElapsed = SystemClock.elapsedRealtime()
+                            if (progress != lastProgress &&
+                                (progress == 100 || progress - lastProgress >= 2 || nowElapsed - lastEmitElapsed >= PROGRESS_THROTTLE_MS)
+                            ) {
+                                lastProgress = progress
+                                lastEmitElapsed = nowElapsed
+                                onProgress(progress)
+                            }
                         }
                     }
                 }
             }
+        } catch (cancelled: CancellationException) {
+            call.cancel()
+            throw cancelled
         }
     }
 
@@ -322,5 +347,8 @@ class AppUpdateManager(private val context: Context) {
     private companion object {
         val updateStateLock = Any()
         const val MAX_MANIFEST_BYTES = 512 * 1024
+        const val MIN_UPDATE_FREE_BYTES = 64L * 1024L * 1024L
+        const val STALE_PART_MAX_AGE_MS = 2L * 60L * 60L * 1000L
+        const val PROGRESS_THROTTLE_MS = 80L
     }
 }

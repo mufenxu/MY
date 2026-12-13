@@ -3,6 +3,7 @@ package cn.pxyb.mycontrol.ui.feature.study
 import android.content.Context
 import android.os.SystemClock
 import android.provider.Settings
+import androidx.compose.runtime.Immutable
 import cn.pxyb.mycontrol.core.security.EncryptedPreferenceCodec
 import cn.pxyb.mycontrol.data.accountStorageScope
 import cn.pxyb.mycontrol.ui.state.FeatureStateHolder
@@ -14,8 +15,15 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
+private const val MAX_STUDY_SESSIONS = 500
+
+@Immutable
 data class StudySession(val id: String, val subject: String, val taskId: String?, val start: Long, val duration: Long, val note: String)
+
+@Immutable
 data class StudyRunning(val subject: String, val taskId: String?, val startedAt: Long, val elapsedStart: Long, val boot: Int)
+
+@Immutable
 data class StudyUiState(val loading: Boolean = false, val loaded: Boolean = false, val sessions: List<StudySession> = emptyList(),
     val running: StudyRunning? = null, val error: String? = null)
 
@@ -52,7 +60,8 @@ class StudyStateHolder(parent: CoroutineScope, context: Context, private val acc
         val active = state.running ?: return
         val duration = (SystemClock.elapsedRealtime() - active.elapsedStart).coerceAtLeast(0)
         val record = StudySession(UUID.randomUUID().toString(), active.subject, active.taskId, active.startedAt, duration, note.trim())
-        persist(state.copy(running = null, sessions = state.sessions + record, error = null))
+        val trimmedSessions = (state.sessions + record).takeLast(MAX_STUDY_SESSIONS)
+        persist(state.copy(running = null, sessions = trimmedSessions, error = null))
     }
     private fun persist(next: StudyUiState) = launchAction({ loading }, { copy(loading = true, error = null) }, {
         val key = key()

@@ -17,7 +17,8 @@ class PersonalReminderWorker(context: Context, params: WorkerParameters) : Corou
     override suspend fun doWork(): Result {
         val key = inputData.getString("key") ?: return Result.failure()
         val account = inputData.getString("account") ?: return Result.failure()
-        val sessionStore = SessionStore(applicationContext)
+        val container = (applicationContext as? MyControlApplication)?.container
+        val sessionStore = container?.sessionStore ?: SessionStore(applicationContext)
         val session = sessionStore.captureRequestSession()
         val username = session.username ?: return Result.success()
         if (session.accountScope != account || !sessionStore.hasSession()) return Result.success()
@@ -26,7 +27,9 @@ class PersonalReminderWorker(context: Context, params: WorkerParameters) : Corou
             val value = EncryptedPreferenceCodec(prefs, "my_control_personal_reminders").read(key) ?: return@withRequestSession Result.success()
             val record = JSONObject(value)
             val now = System.currentTimeMillis()
-            if (now < record.getLong("trigger")) return@withRequestSession Result.retry()
+            if (now < record.getLong("trigger")) {
+                return@withRequestSession if (runAttemptCount >= 5) Result.success() else Result.retry()
+            }
             if (now > record.getLong("expires")) return@withRequestSession Result.success()
             val id = record.getString("id")
             val sourceId = record.getString("sourceId")

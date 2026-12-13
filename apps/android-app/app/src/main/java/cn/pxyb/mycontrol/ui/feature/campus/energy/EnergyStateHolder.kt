@@ -1,5 +1,6 @@
 package cn.pxyb.mycontrol.ui.feature.campus.energy
 
+import androidx.compose.runtime.Immutable
 import android.content.Context
 import cn.pxyb.mycontrol.AlertNotifier
 import cn.pxyb.mycontrol.core.security.EncryptedPreferenceCodec
@@ -14,8 +15,11 @@ import org.json.JSONObject
 import java.time.LocalDate
 import java.time.YearMonth
 
+@Immutable
 data class EnergyBillRow(val label: String, val value: String)
+@Immutable
 data class EnergyReading(val date: String, val balance: Double?, val kwh: Double?, val fee: Double?)
+@Immutable
 data class EnergyUiState(val loading: Boolean = false, val month: String = YearMonth.now().toString(), val balance: Double? = null,
     val rows: List<EnergyBillRow> = emptyList(), val history: List<EnergyReading> = emptyList(), val enabled: Boolean = false,
     val threshold: Double = 20.0, val error: String? = null, val loaded: Boolean = false)
@@ -36,11 +40,11 @@ fun energyBillRows(value: JSONArray?): List<EnergyBillRow> = buildList {
 }
 
 class EnergyStore(context: Context, username: String) {
-    private val prefs = context.getSharedPreferences("energy_insights", Context.MODE_PRIVATE)
+    private val prefs = context.applicationContext.getSharedPreferences("energy_insights", Context.MODE_PRIVATE)
     private val codec = EncryptedPreferenceCodec(prefs, "my_control_energy_insights")
     private val key = "energy:${requireNotNull(accountStorageScope(username))}"
-    fun read(): JSONObject = codec.read(key)?.let(::JSONObject) ?: JSONObject()
-    fun settings(enabled: Boolean, threshold: Double) {
+    fun read(): JSONObject = synchronized(energyLock) { codec.read(key)?.let(::JSONObject) ?: JSONObject() }
+    fun settings(enabled: Boolean, threshold: Double) = synchronized(energyLock) {
         require(threshold.isFinite() && threshold >= 0) { "提醒阈值须为非负金额。" }
         val root = read().put("enabled", enabled).put("threshold", threshold)
         codec.write(key, root.toString())
@@ -51,10 +55,10 @@ class EnergyStore(context: Context, username: String) {
             EnergyReading(it.getString("date"), it.optString("balance").toDoubleOrNull(), it.optString("kwh").toDoubleOrNull(), it.optString("fee").toDoubleOrNull())
         }
     }
-    fun record(report: JSONObject, month: String): List<EnergyReading> {
+    fun record(report: JSONObject, month: String): List<EnergyReading> = synchronized(energyLock) {
         val root = read()
         val today = LocalDate.now().toString()
-        if (month != YearMonth.now().toString()) return readings(root)
+        if (month != YearMonth.now().toString()) return@synchronized readings(root)
         val rows = energyBillRows(report.optJSONArray("bill"))
         val reading = EnergyReading(today, report.optJSONObject("wallet")?.optJSONObject("account")?.optString("remainingSum")?.let(::energyNumber),
             rows.firstOrNull { it.label == "本月总用电量" }?.value?.let(::energyNumber),
@@ -62,19 +66,23 @@ class EnergyStore(context: Context, username: String) {
         val readings = (readings(root).filterNot { it.date == today } + reading).takeLast(180)
         root.put("history", JSONArray(readings.map { JSONObject().put("date", it.date).put("balance", it.balance).put("kwh", it.kwh).put("fee", it.fee) }))
         codec.write(key, root.toString())
-        return readings
+        readings
     }
-    fun notifyLowBalance(context: Context, username: String, balance: Double?) {
+    fun notifyLowBalance(context: Context, username: String, balance: Double?) = synchronized(energyLock) {
         val root = read()
-        if (!root.optBoolean("enabled") || balance == null) return
+        if (!root.optBoolean("enabled") || balance == null) return@synchronized
         val threshold = root.optDouble("threshold", 20.0)
         val date = LocalDate.now().toString()
-        if (balance >= threshold || root.optString("lastNotice") == date) return
+        if (balance >= threshold || root.optString("lastNotice") == date) return@synchronized
         val alert = AppAlertRecord("energy:$date", "campus", "energy", "宿舍电费余额偏低", "当前余额 %.2f 元，低于您设置的 %.2f 元。".format(balance, threshold), System.currentTimeMillis())
         PersonalWorkspaceStore(context).apply { setAccount(username); appendAlerts(listOf(alert)) }
         if (AlertNotifier(context).apply { setAccount(username) }.notifyRecord(alert)) {
             codec.write(key, read().put("lastNotice", date).toString())
         }
+    }
+
+    private companion object {
+        val energyLock = Any()
     }
 }
 

@@ -43,6 +43,8 @@ data class AppEntryUiState(
     val message: String?,
     val loginCapabilitiesLoading: Boolean = false,
     val loginCapabilitiesError: String? = null,
+    val networkOnline: Boolean = true,
+    val offlineMode: Boolean = false,
 )
 
 @Immutable
@@ -85,6 +87,8 @@ internal fun AppUiState.toEntryUiState() = AppEntryUiState(
     pendingChaoxingOpen = pendingChaoxingOpen,
     error = error,
     message = message,
+    networkOnline = networkOnline,
+    offlineMode = offlineMode,
 )
 
 internal fun AppUiState.toQrLoginUiState() = QrLoginUiState(

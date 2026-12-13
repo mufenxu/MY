@@ -1,5 +1,6 @@
 package cn.pxyb.mycontrol.ui.feature.expenses
 
+import androidx.compose.runtime.Immutable
 import android.content.Context
 import android.net.Uri
 import cn.pxyb.mycontrol.AlertNotifier
@@ -51,6 +52,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+@Immutable
 internal data class ExpenseLedgerUiState(
   val snapshot: ExpenseLedgerSnapshot = ExpenseLedgerSnapshot(),
   val revision: Long = 0,

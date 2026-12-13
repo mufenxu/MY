@@ -1,6 +1,7 @@
 package cn.pxyb.mycontrol.ui.feature.campus.grades
 
 import android.content.Context
+import androidx.compose.runtime.Immutable
 import cn.pxyb.mycontrol.core.security.EncryptedPreferenceCodec
 import cn.pxyb.mycontrol.data.accountStorageScope
 import cn.pxyb.mycontrol.ui.state.FeatureStateHolder
@@ -69,7 +70,10 @@ fun parseGradeCsv(csv: String): List<GradeRecord> {
     return parsed
 }
 
+@Immutable
 data class GradePlan(val requiredCredits: Double? = null, val targetGpa: Double? = null, val futureCredits: Double? = null)
+
+@Immutable
 data class GradesUiState(val loading: Boolean = false, val loaded: Boolean = false, val records: List<GradeRecord> = emptyList(), val plan: GradePlan = GradePlan(), val error: String? = null)
 class GradesStateHolder(parent: CoroutineScope, context: Context, private val account: () -> String?, onExpired: (String) -> Unit,
     onSchoolAccountRequired: () -> Unit = {}) :

@@ -102,11 +102,17 @@ fun TodayScreen(
     onSearchTargetConsumed: () -> Unit = {},
 ) {
     var editingTodoId by rememberSaveable { mutableStateOf<String?>(null) }
-    val editingTodo = state.todoSnapshot.tasks.firstOrNull { it.id == editingTodoId }
+    val editingTodo = remember(state.todoSnapshot.tasks, editingTodoId) {
+        state.todoSnapshot.tasks.firstOrNull { it.id == editingTodoId }
+    }
     var addingTodo by rememberSaveable { mutableStateOf(false) }
     val pendingRemoval = rememberAppPendingRemoval()
-    val pendingDeleteTodo = state.todoSnapshot.tasks.firstOrNull { it.id == pendingRemoval.id }
-    val visibleTodos = state.todoSnapshot.tasks.filterNot { it.id == pendingRemoval.id }
+    val pendingDeleteTodo = remember(state.todoSnapshot.tasks, pendingRemoval.id) {
+        state.todoSnapshot.tasks.firstOrNull { it.id == pendingRemoval.id }
+    }
+    val visibleTodos = remember(state.todoSnapshot.tasks, pendingRemoval.id) {
+        state.todoSnapshot.tasks.filterNot { it.id == pendingRemoval.id }
+    }
     val queueTodoDelete: (String) -> Unit = { pendingRemoval.stage(it, onDeleteTodo) }
     var confirmCalendarSync by remember { mutableStateOf(false) }
     var workspaceSection by rememberSaveable(initialSection) {
@@ -122,14 +128,16 @@ fun TodayScreen(
         WorkspaceSection.Timetable -> WorkspaceDestination.Timetable
         WorkspaceSection.Todos -> WorkspaceDestination.Todos
     }
-    val sections = when (workspaceSection) {
-        WorkspaceSection.Timetable -> listOf(cn.pxyb.mycontrol.ui.DataSection.Campus)
-        WorkspaceSection.Todos -> listOf(cn.pxyb.mycontrol.ui.DataSection.Todos)
-        WorkspaceSection.Today -> listOf(cn.pxyb.mycontrol.ui.DataSection.Campus, cn.pxyb.mycontrol.ui.DataSection.Todos, cn.pxyb.mycontrol.ui.DataSection.Resources)
-    }.mapNotNull { state.sectionLoadStates[it] }
-    val refreshing = sections.any { it.refreshing }
-    val sectionError = sections.mapNotNull { it.error }.firstOrNull()
-    val cachedAtMillis = sections.filter { it.fromCache }.mapNotNull { it.cachedAtMillis }.minOrNull()
+    val sections = remember(workspaceSection, state.sectionLoadStates) {
+        when (workspaceSection) {
+            WorkspaceSection.Timetable -> listOf(cn.pxyb.mycontrol.ui.DataSection.Campus)
+            WorkspaceSection.Todos -> listOf(cn.pxyb.mycontrol.ui.DataSection.Todos)
+            WorkspaceSection.Today -> listOf(cn.pxyb.mycontrol.ui.DataSection.Campus, cn.pxyb.mycontrol.ui.DataSection.Todos, cn.pxyb.mycontrol.ui.DataSection.Resources)
+        }.mapNotNull { state.sectionLoadStates[it] }
+    }
+    val refreshing = remember(sections) { sections.any { it.refreshing } }
+    val sectionError = remember(sections) { sections.mapNotNull { it.error }.firstOrNull() }
+    val cachedAtMillis = remember(sections) { sections.filter { it.fromCache }.mapNotNull { it.cachedAtMillis }.minOrNull() }
     LaunchedEffect(workspaceSection) {
         onSectionChange(visibleDestination)
         if (workspaceSection == WorkspaceSection.Today) onRefreshAgenda()

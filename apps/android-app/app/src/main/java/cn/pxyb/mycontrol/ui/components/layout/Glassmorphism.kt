@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import cn.pxyb.mycontrol.ui.theme.isAppInDarkTheme
+import cn.pxyb.mycontrol.ui.theme.isReduceMotionEnabled
 
 // ------------------------------------------------------------------------------------------------
 // 毛玻璃拟态（Glassmorphism）共享组件
@@ -84,6 +85,20 @@ fun Modifier.auroraBackdrop(dark: Boolean): Modifier = composed {
  * 严格契合极光毛玻璃语言：使用半透明高光渐变带在卡片轮廓上平滑掠过，暗色与亮色自适应。
  */
 fun Modifier.glassShimmer(dark: Boolean): Modifier = this.composed {
+    val reduceMotion = isReduceMotionEnabled()
+    val baseAlpha = if (dark) 0.03f else 0.08f
+    val highlightAlpha = if (dark) 0.16f else 0.28f
+    val highlightColor = if (dark) ColorTokens.ShimmerHighlightDark else ColorTokens.AppSurfaceLight
+
+    if (reduceMotion) {
+        return@composed drawWithCache {
+            val staticColor = highlightColor.copy(alpha = (baseAlpha + highlightAlpha) * 0.5f)
+            onDrawBehind {
+                drawRect(color = staticColor, size = size)
+            }
+        }
+    }
+
     val transition = rememberInfiniteTransition(label = "glassShimmerTransition")
     val progress by transition.animateFloat(
         initialValue = -1f,
@@ -94,10 +109,6 @@ fun Modifier.glassShimmer(dark: Boolean): Modifier = this.composed {
         ),
         label = "glassShimmerProgress",
     )
-
-    val baseAlpha = if (dark) 0.03f else 0.08f
-    val highlightAlpha = if (dark) 0.16f else 0.28f
-    val highlightColor = if (dark) ColorTokens.ShimmerHighlightDark else ColorTokens.AppSurfaceLight
 
     drawWithCache {
         val width = size.width

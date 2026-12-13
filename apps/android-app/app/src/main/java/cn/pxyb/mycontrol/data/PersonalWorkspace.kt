@@ -606,7 +606,7 @@ data class QuickScenePreference(
 )
 
 class PersonalWorkspaceStore(context: Context) {
-    private val preferences = context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+    private val preferences = context.applicationContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
     private val codec = EncryptedPreferenceCodec(preferences, KEY_ALIAS)
     @Volatile private var accountScope: String? = null
 
@@ -614,23 +614,25 @@ class PersonalWorkspaceStore(context: Context) {
         accountScope = accountStorageScope(username)
     }
 
-    fun readReservationDirectory(): CampusReservationDirectory? = scopedKey(KEY_RESERVATION_DIRECTORY)
-        ?.let(codec::read)
-        ?.let(::parseObject)
-        ?.let { json ->
-            CampusReservationDirectory(
-                spaces = json.optJSONArray("spaces").objects().mapNotNull { room ->
-                    val id = room.optInt("id")
-                    val name = room.optString("name")
-                    if (id > 0 && name.isNotBlank()) room.toCampusReservationSpace() else null
-                },
-                savedAtMillis = json.optLong("savedAtMillis"),
-            )
-        }
+    fun readReservationDirectory(): CampusReservationDirectory? = synchronized(storeLock) {
+        scopedKey(KEY_RESERVATION_DIRECTORY)
+            ?.let(codec::read)
+            ?.let(::parseObject)
+            ?.let { json ->
+                CampusReservationDirectory(
+                    spaces = json.optJSONArray("spaces").objects().mapNotNull { room ->
+                        val id = room.optInt("id")
+                        val name = room.optString("name")
+                        if (id > 0 && name.isNotBlank()) room.toCampusReservationSpace() else null
+                    },
+                    savedAtMillis = json.optLong("savedAtMillis"),
+                )
+            }
+    }
 
-    fun writeReservationDirectory(spaces: List<CampusReservationSpace>) {
-        if (spaces.isEmpty()) return
-        val key = scopedKey(KEY_RESERVATION_DIRECTORY) ?: return
+    fun writeReservationDirectory(spaces: List<CampusReservationSpace>) = synchronized(storeLock) {
+        if (spaces.isEmpty()) return@synchronized
+        val key = scopedKey(KEY_RESERVATION_DIRECTORY) ?: return@synchronized
         val json = JSONObject()
             .put("savedAtMillis", System.currentTimeMillis())
             .put("spaces", JSONArray().apply {
@@ -639,41 +641,48 @@ class PersonalWorkspaceStore(context: Context) {
         codec.write(key, json.toString())
     }
 
-    fun readReservationDrafts(): List<CampusAutoReservationTask> = scopedKey(KEY_RESERVATION_DRAFTS)
-        ?.let(codec::read)
-        ?.let(::parseArray)
-        .objects()
-        .map { json ->
-            json.toCampusAutoReservationTask().copy(
-                enabled = false,
-                isLocalDraft = true,
-                status = "draft",
-                statusText = "待选房草稿",
-            )
-        }
+    fun readReservationDrafts(): List<CampusAutoReservationTask> = synchronized(storeLock) {
+        scopedKey(KEY_RESERVATION_DRAFTS)
+            ?.let(codec::read)
+            ?.let(::parseArray)
+            .objects()
+            .map { json ->
+                json.toCampusAutoReservationTask().copy(
+                    enabled = false,
+                    isLocalDraft = true,
+                    status = "draft",
+                    statusText = "待选房草稿",
+                )
+            }
+    }
 
-    fun writeReservationDrafts(drafts: List<CampusAutoReservationTask>) {
-        val key = scopedKey(KEY_RESERVATION_DRAFTS) ?: return
+    fun writeReservationDrafts(drafts: List<CampusAutoReservationTask>) = synchronized(storeLock) {
+        val key = scopedKey(KEY_RESERVATION_DRAFTS) ?: return@synchronized
         codec.write(key, JSONArray().apply {
             drafts.forEach { put(it.copy(enabled = false).toJson().put("id", it.id)) }
         }.toString())
     }
 
-    fun readTodoSnapshot(): TodoSnapshot = scopedKey(KEY_TODOS)?.let { key -> codec.read(key) }
-        ?.let(::parseObject)
-        ?.toTodoSnapshot()
-        ?: TodoSnapshot()
-
-    fun writeTodoSnapshot(snapshot: TodoSnapshot) {
-        scopedKey(KEY_TODOS)?.let { key -> codec.write(key, snapshot.toJson().toString()) }
+    fun readTodoSnapshot(): TodoSnapshot = synchronized(storeLock) {
+        scopedKey(KEY_TODOS)?.let { key -> codec.read(key) }
+            ?.let(::parseObject)
+            ?.toTodoSnapshot()
+            ?: TodoSnapshot()
     }
 
-    fun readPendingTodoMutations(): List<TodoMutation> = scopedKey(KEY_TODO_QUEUE)?.let { key -> codec.read(key) }
-        ?.let(::parseArray)
-        .objects()
-        .mapNotNull(JSONObject::toTodoMutation)
+    fun writeTodoSnapshot(snapshot: TodoSnapshot) = synchronized(storeLock) {
+        scopedKey(KEY_TODOS)?.let { key -> codec.write(key, snapshot.toJson().toString()) }
+        Unit
+    }
 
-    fun commitTodoChanges(snapshot: TodoSnapshot, pending: List<TodoMutation>) {
+    fun readPendingTodoMutations(): List<TodoMutation> = synchronized(storeLock) {
+        scopedKey(KEY_TODO_QUEUE)?.let { key -> codec.read(key) }
+            ?.let(::parseArray)
+            .objects()
+            .mapNotNull(JSONObject::toTodoMutation)
+    }
+
+    fun commitTodoChanges(snapshot: TodoSnapshot, pending: List<TodoMutation>) = synchronized(storeLock) {
         val snapshotKey = scopedKey(KEY_TODOS)
         val queueKey = scopedKey(KEY_TODO_QUEUE)
         check(snapshotKey != null && queueKey != null) { "当前账号不可用，无法保存待办。" }
@@ -683,7 +692,7 @@ class PersonalWorkspaceStore(context: Context) {
         }
     }
 
-    fun readAlerts(): List<AppAlertRecord> {
+    fun readAlerts(): List<AppAlertRecord> = synchronized(storeLock) {
         val raw = scopedKey(KEY_ALERTS)?.let { key -> codec.read(key) }
             ?.let(::parseArray)
             .objects()
@@ -694,43 +703,46 @@ class PersonalWorkspaceStore(context: Context) {
         if (cleaned.size != raw.size) {
             writeAlerts(cleaned)
         }
-        return cleaned
+        cleaned
     }
 
-    fun writeAlerts(alerts: List<AppAlertRecord>) {
+    fun writeAlerts(alerts: List<AppAlertRecord>) = synchronized(storeLock) {
         scopedKey(KEY_ALERTS)?.let { key ->
             codec.write(key, JSONArray().apply { alerts.sortedByDescending(AppAlertRecord::createdAt).take(MAX_ALERTS).forEach { put(it.toJson()) } }.toString())
         }
+        Unit
     }
 
-    fun appendAlerts(alerts: List<AppAlertRecord>) {
-        if (alerts.isEmpty()) return
+    fun appendAlerts(alerts: List<AppAlertRecord>) = synchronized(storeLock) {
+        if (alerts.isEmpty()) return@synchronized
         val existing = readAlerts().associateBy(AppAlertRecord::id).toMutableMap()
         alerts.forEach { existing[it.id] = it }
         writeAlerts(existing.values.toList())
     }
 
-    fun readAlertPreferences(): AlertPreferences = AlertPreferences(
-        quietHoursEnabled = scopedKey(KEY_QUIET_ENABLED)?.let { preferences.getBoolean(it, false) } ?: false,
-        quietStartHour = scopedKey(KEY_QUIET_START)?.let { preferences.getInt(it, 22) }?.coerceIn(0, 23) ?: 22,
-        quietEndHour = scopedKey(KEY_QUIET_END)?.let { preferences.getInt(it, 7) }?.coerceIn(0, 23) ?: 7,
-        dailyBriefEnabled = scopedKey(KEY_DAILY_BRIEF_ENABLED)?.let { preferences.getBoolean(it, true) } ?: true,
-        morningBriefHour = scopedKey(KEY_MORNING_BRIEF_HOUR)?.let { preferences.getInt(it, 7) }?.coerceIn(0, 23) ?: 7,
-        eveningBriefHour = scopedKey(KEY_EVENING_BRIEF_HOUR)?.let { preferences.getInt(it, 21) }?.coerceIn(0, 23) ?: 21,
-        classFocusEnabled = scopedKey(KEY_CLASS_FOCUS_ENABLED)?.let { preferences.getBoolean(it, false) } ?: false,
-        severityFilter = scopedKey(KEY_SEVERITY_FILTER)?.let { preferences.getString(it, "all") } ?: "all",
-        incidentAlerts = scopedKey(KEY_INCIDENT_ALERTS)?.let { preferences.getBoolean(it, true) } ?: true,
-        iotAlerts = scopedKey(KEY_IOT_ALERTS)?.let { preferences.getBoolean(it, true) } ?: true,
-        campusAlerts = scopedKey(KEY_CAMPUS_ALERTS)?.let { preferences.getBoolean(it, true) } ?: true,
-        backupAlerts = scopedKey(KEY_BACKUP_ALERTS)?.let { preferences.getBoolean(it, true) } ?: true,
-        courseReminderMinutes = normalizeCourseReminderMinutes(
-            scopedKey(KEY_COURSE_REMINDER_MINUTES)?.let { preferences.getInt(it, COURSE_REMINDER_DEFAULT_MINUTES) }
-                ?: COURSE_REMINDER_DEFAULT_MINUTES,
-        ),
-    )
+    fun readAlertPreferences(): AlertPreferences = synchronized(storeLock) {
+        AlertPreferences(
+            quietHoursEnabled = scopedKey(KEY_QUIET_ENABLED)?.let { preferences.getBoolean(it, false) } ?: false,
+            quietStartHour = scopedKey(KEY_QUIET_START)?.let { preferences.getInt(it, 22) }?.coerceIn(0, 23) ?: 22,
+            quietEndHour = scopedKey(KEY_QUIET_END)?.let { preferences.getInt(it, 7) }?.coerceIn(0, 23) ?: 7,
+            dailyBriefEnabled = scopedKey(KEY_DAILY_BRIEF_ENABLED)?.let { preferences.getBoolean(it, true) } ?: true,
+            morningBriefHour = scopedKey(KEY_MORNING_BRIEF_HOUR)?.let { preferences.getInt(it, 7) }?.coerceIn(0, 23) ?: 7,
+            eveningBriefHour = scopedKey(KEY_EVENING_BRIEF_HOUR)?.let { preferences.getInt(it, 21) }?.coerceIn(0, 23) ?: 21,
+            classFocusEnabled = scopedKey(KEY_CLASS_FOCUS_ENABLED)?.let { preferences.getBoolean(it, false) } ?: false,
+            severityFilter = scopedKey(KEY_SEVERITY_FILTER)?.let { preferences.getString(it, "all") } ?: "all",
+            incidentAlerts = scopedKey(KEY_INCIDENT_ALERTS)?.let { preferences.getBoolean(it, true) } ?: true,
+            iotAlerts = scopedKey(KEY_IOT_ALERTS)?.let { preferences.getBoolean(it, true) } ?: true,
+            campusAlerts = scopedKey(KEY_CAMPUS_ALERTS)?.let { preferences.getBoolean(it, true) } ?: true,
+            backupAlerts = scopedKey(KEY_BACKUP_ALERTS)?.let { preferences.getBoolean(it, true) } ?: true,
+            courseReminderMinutes = normalizeCourseReminderMinutes(
+                scopedKey(KEY_COURSE_REMINDER_MINUTES)?.let { preferences.getInt(it, COURSE_REMINDER_DEFAULT_MINUTES) }
+                    ?: COURSE_REMINDER_DEFAULT_MINUTES,
+            ),
+        )
+    }
 
-    fun writeAlertPreferences(value: AlertPreferences) {
-        val scope = accountScope ?: return
+    fun writeAlertPreferences(value: AlertPreferences) = synchronized(storeLock) {
+        val scope = accountScope ?: return@synchronized
         preferences.edit()
             .putBoolean("account_${scope}_$KEY_QUIET_ENABLED", value.quietHoursEnabled)
             .putInt("account_${scope}_$KEY_QUIET_START", value.quietStartHour.coerceIn(0, 23))
@@ -748,41 +760,49 @@ class PersonalWorkspaceStore(context: Context) {
             .apply()
     }
 
-    fun readAssistantSnapshot(): PersonalAssistantSnapshot? = scopedKey(KEY_ASSISTANT_SNAPSHOT)
-        ?.let(codec::read)
-        ?.let(::parseObject)
-        ?.toAssistantSnapshot()
-
-    fun writeAssistantSnapshot(snapshot: PersonalAssistantSnapshot) {
-        scopedKey(KEY_ASSISTANT_SNAPSHOT)?.let { key -> codec.write(key, snapshot.toJson().toString()) }
+    fun readAssistantSnapshot(): PersonalAssistantSnapshot? = synchronized(storeLock) {
+        scopedKey(KEY_ASSISTANT_SNAPSHOT)
+            ?.let(codec::read)
+            ?.let(::parseObject)
+            ?.toAssistantSnapshot()
     }
 
-    fun readNotificationMutations(): List<NotificationMutation> = scopedKey(KEY_NOTIFICATION_QUEUE)
-        ?.let(codec::read)
-        ?.let(::parseArray)
-        .objects()
-        .mapNotNull(JSONObject::toNotificationMutation)
+    fun writeAssistantSnapshot(snapshot: PersonalAssistantSnapshot) = synchronized(storeLock) {
+        scopedKey(KEY_ASSISTANT_SNAPSHOT)?.let { key -> codec.write(key, snapshot.toJson().toString()) }
+        Unit
+    }
 
-    fun writeNotificationMutations(mutations: List<NotificationMutation>) {
+    fun readNotificationMutations(): List<NotificationMutation> = synchronized(storeLock) {
+        scopedKey(KEY_NOTIFICATION_QUEUE)
+            ?.let(codec::read)
+            ?.let(::parseArray)
+            .objects()
+            .mapNotNull(JSONObject::toNotificationMutation)
+    }
+
+    fun writeNotificationMutations(mutations: List<NotificationMutation>) = synchronized(storeLock) {
         scopedKey(KEY_NOTIFICATION_QUEUE)?.let { key ->
             codec.write(
                 key,
                 JSONArray().apply { mutations.takeLast(MAX_PENDING_MUTATIONS).forEach { put(it.toJson()) } }.toString(),
             )
         }
+        Unit
     }
 
-    fun readQuickScene(): QuickScenePreference? = scopedKey(KEY_QUICK_SCENE)
-        ?.let(codec::read)
-        ?.let(::parseObject)
-        ?.let { json ->
-            val id = json.optString("sceneId").trim()
-            val name = json.optString("sceneName").trim()
-            if (id.isBlank() || name.isBlank()) null else QuickScenePreference(id, name)
-        }
+    fun readQuickScene(): QuickScenePreference? = synchronized(storeLock) {
+        scopedKey(KEY_QUICK_SCENE)
+            ?.let(codec::read)
+            ?.let(::parseObject)
+            ?.let { json ->
+                val id = json.optString("sceneId").trim()
+                val name = json.optString("sceneName").trim()
+                if (id.isBlank() || name.isBlank()) null else QuickScenePreference(id, name)
+            }
+    }
 
-    fun writeQuickScene(value: QuickScenePreference?) {
-        val key = scopedKey(KEY_QUICK_SCENE) ?: return
+    fun writeQuickScene(value: QuickScenePreference?) = synchronized(storeLock) {
+        val key = scopedKey(KEY_QUICK_SCENE) ?: return@synchronized
         if (value == null) {
             preferences.edit().remove(key).apply()
         } else {
@@ -790,10 +810,10 @@ class PersonalWorkspaceStore(context: Context) {
         }
     }
 
-    fun sizeInBytes(): Long {
-        val scope = accountScope ?: return 0L
+    fun sizeInBytes(): Long = synchronized(storeLock) {
+        val scope = accountScope ?: return@synchronized 0L
         val prefix = "account_${scope}_"
-        return preferences.all.entries
+        preferences.all.entries
             .filter { it.key.startsWith(prefix) }
             .sumOf { (_, value) ->
                 when (value) {
@@ -806,8 +826,8 @@ class PersonalWorkspaceStore(context: Context) {
             }
     }
 
-    fun clearAccountData(preservePendingTodos: Boolean = false) {
-        val scope = accountScope ?: return
+    fun clearAccountData(preservePendingTodos: Boolean = false) = synchronized(storeLock) {
+        val scope = accountScope ?: return@synchronized
         val prefix = "account_${scope}_"
         // 未同步的待办和预约草稿仍属于原账号，重新登录前不能当作可丢弃缓存删除。
         val retainedKeys = if (preservePendingTodos) {
@@ -829,6 +849,7 @@ class PersonalWorkspaceStore(context: Context) {
     private fun scopedKey(base: String): String? = accountScope?.let { "account_${it}_$base" }
 
     private companion object {
+        val storeLock = Any()
         const val PREFERENCES_NAME = "personal_workspace"
         const val KEY_ALIAS = "my_control_personal_workspace_v1"
         const val KEY_TODOS = "todos"

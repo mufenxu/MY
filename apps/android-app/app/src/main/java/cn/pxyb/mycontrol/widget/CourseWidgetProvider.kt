@@ -18,6 +18,10 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Date
 import cn.pxyb.mycontrol.util.DateTimeUtils
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
  * 本学期周课表桌面组件：显示当前周次课表，突出当前星期。
@@ -26,7 +30,17 @@ import cn.pxyb.mycontrol.util.DateTimeUtils
  */
 class CourseWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, widgetIds: IntArray) {
-        widgetIds.forEach { manager.updateAppWidget(it, buildViews(context)) }
+        val pendingResult = goAsync()
+        val appContext = context.applicationContext
+        val ids = widgetIds.copyOf()
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try {
+                val views = buildViews(appContext)
+                ids.forEach { manager.updateAppWidget(it, views) }
+            } finally {
+                pendingResult.finish()
+            }
+        }
     }
 
     companion object {

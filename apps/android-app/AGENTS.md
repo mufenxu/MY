@@ -63,6 +63,9 @@
   - `PullToRefresh` 下拉刷新超过临界刻度：触发 `AppHaptics.refreshSnap(haptics)`；
   - 危险操作（如删除、强制同步、权限确认）：触发 `AppHaptics.heavy(haptics)`。
   - 列表滑动操作（`AppSwipeActions`）滑过触发阈值时给一次反馈：普通操作 `tick`，标记为 `danger` 的操作（如归档）`heavy`；未过阈值松手不触发。
+- **系统减弱动效与省电降级**：
+  - 遵循系统 `Settings.Global.ANIMATOR_DURATION_SCALE == 0f`（通过 `isReduceMotionEnabled()` 统一读取）：开启减弱动效时，底栏指示器、微交互等降级为瞬时切换；
+  - `NavigationGlass` 在系统减弱动效或省电模式（`PowerManager.isPowerSaveMode`）下自动跳过 GPU `lens/blur` Shader，降级为轻量半透明实色表面，保障中低端机帧率与续航。
 
 ## 5. 组件与视觉令牌（唯一来源）
 
@@ -135,8 +138,12 @@
 
 ## 8. 隐私安全与系统集成 (Security & System)
 
-- **多任务后台防窥屏 (FLAG_SECURE)**：
-  - `MainActivity` 在 `onPause` 时自动追加 `FLAG_SECURE`，在用户切入 Recent Apps 多任务界面或分屏预览时遮蔽缩略图，防止临时录屏或系统截屏泄露凭据密码；`onResume` 前台恢复时自动解除，保障用户正常截屏与使用。
+- **多任务后台防窥屏与悬浮窗兼容**：
+  - API 33+ 优先调用 `Activity.setRecentsScreenshotEnabled(false)` 实现系统级多任务缩略图遮蔽；API 32 及以下在非分屏状态下由 `onPause` 追加 `FLAG_SECURE`、`onResume` 解除，避免破坏分屏预览与前台正常截屏；
+  - 触摸劫持防护（`dispatchTouchEvent`）仅拦截完全遮挡（`FLAG_WINDOW_IS_OBSCURED`）并给出防抖提示，放行国产系统悬浮球/小窗产生的部分遮挡（`FLAG_WINDOW_IS_PARTIALLY_OBSCURED`）。
+- **内置浏览器凭据安全与协议拦截**：
+  - 外链自动登录密码与初始 Cookie 必须经一次性内存暂存盒 `WebLaunchSecretStore`（5 分钟 TTL、取出即销毁）通过令牌交接，严禁明文写入 `Intent` Bundle；
+  - `PlatformWebActivity` 的 `shouldOverrideUrlLoading` 必须拦截 `file/content/intent/javascript/data/blob/about` 等危险 Scheme，外部跳链一律附加 `CATEGORY_BROWSABLE`；系统返回使用 `BackHandler(enabled = canGoBack)` 保障 Android 14+ 预测性返回手势。
 - **路由与返回转场**：
   - 主标签切换仅交叠淡化；二级路由采用 `slideInVertically` / `slideOutVertically` 短距离轻抬与淡入淡出，返回使用相反方向，时长统一取自 `MotionTokens`。保留导航栈与系统返回行为，不缩放整页。
 
@@ -152,7 +159,13 @@
 - **严禁混用状态跳转与路由栈**：二级路由必须登记在 `parentTabForSubScreen`。
 - **领域状态必须自带 StateHolder**：`AppUiState` 只保留跨界面共享的会话与导航字段；单一业务域的数据、加载标记与忙碌标记放进 `ui/feature/<域>/` 下继承 `FeatureStateHolder` 的状态类，界面订阅该域的 `xxxState`，不要从大状态里读平铺字段。新增或迁移领域时照 `GitHubProjectsStateHolder` 的写法：私有 `mutableState`、`loadXxx()` 带 `canRequest` 守卫、失败经 `handleRequestFailure` 触发会话失效、`clearPendingState` 复位忙碌标记。领域状态搬出 `AppUiState` 后，界面投影改为显式接收该域状态（`toXxxUiState(domain: XxxUiState)`），并在 `AppViewModel` 用带 `source` 参数的 `deriveState` 组合派生；不要再把领域字段拷回大状态做中转。
 - **用户可见文案保持规范中文**（保留产品名、标准代码或国际协议字段原样）。
-- **依赖组装统一走 `AppContainer`**（`AppContainer.kt`，2026-11 引入）：SessionStore、PlatformApi、各 Preferences/Store 等跨域共享组件只在容器创建一次，AppViewModel、MainActivity 从 `MyControlApplication.container` 获取，界面与 ViewModel 层不要再次 `new`。**后台组件是已知例外**：`OperationalSyncWorker`、`NotificationActionReceiver`、各提醒 Worker、磁贴服务与 `AuthenticatorViewModel` 目前各自创建 `SessionStore` / `PlatformApi`。这是安全的——会话锁、会话代次、已解锁凭据（`SessionStore` 伴生对象）和令牌刷新互斥锁（`PlatformHttpClient` 伴生对象）都是进程级共享；而 `PersonalWorkspaceStore`、`AlertNotifier`、`ResponseSnapshotStore` 带有按实例保存的"当前账号"，后台任务与前台共用同一实例反而可能互相改掉账号作用域。不要为了"统一"把这些后台组件改成取容器实例。带跨域回调 wiring 的 StateHolder/Controller 仍在 AppViewModel 组装——它们的回调绑定 AppViewModel 私有状态，不属于容器职责。不引入 Hilt/Koin：单 module 应用下手工容器性价比最高。
+- **依赖组装统一走 `AppContainer`**（`AppContainer.kt`，2026-11 引入）：SessionStore、PlatformApi、各 Preferences/Store 等跨域共享组件只在容器创建一次，AppViewModel、MainActivity、`AuthenticatorViewModel` 从 `MyControlApplication.container` 获取，界面与 ViewModel 层不要再次 `new`。**后台组件分工**：无实例账号作用域的 `SessionStore`、`ExpenseLedgerStore`、`PlatformApi` 可直接复用容器单例；带有按实例保存“当前账号”的 `PersonalWorkspaceStore`、`AlertNotifier` 仍按需独立实例化（内部已通过进程级静态锁保障并发安全），避免后台任务覆盖前台账号作用域。带跨域回调 wiring 的 StateHolder/Controller 仍在 AppViewModel 组装——它们的回调绑定 AppViewModel 私有状态，不属于容器职责。不引入 Hilt/Koin：单 module 应用下手工容器性价比最高。
+- **图片加载与本地大存储红线**：
+  - `MyControlApplication` 已实现 Coil 3 `SingletonImageLoader.Factory`（复用 `HttpClientProvider.client`、20% 内存缓存、64MB 磁盘缓存与 SVG 解码器）；列表图片统一使用 `AsyncImage` + 静态底图占位，禁止在列表项内使用 `SubcomposeAsyncImage`。
+  - **大体积二进制与缓存禁止写入 `SharedPreferences`**：响应快照（`ResponseSnapshotStore`）与待办原图（`TodoSourceStore`）统一采用应用私有目录按路径/ID 分片的原子加密文件（`.tmp` → `renameTo`）+ Keystore 缓存密钥句柄，严禁再向 `SharedPreferences` 写入大体积 JSON 或 Base64 图片。
+- **弱网韧性与后台合规**：
+  - `PlatformHttpClient` 仅对幂等 `GET`/`HEAD` 在瞬时网络错误或 `429`/`502`/`503`/`504` 时执行受控指数退避重试（每次重试重新签发 DPoP 防重放），并对同账号同路径并发 `GET` 执行在途请求合并；严禁对 `POST`/`PUT`/`DELETE` 自动重试。
+  - 桌面小组件 `onUpdate` 必须使用 `goAsync()` + IO 协程，快捷磁贴与通知监听服务严禁在主/回调线程执行磁盘或 Keystore IO；WorkManager 后台同步需限制重试次数与显式退避策略，大文件下载前需做磁盘可用空间预检。
 - **PlatformApi 收敛为纯网关**：业务方法按域拆到 `OperationsRepository`（运维域：overview/incidents/tasks/backup/ct8/diagnostics）、`CampusRepository`、`IotRepository` 等；新增接口先归域，不再往 PlatformApi 平铺方法。各域数据模型与解析函数就近放在对应 Repository 文件内（private 顶层函数），需要跨文件复用时才提升为 internal。
 - **平台会话与内置浏览器登录态必须解耦**：`SessionStore.clear()` 默认只清平台会话；只有「用户主动退出登录」和「换账号」才允许清 WebView 的 Cookie 与网页本地存储（`WebSessionStore.clear()`）。会话过期、401、refresh 失败、密钥损坏都属于同一账号内的会话重建，**严禁**顺手清浏览器数据，否则用户每次重登 App 都要把所有网站重输一遍。WebView 所在 Activity 的 `onPause()` 必须调用 `CookieManager.flush()`，否则进程被系统回收时未落盘的会话 Cookie 会丢。
 

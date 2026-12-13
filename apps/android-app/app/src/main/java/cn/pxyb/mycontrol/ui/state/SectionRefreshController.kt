@@ -84,7 +84,10 @@ internal class SectionRefreshController(
                         // 学校账号失效由弹窗统一接管，不再往顶部堆一条全局错误横幅。
                         onSchoolAccountRequired()
                     } else if (publishError) {
-                        mutableState.update { it.copy(error = "${SECTION_REFRESH_ERROR_PREFIX}：${error.message ?: "请稍后重试。"}") }
+                        val hasUsableData = cachedAt != null || mutableState.value.sectionLoadStates[section]?.updatedAtMillis != null
+                        if (mutableState.value.networkOnline || !hasUsableData) {
+                            mutableState.update { it.copy(error = "${SECTION_REFRESH_ERROR_PREFIX}：${error.message ?: "请稍后重试。"}") }
+                        }
                     }
                 } finally {
                     if (refreshJobs[section] === refreshJob) {

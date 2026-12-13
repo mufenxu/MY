@@ -64,7 +64,7 @@ fun MyControlApp(
     var startupUpdatePrompted by rememberSaveable { mutableStateOf(false) }
     var startupUpdateDialogVisible by rememberSaveable { mutableStateOf(false) }
     val state by viewModel.entryState.collectAsStateWithLifecycle()
-    val profileState by viewModel.profileState.collectAsStateWithLifecycle()
+    val appUpdate by viewModel.appUpdateState.collectAsStateWithLifecycle()
     // 首帧后挂载主内容，让数据加载与开屏入场重叠。
     LaunchedEffect(Unit) {
         androidx.compose.runtime.withFrameNanos { }
@@ -99,9 +99,9 @@ fun MyControlApp(
         }
     }
 
-    LaunchedEffect(destination, profileState.appUpdate.phase, startupUpdatePrompted, splashVisible) {
+    LaunchedEffect(destination, appUpdate.phase, startupUpdatePrompted, splashVisible) {
         if (destination == "app" && !splashVisible && shouldShowStartupUpdatePrompt(
-                profileState.appUpdate.phase,
+                appUpdate.phase,
                 isAuthenticated = true,
                 hasPrompted = startupUpdatePrompted,
             )
@@ -186,9 +186,9 @@ fun MyControlApp(
             )
         }
 
-        if (startupUpdateDialogVisible && profileState.appUpdate.info != null) {
+        if (startupUpdateDialogVisible && appUpdate.info != null) {
             StartupAppUpdateDialog(
-                state = profileState.appUpdate,
+                state = appUpdate,
                 onDownloadAndInstall = viewModel::downloadAndInstallAppUpdate,
                 onInstallDownloaded = viewModel::installDownloadedAppUpdate,
                 onRetry = viewModel::checkAppUpdatesSilently,

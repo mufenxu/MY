@@ -1,5 +1,6 @@
 package cn.pxyb.mycontrol.ui.feature.media
 
+import androidx.compose.runtime.Immutable
 import cn.pxyb.mycontrol.data.MediaDownloadHistoryEntry
 import cn.pxyb.mycontrol.data.MediaDownloadPreferences
 import cn.pxyb.mycontrol.data.MediaDownloadTarget
@@ -8,6 +9,7 @@ import cn.pxyb.mycontrol.ui.state.FeatureStateHolder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.update
 
+@Immutable
 data class MediaDownloadUiState(
     val account: String? = null,
     val shareText: String = "",

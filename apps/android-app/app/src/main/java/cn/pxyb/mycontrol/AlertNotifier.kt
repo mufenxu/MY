@@ -44,7 +44,8 @@ class AlertNotifier(context: Context) {
     @Volatile private var accountUsername: String? = null
 
     init {
-        setAccount(SessionStore(appContext).readActiveUsername())
+        val sessionStore = (appContext as? MyControlApplication)?.container?.sessionStore ?: SessionStore(appContext)
+        setAccount(sessionStore.readActiveUsername())
     }
 
     fun setAccount(username: String?) {
@@ -90,8 +91,8 @@ class AlertNotifier(context: Context) {
     }
 
     /** 记录服务端已投递的提醒命名空间，用于抑制本地重复提醒。 */
-    private fun markRemoteReminderSeen(category: String) {
-        val prefix = REMOTE_OWNED_REMINDER_PREFIXES.firstOrNull { category.startsWith(it, ignoreCase = true) } ?: return
+    private fun markRemoteReminderSeen(category: String) = synchronized(alertLock) {
+        val prefix = REMOTE_OWNED_REMINDER_PREFIXES.firstOrNull { category.startsWith(it, ignoreCase = true) } ?: return@synchronized
         val key = scopedKey(KEY_REMOTE_REMINDER_SEEN)
         val entries = preferences.getStringSet(key, emptySet()).orEmpty()
             .filterNot { it.substringBefore('|') == prefix }
@@ -101,9 +102,9 @@ class AlertNotifier(context: Context) {
     }
 
     /** 服务端在窗口期内已投递过该命名空间的提醒时，本地不再重复生成。 */
-    private fun handledRemotely(prefix: String, windowMillis: Long = REMOTE_REMINDER_WINDOW_MS): Boolean {
+    private fun handledRemotely(prefix: String, windowMillis: Long = REMOTE_REMINDER_WINDOW_MS): Boolean = synchronized(alertLock) {
         val now = System.currentTimeMillis()
-        return preferences.getStringSet(scopedKey(KEY_REMOTE_REMINDER_SEEN), emptySet()).orEmpty().any { entry ->
+        preferences.getStringSet(scopedKey(KEY_REMOTE_REMINDER_SEEN), emptySet()).orEmpty().any { entry ->
             if (entry.substringBefore('|') != prefix) return@any false
             val at = entry.substringAfter('|', "").toLongOrNull() ?: return@any false
             now - at in 0..windowMillis
@@ -242,7 +243,7 @@ class AlertNotifier(context: Context) {
     }
 
     fun notifyRecord(alert: AppAlertRecord): Boolean {
-        val sessionStore = SessionStore(appContext)
+        val sessionStore = (appContext as? MyControlApplication)?.container?.sessionStore ?: SessionStore(appContext)
         val session = sessionStore.captureRequestSession()
         if (accountScope == null || session.accountScope != accountScope) return false
         return sessionStore.withRequestSession(session) {
@@ -607,11 +608,11 @@ class AlertNotifier(context: Context) {
         )
     }
 
-    private fun markRemoteSeen(alertId: String) {
+    private fun markRemoteSeen(alertId: String) = synchronized(alertLock) {
         val legacySeen = preferences.getStringSet(scopedKey(KEY_SEEN_REMOTE), emptySet()).orEmpty().toMutableSet()
         val postedSeen = preferences.getStringSet(scopedKey(KEY_SEEN_REMOTE_POSTED), emptySet()).orEmpty().toMutableSet()
         val changed = legacySeen.add(alertId) or postedSeen.add(alertId)
-        if (!changed) return
+        if (!changed) return@synchronized
         preferences.edit()
             .putStringSet(scopedKey(KEY_SEEN_REMOTE), legacySeen.toList().takeLast(200).toSet())
             .putStringSet(scopedKey(KEY_SEEN_REMOTE_POSTED), postedSeen.toList().takeLast(200).toSet())
@@ -665,6 +666,7 @@ class AlertNotifier(context: Context) {
     }
 
     private companion object {
+        val alertLock = Any()
         const val PREFERENCES = "my_control_alerts"
         const val KEY_SEEN_INCIDENTS = "seen_incidents"
         const val KEY_SEEN_TASKS = "seen_tasks"
