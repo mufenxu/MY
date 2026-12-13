@@ -73,14 +73,14 @@ fun AppPanel(
     }
     val resolvedBorder = if (selected) BorderStroke(AppPanelSelectedBorderWidth, primary) else border
     Card(
-        modifier = Modifier
-            .clip(AppCardShape)
-            .then(modifier)
+        modifier = modifier
+            .fillMaxWidth()
             .then(if (selected) Modifier.semantics { this.selected = true } else Modifier)
             .then(
                 if (onClick != null) {
                     Modifier
                         .pressFeedback(interactionSource)
+                        .clip(AppCardShape)
                         .clickable(
                             enabled = enabled,
                             role = Role.Button,
@@ -91,8 +91,7 @@ fun AppPanel(
                 } else {
                     Modifier
                 }
-            )
-            .fillMaxWidth(),
+            ),
         shape = AppCardShape,
         colors = CardDefaults.cardColors(containerColor = resolvedContainer),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),

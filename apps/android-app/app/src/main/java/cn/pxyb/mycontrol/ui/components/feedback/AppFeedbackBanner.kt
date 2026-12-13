@@ -326,8 +326,8 @@ fun AppFeedbackBanner(
                         Box(
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
-                                .clip(CircleShape)
                                 .pressFeedback(closeInteraction, pressedScale = 0.90f)
+                                .clip(CircleShape)
                                 .clickable(
                                     interactionSource = closeInteraction,
                                     onClick = handleDismiss,

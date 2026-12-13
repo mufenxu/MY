@@ -4,22 +4,20 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
@@ -27,7 +25,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -199,6 +199,74 @@ private fun DrawScope.drawInnerRing(color: Color, radius: Float) {
     )
 }
 
+@Composable
+private fun AppPillButton(
+    text: String,
+    onClick: () -> Unit,
+    onHaptic: () -> Unit,
+    modifier: Modifier,
+    icon: ImageVector?,
+    enabled: Boolean,
+    loading: Boolean,
+    height: Dp,
+    shape: RoundedCornerShape,
+    compact: Boolean,
+    finish: ButtonFinish,
+    contentColor: Color,
+    disabledContainerColor: Color,
+    disabledContentColor: Color,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val lit = enabled || loading
+    val clickableEnabled = enabled && !loading
+    val resolvedContentColor = if (lit) contentColor else disabledContentColor
+
+    // 48dp 最小触控热区保留在视觉层之外；渐变底色、投影、顶光与按压水波纹挂在同一尺寸与圆角上，
+    // 避免 height < 48dp 时按压水波纹缩在按钮本体内部，或启用/禁用切换时视觉高度跳变。
+    CompositionLocalProvider(LocalContentColor provides resolvedContentColor) {
+        Box(
+            modifier = modifier
+                .minimumInteractiveComponentSize()
+                .widthIn(min = ButtonDefaults.MinWidth)
+                .heightIn(min = height)
+                .pressFeedback(interactionSource, pressedScale = AppButtonPressedScale)
+                .then(
+                    if (lit) {
+                        Modifier.appButtonFinish(shape, interactionSource, finish)
+                    } else {
+                        Modifier
+                            .clip(shape)
+                            .background(disabledContainerColor)
+                    },
+                )
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = ripple(),
+                    enabled = clickableEnabled,
+                    role = Role.Button,
+                    onClick = {
+                        onHaptic()
+                        onClick()
+                    },
+                )
+                .semantics { if (loading) stateDescription = "处理中" }
+                .padding(horizontal = 20.dp, vertical = 4.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            AppButtonContent(
+                text = text,
+                icon = icon,
+                loading = loading,
+                style = if (compact) {
+                    MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold)
+                } else {
+                    MaterialTheme.typography.labelLarge
+                },
+            )
+        }
+    }
+}
+
 /** 主操作使用主题强调色：浅色蓝底白字，深色浅蓝底深字，表面为柔光平面配方。 */
 @Composable
 fun AppButton(
@@ -213,48 +281,22 @@ fun AppButton(
     compact: Boolean = false,
 ) {
     val haptics = LocalHapticFeedback.current
-    val interactionSource = remember { MutableInteractionSource() }
-
-    val primary = MaterialTheme.colorScheme.primary
-    val contentColor = MaterialTheme.colorScheme.onPrimary
-    val lit = enabled || loading
-    Button(
-        onClick = {
-            AppHaptics.tick(haptics)
-            onClick()
-        },
-        modifier = modifier
-            .minimumInteractiveComponentSize()
-            .heightIn(min = height)
-            .pressFeedback(interactionSource, pressedScale = AppButtonPressedScale)
-            .then(
-                if (lit) Modifier.appButtonFinish(shape, interactionSource, primaryFinish(primary)) else Modifier,
-            )
-            .semantics { if (loading) stateDescription = "处理中" },
-        interactionSource = interactionSource,
-        enabled = enabled && !loading,
+    AppPillButton(
+        text = text,
+        onClick = onClick,
+        onHaptic = { AppHaptics.tick(haptics) },
+        modifier = modifier,
+        icon = icon,
+        enabled = enabled,
+        loading = loading,
+        height = height,
         shape = shape,
-        elevation = ButtonDefaults.buttonElevation(
-            defaultElevation = 0.dp,
-            pressedElevation = 0.dp,
-            focusedElevation = 0.dp,
-            hoveredElevation = 0.dp,
-            disabledElevation = 0.dp,
-        ),
-        colors = ButtonDefaults.buttonColors(
-            // 表面由 appButtonFinish 绘制，按钮自身只在不可用时铺禁用底色。
-            containerColor = if (lit) Color.Transparent else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
-            contentColor = contentColor,
-            disabledContainerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
-            disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
-        ),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp),
-    ) {
-        AppButtonContent(
-            text, icon, loading,
-            if (compact) MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold) else MaterialTheme.typography.labelLarge,
-        )
-    }
+        compact = compact,
+        finish = primaryFinish(MaterialTheme.colorScheme.primary),
+        contentColor = MaterialTheme.colorScheme.onPrimary,
+        disabledContainerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
+        disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+    )
 }
 
 /** 中性柔光次要操作：微渐变灰底 + 发丝描边 + 1dp 中性影，与主按钮形成明确权重。 */
@@ -271,43 +313,22 @@ fun AppSecondaryButton(
     compact: Boolean = false,
 ) {
     val haptics = LocalHapticFeedback.current
-    val interactionSource = remember { MutableInteractionSource() }
-
-    val lit = enabled || loading
-    Button(
-        onClick = {
-            AppHaptics.tick(haptics)
-            onClick()
-        },
-        modifier = modifier
-            .minimumInteractiveComponentSize()
-            .heightIn(min = height)
-            .pressFeedback(interactionSource, pressedScale = AppButtonPressedScale)
-            .then(
-                if (lit) {
-                    Modifier.appButtonFinish(shape, interactionSource, secondaryFinish(MaterialTheme.colorScheme.surfaceContainerHigh))
-                } else {
-                    Modifier
-                },
-            )
-            .semantics { if (loading) stateDescription = "处理中" },
-        interactionSource = interactionSource,
-        enabled = enabled && !loading,
+    AppPillButton(
+        text = text,
+        onClick = onClick,
+        onHaptic = { AppHaptics.tick(haptics) },
+        modifier = modifier,
+        icon = icon,
+        enabled = enabled,
+        loading = loading,
+        height = height,
         shape = shape,
-        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = if (lit) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerLow,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
-        ),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp),
-    ) {
-        AppButtonContent(
-            text, icon, loading,
-            if (compact) MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold) else MaterialTheme.typography.labelLarge,
-        )
-    }
+        compact = compact,
+        finish = secondaryFinish(MaterialTheme.colorScheme.surfaceContainerHigh),
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
+    )
 }
 
 /**
@@ -341,6 +362,7 @@ fun AppTextAction(
         modifier = modifier
             .minimumInteractiveComponentSize()
             .heightIn(min = 36.dp)
+            .pressFeedback(interactionSource, pressedScale = 0.96f)
             .clip(RoundedCornerShape(12.dp))
             .clickable(
                 interactionSource = interactionSource,
@@ -352,7 +374,6 @@ fun AppTextAction(
                     onClick()
                 },
             )
-            .pressFeedback(interactionSource, pressedScale = 0.96f)
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -393,40 +414,22 @@ fun AppDangerButton(
     compact: Boolean = false,
 ) {
     val haptics = LocalHapticFeedback.current
-    val interactionSource = remember { MutableInteractionSource() }
-
-    val error = MaterialTheme.colorScheme.error
-    val lit = enabled || loading
-    Button(
-        onClick = {
-            AppHaptics.heavy(haptics)
-            onClick()
-        },
-        modifier = modifier
-            .minimumInteractiveComponentSize()
-            .heightIn(min = height)
-            .pressFeedback(interactionSource, pressedScale = AppButtonPressedScale)
-            .then(
-                if (lit) Modifier.appButtonFinish(shape, interactionSource, dangerFinish(error)) else Modifier,
-            )
-            .semantics { if (loading) stateDescription = "处理中" },
-        interactionSource = interactionSource,
-        enabled = enabled && !loading,
+    AppPillButton(
+        text = text,
+        onClick = onClick,
+        onHaptic = { AppHaptics.heavy(haptics) },
+        modifier = modifier,
+        icon = icon,
+        enabled = enabled,
+        loading = loading,
+        height = height,
         shape = shape,
-        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = if (lit) Color.Transparent else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
-            contentColor = MaterialTheme.colorScheme.onError,
-            disabledContainerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
-            disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
-        ),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp),
-    ) {
-        AppButtonContent(
-            text, icon, loading,
-            if (compact) MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold) else MaterialTheme.typography.labelLarge,
-        )
-    }
+        compact = compact,
+        finish = dangerFinish(MaterialTheme.colorScheme.error),
+        contentColor = MaterialTheme.colorScheme.onError,
+        disabledContainerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
+        disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+    )
 }
 
 /**
@@ -446,25 +449,22 @@ fun AppInlineDangerButton(
 ) {
     val haptics = LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
+    val lit = enabled || loading
 
-    val bgColor = if (enabled || loading) ColorTokens.Red.container else MaterialTheme.colorScheme.surfaceContainerHigh
-    val contentColor = if (enabled || loading) ColorTokens.Red.foreground else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-    val borderColor = if (enabled || loading) ColorTokens.Red.border else MaterialTheme.colorScheme.outlineVariant
+    val bgColor = if (lit) ColorTokens.Red.container else MaterialTheme.colorScheme.surfaceContainerHigh
+    val contentColor = if (lit) ColorTokens.Red.foreground else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+    val borderColor = if (lit) ColorTokens.Red.border else MaterialTheme.colorScheme.outlineVariant
     // 与三级胶囊同源的顶部受光，只留一条细线，保持微胶囊的克制体量。
     val topLight = Color.White.copy(alpha = if (isAppInDarkTheme()) 0.08f else 0.70f)
 
+    // Surface(onClick) 内部自带 48dp 最小触控热区；顶光绘制在内部内容层，确保贴合微胶囊本体边缘。
     Surface(
         onClick = {
             AppHaptics.heavy(haptics)
             onClick()
         },
         modifier = modifier
-            .minimumInteractiveComponentSize()
             .pressFeedback(interactionSource, pressedScale = 0.96f)
-            .drawWithContent {
-                drawContent()
-                drawTopLight(topLight, size.minDimension / 2f)
-            }
             .semantics { if (loading) stateDescription = "处理中" },
         interactionSource = interactionSource,
         enabled = enabled && !loading,
@@ -474,7 +474,20 @@ fun AppInlineDangerButton(
         border = BorderStroke(0.6.dp, borderColor),
         shadowElevation = 0.dp,
     ) {
-        Box(Modifier.padding(horizontal = 11.dp, vertical = 5.dp)) {
+        Box(
+            Modifier
+                .then(
+                    if (lit) {
+                        Modifier.drawWithContent {
+                            drawContent()
+                            drawTopLight(topLight, size.minDimension / 2f)
+                        }
+                    } else {
+                        Modifier
+                    },
+                )
+                .padding(horizontal = 11.dp, vertical = 5.dp),
+        ) {
             AppButtonContent(
                 text, icon, loading,
                 MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),

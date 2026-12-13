@@ -527,10 +527,10 @@ private fun RegistryStepButton(icon: ImageVector, description: String, enabled: 
     Box(
         modifier = Modifier
             .size(34.dp)
+            .pressFeedback(interactionSource, pressedScale = 0.94f)
             .clip(shape)
             .background(container)
             .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant, shape)
-            .pressFeedback(interactionSource, pressedScale = 0.94f)
             .clickable(
                 enabled = enabled,
                 interactionSource = interactionSource,
