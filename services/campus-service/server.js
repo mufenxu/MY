@@ -3197,7 +3197,9 @@ const {
   librarySeatAutoTaskPublic,
   saveLibrarySeatAutoTask,
   runLibrarySeatAutoTask,
-  prepareLibrarySeatAutoTask
+  prepareLibrarySeatAutoTask,
+  prepareLibrarySeatAutoTaskLayout,
+  claimLibrarySeatAutoTaskExecution
 } = createReservationService({
   assertAllowedSchoolUrl,
   CAS_ORIGIN,
@@ -3320,6 +3322,8 @@ const {
   runLibrarySeatWaitlistTask,
   runLibrarySeatAutoTask,
   prepareLibrarySeatAutoTask,
+  prepareLibrarySeatAutoTaskLayout,
+  claimLibrarySeatAutoTaskExecution,
   isShuttingDown: () => shuttingDown,
   userContextStorage,
   withAcademicSessionLock

@@ -8,7 +8,12 @@ import { iterateTaskPages, mapWithConcurrency } from "../lib/bounded-concurrency
 import { cachedLibrarySeatToken } from "../lib/library-seat.js";
 import { buildLibrarySeatReminderPayload, librarySeatReminderPlan } from "../lib/library-seat-reminder.js";
 import { librarySeatWaitlistNextScanDelay, librarySeatWaitlistRunPlan } from "../lib/library-seat-waitlist.js";
-import { LIBRARY_SEAT_AUTO_TASK_PREWARM_MS, librarySeatAutoTaskRunAtMs, normalizeLibrarySeatAutoTaskInput } from "../lib/library-seat-auto-task.js";
+import {
+  LIBRARY_SEAT_AUTO_TASK_CLAIM_LEAD_MS,
+  LIBRARY_SEAT_AUTO_TASK_PREWARM_MS,
+  librarySeatAutoTaskRunAtMs,
+  normalizeLibrarySeatAutoTaskInput
+} from "../lib/library-seat-auto-task.js";
 import { randomUUID } from "node:crypto";
 
 export function groupAutoReservationTasksByUser(tasks = []) {
@@ -47,6 +52,8 @@ export function createBackgroundSchedulers({
   runLibrarySeatWaitlistTask,
   runLibrarySeatAutoTask,
   prepareLibrarySeatAutoTask,
+  prepareLibrarySeatAutoTaskLayout,
+  claimLibrarySeatAutoTaskExecution,
   isShuttingDown,
   userContextStorage,
   withAcademicSessionLock,
@@ -253,6 +260,7 @@ export function createBackgroundSchedulers({
     if (librarySeatAutoScanTimer) clearTimeout(librarySeatAutoScanTimer);
     for (const entry of librarySeatAutoTimers.values()) {
       clearTimeout(entry.prepareTimer);
+      clearTimeout(entry.claimTimer);
       clearTimeout(entry.runTimer);
     }
     librarySeatAutoTimers.clear();
@@ -924,7 +932,17 @@ export function createBackgroundSchedulers({
     }, delayMs);
   }
 
-  function wakeLibrarySeatAutoTaskScheduler() {
+  function wakeLibrarySeatAutoTaskScheduler(reason, taskId = "") {
+    if (taskId) {
+      const entry = librarySeatAutoTimers.get(String(taskId));
+      if (entry) {
+        entry.cancelled = true;
+        clearTimeout(entry.prepareTimer);
+        clearTimeout(entry.claimTimer);
+        clearTimeout(entry.runTimer);
+        librarySeatAutoTimers.delete(String(taskId));
+      }
+    }
     if (librarySeatAutoScanning) { librarySeatAutoRescan = true; return; }
     scheduleLibrarySeatAutoScan(0);
   }
@@ -945,15 +963,20 @@ export function createBackgroundSchedulers({
             || (task.run_lock_until && Date.parse(task.run_lock_until) > Date.now()))) continue;
           if (existing) {
             clearTimeout(existing.prepareTimer);
+            clearTimeout(existing.claimTimer);
             clearTimeout(existing.runTimer);
           }
-          const entry = { signature, task, prepareTimer: null, runTimer: null, preparing: null, finished: false };
+          const entry = { signature, task, prepareTimer: null, claimTimer: null, runTimer: null,
+            preparing: null, layoutPreparing: null, claiming: null, claimed: null, claimAttempted: false,
+            claimFailed: false, user: null, cancelled: false, finished: false };
           librarySeatAutoTimers.set(task.id, entry);
           const runAt = librarySeatAutoTaskRunAtMs(task);
-          const executeInContext = async (operation) => {
-            if (isShuttingDown() || librarySeatAutoTimers.get(task.id) !== entry) return;
-            const user = await repository.findUserById(task.user_id);
-            if (!user || user.disabled) return;
+          const executeInContext = async (operation, { refreshUser = false } = {}) => {
+            if (isShuttingDown() || entry.cancelled || librarySeatAutoTimers.get(task.id) !== entry) return null;
+            const user = !refreshUser && entry.user
+              ? entry.user : await repository.findUserById(task.user_id);
+            if (!user || user.disabled) return null;
+            entry.user = user;
             return userContextStorage.run({ requestId: "library-seat-auto-" + randomUUID(), user },
               () => operation(user));
           };
@@ -961,22 +984,60 @@ export function createBackgroundSchedulers({
           if (runDelay > 0) {
             entry.prepareTimer = setTimeout(() => {
               entry.prepareTimer = null;
-              entry.preparing = executeInContext(async (user) => {
+              const preparing = executeInContext(async (user) => {
                 await reloginSchoolSessionIfWanted({ message: "library seat auto task prewarm" });
-                return prepareLibrarySeatAutoTask(task, user);
+                return prepareLibrarySeatAutoTask(task, user, { topology: false });
+              }).then((prepared) => {
+                if (prepared && !entry.cancelled && !isShuttingDown()
+                  && librarySeatAutoTimers.get(task.id) === entry
+                  && typeof prepareLibrarySeatAutoTaskLayout === "function") {
+                  entry.layoutPreparing = executeInContext((user) => prepareLibrarySeatAutoTaskLayout(task, user))
+                    .catch((error) => logger.warn("library_seat_auto_layout_prewarm_failed", {
+                      taskId: task.id, code: error?.code || null
+                    }));
+                  trackBackgroundTask(() => entry.layoutPreparing);
+                }
+                return prepared;
               }).catch((error) => {
                 logger.warn("library_seat_auto_prewarm_failed", { taskId: task.id, code: error.code || null });
+                return null;
               });
-              trackBackgroundTask(() => entry.preparing);
+              entry.preparing = preparing;
+              trackBackgroundTask(() => preparing);
             }, Math.max(0, runDelay - LIBRARY_SEAT_AUTO_TASK_PREWARM_MS));
+          }
+          if (typeof claimLibrarySeatAutoTaskExecution === "function") {
+            entry.claimTimer = setTimeout(() => {
+              entry.claimTimer = null;
+              entry.claimAttempted = true;
+              entry.claiming = executeInContext(
+                (user) => claimLibrarySeatAutoTaskExecution(task, user, new Date()),
+                { refreshUser: true }
+              ).then((claimed) => {
+                entry.claimed = claimed || null;
+                return entry.claimed;
+              }).catch((error) => {
+                logger.warn("library_seat_auto_preclaim_failed", { taskId: task.id, code: error?.code || null });
+                entry.claimFailed = true;
+                entry.claimed = null;
+                return null;
+              });
+              trackBackgroundTask(() => entry.claiming);
+            }, Math.max(0, runDelay - LIBRARY_SEAT_AUTO_TASK_CLAIM_LEAD_MS));
           }
           entry.runTimer = setTimeout(() => {
             entry.runTimer = null;
             trackBackgroundTask(async () => {
               try {
+                if (entry.claiming) await entry.claiming;
                 await entry.preparing;
-                await executeInContext((user) => runLibrarySeatAutoTask(task, user, new Date(),
-                  { shouldStop: () => isShuttingDown() || librarySeatAutoTimers.get(task.id) !== entry }));
+                if (entry.cancelled || librarySeatAutoTimers.get(task.id) !== entry) return;
+                if (entry.claimAttempted && !entry.claimFailed && !entry.claimed) return;
+                const preclaimed = entry.claimed;
+                await executeInContext((user) => runLibrarySeatAutoTask(preclaimed?.task || task, user, new Date(), {
+                  preclaimed,
+                  shouldStop: () => isShuttingDown() || entry.cancelled || librarySeatAutoTimers.get(task.id) !== entry
+                }));
               } catch (error) {
                 logger.warn("library_seat_auto_run_failed", { taskId: task.id, code: error.code || null });
               } finally {

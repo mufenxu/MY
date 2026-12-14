@@ -45,10 +45,87 @@ test("prewarmed tasks submit at the deadline and persist their session only afte
   assert.equal(result.status, "success");
   assert.equal(result.seatId, "s8");
   assert.equal(result.timings.firstRequestDelayMs, 0);
+  assert.equal(result.timings.attemptLog.length, 1);
+  assert.equal(result.timings.attemptLog[0].seatLabel, "8");
+  assert.equal(result.timings.attemptLog[0].status, "success");
   assert.equal(fixture.saves(), 1);
   assert.deepEqual(fixture.calls.filter((call) => call.at >= Date.parse("2026-11-08T21:55:00+08:00")).map((call) => call.path),
     ["/jsq/static/frontApi/make/freeBook/s8/2026-11-09/540/660"]);
   assert.equal((await fixture.repository.getLibrarySeatAutoTask("user-1", fixture.task.id)).enabled, false);
+});
+
+test("a task claimed before the deadline does not claim the database again when execution starts", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: new Date("2026-11-08T21:54:15+08:00") });
+  const fixture = await seatAutoFixture(async () => ({ code: 200 }));
+  const originalClaim = fixture.repository.claimLibrarySeatAutoTask.bind(fixture.repository);
+  let claims = 0;
+  fixture.repository.claimLibrarySeatAutoTask = async (...args) => {
+    claims++;
+    return originalClaim(...args);
+  };
+  await fixture.service.prepareLibrarySeatAutoTask(fixture.task, { id: "user-1" });
+  const lease = await fixture.service.claimLibrarySeatAutoTaskExecution(
+    fixture.task,
+    { id: "user-1" },
+    new Date("2026-11-08T21:54:55+08:00")
+  );
+  assert.ok(lease);
+  assert.equal(claims, 1);
+  t.mock.timers.tick(45_000);
+  const result = await fixture.service.runLibrarySeatAutoTask(lease.task, { id: "user-1" }, new Date(), {
+    preclaimed: lease
+  });
+  assert.equal(result.status, "success");
+  assert.equal(claims, 1);
+  assert.equal(result.timings.claimedAt, lease.claimedAt);
+});
+
+test("a newly discovered free seat is submitted immediately instead of waiting for the retry interval", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: new Date("2026-11-08T21:54:15+08:00") });
+  const repository = new MemoryCampusRepository();
+  const task = { id: "auto-seat-fast", user_id: "user-1", enabled: true, status: "scheduled",
+    venue_id: "v1", venue_name: "图书馆", floor_id: "f1", floor_name: "二层",
+    date: "2026-11-09", start_minute: 540, end_minute: 660, seat_labels: [8],
+    run_date: "2026-11-08", run_minute: 1315 };
+  await repository.insertLibrarySeatAutoTask(task);
+  const bookings = [];
+  let areaQueries = 0;
+  const jar = { cookies: [], meta: { librarySeat: {
+    token: "fixture-session", expiresAt: new Date(Date.now() + 600_000).toISOString()
+  } } };
+  const service = createReservationService({ repository, currentUserId: () => "user-1",
+    logger: { info() {}, warn() {} }, nowIso: () => new Date().toISOString(),
+    readSessionJar: async () => structuredClone(jar), saveSessionJar: async () => {},
+    parseJsonLike: JSON.parse, readUpstreamText: (response) => response.text(),
+    fetchWithJar: async (url, options) => {
+      const path = new URL(url).pathname;
+      let data;
+      if (path.includes("findRoomDuration")) {
+        areaQueries++;
+        data = [{ id: "a1", name: "甲区", seatFree: areaQueries === 1 ? 0 : 1 }];
+      } else if (path.includes("querySeatLayout")) {
+        data = JSON.stringify({ objects: [{ seat: { id: "s8", label: "8" } }] });
+      } else if (path.includes("freeSeatIdsDuration")) {
+        data = [{ id: "s9", label: "9", status: "FREE" }];
+      } else if (path.includes("freeBook")) {
+        bookings.push(path.split("/freeBook/")[1].split("/")[0]);
+        const payload = bookings.length === 1
+          ? { code: 500, message: "座位已被预约" } : { code: 200 };
+        options.onDispatch?.();
+        return new Response(JSON.stringify(payload), { status: 200 });
+      } else {
+        throw new Error("unexpected school endpoint: " + path);
+      }
+      return new Response(JSON.stringify({ code: 200, data }), { status: 200 });
+    }
+  });
+  await service.prepareLibrarySeatAutoTask(task, { id: "user-1" });
+  t.mock.timers.tick(45_000);
+  const result = await service.runLibrarySeatAutoTask(task, { id: "user-1" }, new Date());
+  assert.equal(result.status, "success");
+  assert.equal(result.seatId, "s9");
+  assert.deepEqual(bookings, ["s8", "s9"]);
+  assert.equal(result.timings.attempts, 2);
 });
 
 test("a not-open response retries the preferred seat promptly instead of choosing a fallback", async (t) => {
@@ -90,17 +167,18 @@ test("capacity rejection does not record a request until the retry is dispatched
   assert.equal(bookings, 2);
 });
 
-test("disabling a running task stops fallback submissions within the same scan", async (t) => {
+test("in-memory cancellation stops fallback submissions within the same scan", async (t) => {
   t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: new Date("2026-11-08T21:54:15+08:00") });
   const submitted = [];
   const fixture = await seatAutoFixture(async (path) => {
     submitted.push(path);
-    await fixture.repository.updateLibrarySeatAutoTask("user-1", fixture.task.id, { enabled: false, run_owner: null }, new Date().toISOString());
     return { code: 500, message: "座位已被预约" };
   });
   await fixture.service.prepareLibrarySeatAutoTask(fixture.task, { id: "user-1" });
   t.mock.timers.tick(45_000);
-  const operation = fixture.service.runLibrarySeatAutoTask(fixture.task, { id: "user-1" }, new Date());
+  const operation = fixture.service.runLibrarySeatAutoTask(fixture.task, { id: "user-1" }, new Date(), {
+    shouldStop: () => submitted.length >= 1
+  });
   await new Promise(setImmediate);
   assert.equal(submitted.length, 1);
   const result = await operation;

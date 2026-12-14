@@ -2,8 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createLibrarySeatClient } from "../src/lib/library-seat.js";
 import {
+  LIBRARY_SEAT_AUTO_TASK_CANDIDATE_SWEEP_LIMIT,
   LIBRARY_SEAT_AUTO_TASK_DEFAULT_RUN_MINUTE,
-  LIBRARY_SEAT_AUTO_TASK_MAX_ATTEMPTS,
   LIBRARY_SEAT_AUTO_TASK_RETRY_WINDOW_MS,
   librarySeatAutoTaskNextRunDelay,
   librarySeatAutoTaskRunAtMs,
@@ -15,9 +15,9 @@ import {
   scanLibrarySeatAutoTask
 } from "../src/lib/library-seat-auto-task.js";
 
-function beijingNow(date, minute) {
+function beijingNow(date, minute, second = 0) {
   const [year, month, day] = date.split("-").map(Number);
-  return new Date(Date.UTC(year, month - 1, day, Math.floor(minute / 60), minute % 60, 0, 0) - 8 * 60 * 60 * 1000);
+  return new Date(Date.UTC(year, month - 1, day, Math.floor(minute / 60), minute % 60, second, 0) - 8 * 60 * 60 * 1000);
 }
 
 const baseInput = {
@@ -43,10 +43,18 @@ test("keeps an explicit run date and run time", () => {
   const result = normalizeLibrarySeatAutoTaskInput({
     ...baseInput,
     runDate: "2026-11-09",
-    runMinute: 7 * 60
+    runMinute: 7 * 60,
+    runSecond: 37
   });
   assert.equal(result.runDate, "2026-11-09");
   assert.equal(result.runMinute, 420);
+  assert.equal(result.runSecond, 37);
+});
+
+test("run time supports seconds and rejects an invalid second", () => {
+  const task = normalizeLibrarySeatAutoTaskInput({ ...baseInput, runMinute: 1315, runSecond: 37 });
+  assert.equal(librarySeatAutoTaskRunAtMs(task), beijingNow("2026-11-08", 1315, 37).getTime());
+  assert.throws(() => normalizeLibrarySeatAutoTaskInput({ ...baseInput, runSecond: 60 }), /运行秒数不正确/);
 });
 
 test("auto-task slots allow 30 minutes through 4 hours and reject anything outside", () => {
@@ -364,13 +372,11 @@ test("deadline wake-up does not add a fixed delay", () => {
   assert.equal(librarySeatAutoTaskNextRunDelay([task], now, { prewarmMs: 0 }), 200);
 });
 
-test("the retry window defaults to ten minutes and the attempt budget covers all of it", () => {
+test("the retry window defaults to ten minutes and one rapid sweep covers the default seat range", () => {
   if (!process.env.LIBRARY_SEAT_AUTO_WINDOW_MS) {
     assert.equal(LIBRARY_SEAT_AUTO_TASK_RETRY_WINDOW_MS, 10 * 60_000);
   }
-  // 次数预算必须撑满整个窗口，否则窗口拉长后仍会被旧的固定次数上限提前截停。
-  assert.ok(LIBRARY_SEAT_AUTO_TASK_MAX_ATTEMPTS * 7_500 >= LIBRARY_SEAT_AUTO_TASK_RETRY_WINDOW_MS);
-  assert.ok(LIBRARY_SEAT_AUTO_TASK_MAX_ATTEMPTS >= 40);
+  assert.ok(LIBRARY_SEAT_AUTO_TASK_CANDIDATE_SWEEP_LIMIT >= 45);
 });
 
 test("a timed-out submission resumes retrying once the school confirms nothing was booked", async () => {

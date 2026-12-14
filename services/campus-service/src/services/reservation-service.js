@@ -40,7 +40,7 @@ import {
   scanLibrarySeatWaitlist
 } from "../lib/library-seat-waitlist.js";
 import {
-  LIBRARY_SEAT_AUTO_TASK_MAX_ATTEMPTS,
+  LIBRARY_SEAT_AUTO_TASK_CANDIDATE_SWEEP_LIMIT,
   LIBRARY_SEAT_AUTO_TASK_RETRY_INTERVAL_MS,
   LIBRARY_SEAT_AUTO_TASK_RETRY_WINDOW_MS,
   LIBRARY_SEAT_AUTO_TASK_PREWARM_MS,
@@ -1329,6 +1329,7 @@ export function createReservationService({
       preferredAreaId: row.preferred_area_id || "",
       runDate: row.run_date || null,
       runMinute: Number.isInteger(row.run_minute) ? row.run_minute : null,
+      runSecond: Number.isInteger(row.run_second) ? row.run_second : 0,
       runAt: Number.isFinite(runAtMs) ? new Date(runAtMs).toISOString() : null,
       status,
       statusText: librarySeatAutoTaskStatusText(status),
@@ -1362,6 +1363,7 @@ export function createReservationService({
       preferred_area_id: normalized.preferredAreaId,
       run_date: normalized.runDate,
       run_minute: normalized.runMinute,
+      run_second: normalized.runSecond,
       enabled: Boolean(normalized.enabled),
       status: "scheduled",
       last_message: null,
@@ -1386,6 +1388,9 @@ export function createReservationService({
     const leftRunMinute = Number(left.run_minute ?? left.runMinute);
     const rightRunMinute = Number(right.run_minute ?? right.runMinute);
     if (leftRunMinute !== rightRunMinute) return false;
+    const leftRunSecond = Number(left.run_second ?? left.runSecond ?? 0);
+    const rightRunSecond = Number(right.run_second ?? right.runSecond ?? 0);
+    if (leftRunSecond !== rightRunSecond) return false;
     return librarySeatAutoTaskTimeSlots(left).some((a) => librarySeatAutoTaskTimeSlots(right)
       .some((b) => a.startMinute < b.endMinute && b.startMinute < a.endMinute));
   }
@@ -1430,6 +1435,7 @@ export function createReservationService({
       preferred_area_id: normalized.preferredAreaId,
       run_date: normalized.runDate,
       run_minute: normalized.runMinute,
+      run_second: normalized.runSecond,
       enabled: Boolean(normalized.enabled),
       run_lock_until: null,
       run_owner: null
@@ -1450,11 +1456,42 @@ export function createReservationService({
     return librarySeatAutoTaskPublic(row);
   }
 
-  async function prepareLibrarySeatAutoTask(task, user) {
+  async function loadLibrarySeatAutoTaskLayout(prepared, input, taskId, userId = "") {
+    if (!prepared || prepared.topology || prepared.topologyRefreshed) return prepared;
+    if (prepared.layoutPromise) return prepared.layoutPromise;
+    const requestId = Symbol("library-seat-layout");
+    prepared.layoutRequestId = requestId;
+    prepared.layoutPromise = (async () => {
+      let seats;
+      try {
+        seats = await prepareLibrarySeatAutoTaskSeats({ task: input, client: prepared.client, topology: true });
+      } catch (error) {
+        // 布局只用于提前排好候选顺序；到点仍未完成时由实时空位路径接手，绝不阻塞预约。
+        logger.warn("library_seat_auto_topology_prepare_failed", { taskId, code: error?.code || null,
+          status: error?.status || null });
+        seats = await prepareLibrarySeatAutoTaskSeats({ task: input, client: prepared.client });
+      }
+      if (preparedLibrarySeatTasks.get(taskId) !== prepared
+        || prepared.layoutRequestId !== requestId || prepared.topologyRefreshed) return prepared;
+      prepared.candidates = seats.candidates;
+      prepared.topology = true;
+      prepared.timings.topologyPreparedAt = new Date().toISOString();
+      logger.info("library_seat_auto_topology_prepared", { taskId, userId,
+        candidates: seats.candidates.length, topologyPreparedAt: prepared.timings.topologyPreparedAt });
+      return prepared;
+    })().finally(() => {
+      if (prepared.layoutRequestId === requestId) prepared.layoutPromise = null;
+    });
+    return prepared.layoutPromise;
+  }
+
+  async function prepareLibrarySeatAutoTask(task, user, { topology = true } = {}) {
     const input = normalizeLibrarySeatAutoTaskInput(task);
     const fingerprint = JSON.stringify(input);
     const existing = preparedLibrarySeatTasks.get(task.id);
-    if (existing?.fingerprint === fingerprint && Date.now() - existing.preparedAt < 120_000) return existing;
+    if (existing?.fingerprint === fingerprint && Date.now() - existing.preparedAt < 120_000) {
+      return topology ? loadLibrarySeatAutoTaskLayout(existing, input, task.id, user?.id) : existing;
+    }
     for (const [id, value] of preparedLibrarySeatTasks) {
       if (Date.now() - value.preparedAt > 120_000) preparedLibrarySeatTasks.delete(id);
     }
@@ -1469,32 +1506,42 @@ export function createReservationService({
       jar.meta.librarySeat = { token, capturedAt: new Date().toISOString(), expiresAt: libroomTokenExpiry(token) };
     }
     const timings = { scheduledAt: new Date(librarySeatAutoTaskRunAtMs(task)).toISOString(),
-      preparedAt: null, startedAt: null, firstRequestAt: null, firstResponseAt: null, responseAt: null, attempts: 0 };
+      preparedAt: null, topologyPreparedAt: null, claimedAt: null, startedAt: null,
+      firstRequestAt: null, firstResponseAt: null, responseAt: null, attempts: 0, attemptLog: [] };
     const client = await librarySeatClient({ jar, persistSession: false, onSubmitRequest: () => {
       timings.firstRequestAt ||= new Date().toISOString();
     }, onSubmitResponse: () => {
       timings.responseAt = new Date().toISOString();
       timings.firstResponseAt ||= timings.responseAt;
     } });
-    let seats;
-    try {
-      seats = await prepareLibrarySeatAutoTaskSeats({ task: input, client, topology: true });
-    } catch (error) {
-      // 座位布局只是提前排好优先级；放号高峰拉不到布局不该让整次任务作废，
-      // 退回「实时空位」模式继续准备。
-      logger.warn("library_seat_auto_topology_prepare_failed", { taskId: task.id, code: error?.code || null,
-        status: error?.status || null });
-      seats = await prepareLibrarySeatAutoTaskSeats({ task: input, client });
-    }
-    const prepared = { ...seats, jar, client, timings, fingerprint, preparedAt: Date.now() };
+    const prepared = { candidates: [], blocked: new Set(), pending: null, topology: false,
+      topologyRefreshed: false, jar, client, timings, fingerprint, preparedAt: Date.now() };
     timings.preparedAt = new Date().toISOString();
     preparedLibrarySeatTasks.set(task.id, prepared);
     logger.info("library_seat_auto_task_prepared", { taskId: task.id, userId: user.id,
-      candidates: seats.candidates.length, preparedAt: timings.preparedAt });
+      preparedAt: timings.preparedAt });
+    if (topology) await loadLibrarySeatAutoTaskLayout(prepared, input, task.id, user?.id);
     return prepared;
   }
 
-  async function runLibrarySeatAutoTaskSlots(task, input, prepared, shouldStop, recordFailure, deadline) {
+  async function prepareLibrarySeatAutoTaskLayout(task, user = null) {
+    const input = normalizeLibrarySeatAutoTaskInput(task);
+    const fingerprint = JSON.stringify(input);
+    const prepared = preparedLibrarySeatTasks.get(task.id);
+    if (!prepared || prepared.fingerprint !== fingerprint) return null;
+    return loadLibrarySeatAutoTaskLayout(prepared, input, task.id, user?.id);
+  }
+
+  async function claimLibrarySeatAutoTaskExecution(task, user, now = new Date()) {
+    const owner = randomUUID();
+    const claimedAtMs = Math.max(now.getTime(), Date.now());
+    const claimedAt = new Date(claimedAtMs).toISOString();
+    const lockUntil = new Date(claimedAtMs + LIBRARY_SEAT_AUTO_TASK_RETRY_WINDOW_MS + 60_000).toISOString();
+    const claimed = await repository.claimLibrarySeatAutoTask(user.id, task.id, owner, claimedAt, lockUntil);
+    return claimed ? { owner, task: claimed, claimedAt } : null;
+  }
+
+  async function runLibrarySeatAutoTaskSlots(task, input, prepared, shouldStop, recordFailure, recordAttemptResult, deadline) {
     const previousSuccess = (task.slot_results || []).find((slot) => slot.seatId && slot.status === "success");
     const previousSeat = previousSuccess || (task.slot_results || []).find((slot) => slot.seatId
       && ["confirming", "unconfirmed"].includes(slot.status));
@@ -1518,41 +1565,59 @@ export function createReservationService({
       status: run.prepared.pending ? "confirming" : run.nextAt ? "retry" : "scheduled",
       message: run.prepared.pending ? "正在核对该时段预约。" : run.nextAt ? "等待下一次尝试。" : "等待提交。",
       ...run.result, lastFailure: run.lastFailure }));
+    let resultsPersistedAt = 0;
+    const persistSlotResults = async (force = false) => {
+      if (!force && Date.now() - resultsPersistedAt < 1_000) return;
+      resultsPersistedAt = Date.now();
+      await repository.updateLibrarySeatAutoTask(task.user_id, task.id, { slot_results: slotResults() }, nowIso());
+    };
+    let lastFreshAvailabilitySignature = null;
+    let repeatedAvailabilityCount = 0;
     try {
       // 每段首轮提交后再轮流重试；一个时段的退避或待确认不会独占整个窗口。
       while (Date.now() < deadline && runs.some((run) => !run.result)) {
         if (!seat) {
-          if (await shouldStop() || prepared.timings.attempts >= LIBRARY_SEAT_AUTO_TASK_MAX_ATTEMPTS) break;
+          if (await shouldStop()) break;
           try {
             const fresh = await prepareLibrarySeatAutoTaskSeats({ task: input, client: prepared.client, maxAreas: 10 });
             prepared.candidates = fresh.candidates;
             prepared.blocked = new Set();
+            prepared.topologyRefreshed = true;
             seat = prepared.candidates[0];
+            const availabilitySignature = prepared.candidates.map((candidate) => candidate.seatId).join("|");
+            const repeatedAvailability = seat && availabilitySignature === lastFreshAvailabilitySignature;
+            lastFreshAvailabilitySignature = availabilitySignature;
+            repeatedAvailabilityCount = repeatedAvailability ? repeatedAvailabilityCount + 1 : 0;
+            const repeatedDelay = repeatedAvailability
+              ? Math.min(8_000, LIBRARY_SEAT_AUTO_TASK_RETRY_INTERVAL_MS * (2 ** Math.min(repeatedAvailabilityCount - 1, 4)))
+              : 0;
+            for (const run of runs.filter((item) => !item.result)) {
+              run.prepared.candidates = seat ? [seat] : [];
+              run.nextAt = seat ? Date.now() + repeatedDelay
+                : Date.now() + LIBRARY_SEAT_AUTO_TASK_RETRY_INTERVAL_MS;
+            }
           } catch (error) {
             for (const run of runs.filter((item) => !item.result)) {
               run.lastFailure = recordFailure(error, null, "availability", run.slot);
             }
             if (error?.status && error.status < 500 && error.status !== 429) throw error;
-          }
-          for (const run of runs.filter((item) => !item.result)) {
-            run.prepared.candidates = seat ? [seat] : [];
-            run.nextAt = seat ? 0 : Date.now() + LIBRARY_SEAT_AUTO_TASK_RETRY_INTERVAL_MS;
+            for (const run of runs.filter((item) => !item.result)) {
+              run.prepared.candidates = [];
+              run.nextAt = Date.now() + LIBRARY_SEAT_AUTO_TASK_RETRY_INTERVAL_MS;
+            }
           }
         }
         for (const run of runs) {
           if (!seat) break;
           if (run.result || run.nextAt > Date.now()) continue;
           if (await shouldStop()) break;
-          if (!run.prepared.pending && prepared.timings.attempts >= LIBRARY_SEAT_AUTO_TASK_MAX_ATTEMPTS) {
-            run.result = { status: "failed", message: "已达到本次任务的尝试次数上限。" };
-            continue;
-          }
           const slotInput = { ...input, ...run.slot, timeSlots: [run.slot] };
           let scan;
           try {
             scan = await scanLibrarySeatAutoTask({ task: slotInput, client: prepared.client, prepared: run.prepared,
               now: new Date(), shouldStop, maxAttemptsPerScan: 1,
               onAttempt: () => { prepared.timings.attempts++; },
+              onAttemptResult: (candidate, outcome) => recordAttemptResult(candidate, outcome, run.slot),
               onFailure: (error, candidate, stage) => {
                 run.lastFailure = recordFailure(error, candidate, stage, run.slot);
               } });
@@ -1586,10 +1651,10 @@ export function createReservationService({
               item.prepared.candidates = seat ? [seat] : [];
               item.nextAt = seat ? 0 : Date.now() + LIBRARY_SEAT_AUTO_TASK_RETRY_INTERVAL_MS;
             }
-            await repository.updateLibrarySeatAutoTask(task.user_id, task.id, { slot_results: slotResults() }, nowIso());
+            await persistSlotResults();
             break;
           }
-          await repository.updateLibrarySeatAutoTask(task.user_id, task.id, { slot_results: slotResults() }, nowIso());
+          await persistSlotResults(scan.status === "confirming");
         }
         if (await shouldStop()) break;
         const pending = runs.filter((run) => !run.result);
@@ -1614,21 +1679,31 @@ export function createReservationService({
       seatId: seat?.seatId, seatLabel: seat?.seatLabel, areaName: seat?.areaName, slotResults: slotResults() };
   }
 
-  async function runLibrarySeatAutoTask(task, user, now = new Date(), { shouldStop = () => false } = {}) {
+  async function runLibrarySeatAutoTask(task, user, now = new Date(), {
+    shouldStop = () => false,
+    preclaimed = null
+  } = {}) {
     return librarySeatReservationQueue.run(user.id, async () => {
       const actualNow = new Date(Math.max(now.getTime(), Date.now()));
-      const plan = librarySeatAutoTaskRunPlan(task, actualNow);
+      const scheduledTask = preclaimed?.task || task;
+      const plan = librarySeatAutoTaskRunPlan(scheduledTask, actualNow);
       if (!plan.due) {
         if (!plan.expired) return { status: "waiting", message: "还没到运行时间。" };
         const result = { status: "expired", message: "预约时段已结束，任务未执行。" };
-        await repository.finishLibrarySeatAutoTask(user.id, task.id, result, actualNow.toISOString());
+        if (preclaimed) {
+          await repository.finishLibrarySeatAutoTask(user.id, scheduledTask.id, result, actualNow.toISOString(), preclaimed.owner);
+        } else {
+          await repository.finishLibrarySeatAutoTask(user.id, scheduledTask.id, result, actualNow.toISOString());
+        }
         return result;
       }
-      const owner = randomUUID();
-      // 锁要覆盖整个尝试窗口，否则窗口跑到一半就可能被另一个实例重新认领并重复提交。
-      const claimed = await repository.claimLibrarySeatAutoTask(user.id, task.id, owner,
-        actualNow.toISOString(),
-        new Date(actualNow.getTime() + LIBRARY_SEAT_AUTO_TASK_RETRY_WINDOW_MS + 60_000).toISOString());
+      let owner = preclaimed?.owner || randomUUID();
+      let claimed = preclaimed?.task || null;
+      if (!claimed) {
+        // 没有调度器预认领时兜底到点认领；锁仍覆盖整个尝试窗口。
+        claimed = await repository.claimLibrarySeatAutoTask(user.id, task.id, owner, actualNow.toISOString(),
+          new Date(actualNow.getTime() + LIBRARY_SEAT_AUTO_TASK_RETRY_WINDOW_MS + 60_000).toISOString());
+      }
       if (!claimed) return { status: "skipped", message: "任务已停用或正在执行。" };
       task = claimed;
       const input = normalizeLibrarySeatAutoTaskInput(task);
@@ -1636,6 +1711,26 @@ export function createReservationService({
       let prepared = preparedLibrarySeatTasks.get(task.id);
       let result;
       let lastFailure = null;
+      const recordAttemptResult = (candidate, outcome, slot = input) => {
+        if (!prepared || !candidate || !outcome) return;
+        const timings = prepared.timings;
+        timings.attemptLog ||= [];
+        if (timings.attemptLog.length >= 100) timings.attemptLog.splice(0, timings.attemptLog.length - 99);
+        timings.attemptLog.push({
+          attempt: timings.attempts || null,
+          seatId: candidate.seatId || null,
+          seatLabel: candidate.seatLabel || (Number.isInteger(candidate.label) ? String(candidate.label) : null),
+          tier: candidate.tier || null,
+          areaName: candidate.areaName || null,
+          startMinute: slot.startMinute,
+          endMinute: slot.endMinute,
+          status: outcome.status || null,
+          durationMs: Number.isFinite(outcome.durationMs) ? outcome.durationMs : null,
+          code: outcome.code || null,
+          upstreamStatus: outcome.upstreamStatus || null,
+          at: new Date().toISOString()
+        });
+      };
       const recordFailure = (error, seat, stage = "submit", slot = input) => {
         lastFailure = redact({ stage, code: error?.code || null, status: error?.status || null,
           message: error?.message || "自动预约执行失败。",
@@ -1657,7 +1752,7 @@ export function createReservationService({
           prepared = null;
           while (!shouldStop() && Date.now() < deadline) {
             try {
-              prepared = await prepareLibrarySeatAutoTask(task, user);
+              prepared = await prepareLibrarySeatAutoTask(task, user, { topology: false });
               break;
             } catch (error) {
               prepared = null;
@@ -1672,24 +1767,34 @@ export function createReservationService({
               : "学校座位预约系统持续无响应，未能开始预约。" };
           }
         }
-        if (prepared) prepared.timings.startedAt = new Date().toISOString();
+        if (prepared) {
+          prepared.timings.runEnteredAt ||= actualNow.toISOString();
+          prepared.timings.claimedAt = preclaimed?.claimedAt || actualNow.toISOString();
+          prepared.timings.schedulerDelayMs = Math.max(0, Date.now() - Date.parse(prepared.timings.scheduledAt));
+          prepared.timings.startedAt = new Date().toISOString();
+        }
+        let repeatedAvailabilityCount = 0;
+        let availabilityRetryDelayMs = 0;
+        let lastTaskStateCheckAt = Date.now();
         const shouldStopScan = async () => {
           if (shouldStop() || Date.now() >= deadline) return true;
-          // 首次提交使用刚取得的任务锁；换座和重试前核对停用或编辑状态。
-          if (!prepared?.timings.attempts) return false;
+          // 同进程的停用/编辑由调度器立即取消；跨实例修改按两秒节流复核，避免每个座位都查库。
+          if (!prepared?.timings.attempts || Date.now() - lastTaskStateCheckAt < 2_000) return false;
+          lastTaskStateCheckAt = Date.now();
           const current = await repository.getLibrarySeatAutoTask(user.id, task.id);
           return !current?.enabled || current.run_owner !== owner
             || JSON.stringify(normalizeLibrarySeatAutoTaskInput(current)) !== fingerprint;
         };
         if (!result && prepared && input.timeSlots.length > 1) {
-          result = await runLibrarySeatAutoTaskSlots(task, input, prepared, shouldStopScan, recordFailure, deadline);
+          result = await runLibrarySeatAutoTaskSlots(task, input, prepared, shouldStopScan, recordFailure,
+            recordAttemptResult, deadline);
         }
-        while (!result && prepared && !shouldStop() && Date.now() < deadline
-          && prepared.timings.attempts < LIBRARY_SEAT_AUTO_TASK_MAX_ATTEMPTS) {
+        while (!result && prepared && !shouldStop() && Date.now() < deadline) {
           const scan = await scanLibrarySeatAutoTask({ task: input, client: prepared.client, prepared,
             now: new Date(), shouldStop: shouldStopScan, onAttempt: () => { prepared.timings.attempts++; },
+            onAttemptResult: (candidate, outcome) => recordAttemptResult(candidate, outcome),
             onFailure: recordFailure,
-            maxAttemptsPerScan: Math.min(50, LIBRARY_SEAT_AUTO_TASK_MAX_ATTEMPTS - prepared.timings.attempts) });
+            maxAttemptsPerScan: LIBRARY_SEAT_AUTO_TASK_CANDIDATE_SWEEP_LIMIT });
           if (scan.status === "success") {
             result = { status: "success", message: scan.message, areaName: scan.seat.areaName,
               seatId: scan.seat.seatId, seatLabel: scan.seat.seatLabel };
@@ -1708,6 +1813,7 @@ export function createReservationService({
               { status: "confirming", last_message: scan.message }, nowIso());
           }
           const preparedCandidatesExhausted = prepared.candidates.every((candidate) => prepared.blocked.has(candidate.seatId));
+          let continueImmediately = false;
           if (!prepared.pending && (scan.status === "empty"
             || (scan.status === "retry" && prepared.topology && preparedCandidatesExhausted))) {
             if (await shouldStopScan()) {
@@ -1719,12 +1825,28 @@ export function createReservationService({
               prepared.candidates = fresh.candidates;
               prepared.blocked = new Set();
               prepared.topology = false;
+              prepared.topologyRefreshed = true;
+              const availabilitySignature = fresh.candidates.map((candidate) => candidate.seatId).join("|");
+              const repeatedAvailability = fresh.candidates.length > 0
+                && availabilitySignature === prepared.lastFreshAvailabilitySignature;
+              continueImmediately = fresh.candidates.length > 0 && !repeatedAvailability;
+              prepared.lastFreshAvailabilitySignature = availabilitySignature;
+              if (repeatedAvailability) {
+                repeatedAvailabilityCount++;
+                availabilityRetryDelayMs = Math.min(8_000,
+                  LIBRARY_SEAT_AUTO_TASK_RETRY_INTERVAL_MS * (2 ** Math.min(repeatedAvailabilityCount - 1, 4)));
+              } else {
+                repeatedAvailabilityCount = 0;
+                availabilityRetryDelayMs = 0;
+              }
             } catch (error) {
               recordFailure(error, null, "availability");
               if (error?.status && error.status < 500 && error.status !== 429) throw error;
             }
           }
-          const delay = Math.max(LIBRARY_SEAT_AUTO_TASK_RETRY_INTERVAL_MS, Number(scan.retryAfterMs) || 0);
+          if (continueImmediately && !prepared.pending) continue;
+          const delay = Math.max(LIBRARY_SEAT_AUTO_TASK_RETRY_INTERVAL_MS, Number(scan.retryAfterMs) || 0,
+            availabilityRetryDelayMs);
           const remaining = deadline - Date.now();
           if (delay >= remaining) break;
           await new Promise((resolve) => setTimeout(resolve, delay));
@@ -1750,6 +1872,10 @@ export function createReservationService({
       } finally {
         if (prepared) {
           const timings = prepared.timings;
+          timings.preparedLeadMs = timings.preparedAt
+            ? Date.parse(timings.scheduledAt) - Date.parse(timings.preparedAt) : null;
+          timings.topologyLeadMs = timings.topologyPreparedAt
+            ? Date.parse(timings.scheduledAt) - Date.parse(timings.topologyPreparedAt) : null;
           timings.firstRequestDelayMs = timings.firstRequestAt
             ? Date.parse(timings.firstRequestAt) - Date.parse(timings.scheduledAt) : null;
           timings.requestDurationMs = timings.firstRequestAt && timings.firstResponseAt
@@ -1792,6 +1918,8 @@ export function createReservationService({
     librarySeatAutoTaskPublic,
     saveLibrarySeatAutoTask,
     runLibrarySeatAutoTask,
-    prepareLibrarySeatAutoTask
+    prepareLibrarySeatAutoTask,
+    prepareLibrarySeatAutoTaskLayout,
+    claimLibrarySeatAutoTaskExecution
   };
 }

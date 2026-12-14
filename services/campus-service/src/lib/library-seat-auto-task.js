@@ -27,15 +27,13 @@ const REFRESH_MAX_AREAS = 10;
 export const LIBRARY_SEAT_AUTO_TASK_DEFAULT_RUN_MINUTE = 21 * 60 + 55;
 
 export const LIBRARY_SEAT_AUTO_TASK_PREWARM_MS = 45_000;
+export const LIBRARY_SEAT_AUTO_TASK_CLAIM_LEAD_MS = 5_000;
+export const LIBRARY_SEAT_AUTO_TASK_CANDIDATE_SWEEP_LIMIT = 50;
 export const LIBRARY_SEAT_AUTO_TASK_RETRY_INTERVAL_MS = 750;
 // 放号瞬间学校会排队几十秒到几分钟。窗口太短（原来 60 秒）会出现「学校刚恢复、
 // 我们已经收工」，所以给到 10 分钟；窗口结束仍在待确认状态才算这次真的没抢到。
 export const LIBRARY_SEAT_AUTO_TASK_RETRY_WINDOW_MS = Math.max(60_000,
   Math.trunc(Number(process.env.LIBRARY_SEAT_AUTO_WINDOW_MS)) || 10 * 60_000);
-// 提交次数上限跟着窗口伸缩，按「平均 7.5 秒一次提交」预算，避免次数上限先于
-// 窗口把任务截停（40 次是 5 分钟时代的预算，窗口拉长后必须同步放宽）。
-export const LIBRARY_SEAT_AUTO_TASK_MAX_ATTEMPTS = Math.max(40,
-  Math.ceil(LIBRARY_SEAT_AUTO_TASK_RETRY_WINDOW_MS / 7_500));
 // 提交请求单独给长一点的超时：放号高峰排队很常见，15 秒就掐断只会制造
 // 大量「结果未知」，反而更难处理。
 const LIBRARY_SEAT_AUTO_TASK_SUBMIT_TIMEOUT_MS = Math.max(5_000,
@@ -86,6 +84,15 @@ function minuteValue(value, label, code) {
   return minute;
 }
 
+function secondValue(value, label = "运行秒数") {
+  if (value === undefined || value === null || value === "") return 0;
+  const second = Number(value);
+  if (!Number.isInteger(second) || second < 0 || second > 59) {
+    fail(`${label}不正确。`, "INVALID_LIBRARY_SEAT_AUTO_TASK_RUN_SECOND");
+  }
+  return second;
+}
+
 function labelValue(value, fallback, label) {
   const parsed = value === undefined || value === null || value === ""
     ? fallback
@@ -108,9 +115,9 @@ function seatLabelsValue(value) {
   return labels;
 }
 
-function beijingInstantMs(date, minute) {
+function beijingInstantMs(date, minute, second = 0) {
   const [year, month, day] = date.split("-").map(Number);
-  return Date.UTC(year, month - 1, day, Math.floor(minute / 60), minute % 60, 0, 0) - BEIJING_OFFSET_MS;
+  return Date.UTC(year, month - 1, day, Math.floor(minute / 60), minute % 60, second, 0) - BEIJING_OFFSET_MS;
 }
 
 export function librarySeatAutoTaskTimeSlots(input = {}) {
@@ -172,6 +179,7 @@ export function normalizeLibrarySeatAutoTaskInput(input = {}) {
     "运行时间",
     "INVALID_LIBRARY_SEAT_AUTO_TASK_RUN_MINUTE"
   );
+  const runSecond = secondValue(input.runSecond ?? input.run_second);
   if (runDate > date) {
     fail("运行日期不能晚于预约目标日期。", "INVALID_LIBRARY_SEAT_AUTO_TASK_RUN_DATE");
   }
@@ -190,6 +198,7 @@ export function normalizeLibrarySeatAutoTaskInput(input = {}) {
     preferredAreaId,
     runDate,
     runMinute,
+    runSecond,
     enabled: input.enabled !== false
   };
 }
@@ -207,7 +216,7 @@ export function librarySeatAutoTaskRunAtMs(task) {
   const date = stringValue(task?.runDate ?? task?.run_date);
   const minute = Number(task?.runMinute ?? task?.run_minute ?? LIBRARY_SEAT_AUTO_TASK_DEFAULT_RUN_MINUTE);
   if (!DATE_PATTERN.test(date) || !Number.isInteger(minute)) return null;
-  const at = beijingInstantMs(date, minute);
+  const at = beijingInstantMs(date, minute, secondValue(task?.runSecond ?? task?.run_second));
   return Number.isFinite(at) ? at : null;
 }
 
@@ -462,6 +471,7 @@ export async function scanLibrarySeatAutoTask({
   now = new Date(),
   prepared,
   onAttempt = () => {},
+  onAttemptResult = () => {},
   onFailure = () => {},
   shouldStop = () => false,
   maxAreasPerScan = 50,
@@ -495,6 +505,7 @@ export async function scanLibrarySeatAutoTask({
     attempts++;
     prepared.emptyStreak = 0;
     onAttempt(candidate);
+    const attemptStartedMs = Date.now();
     try {
       await client.submitReservation({
         seatId: candidate.seatId,
@@ -502,8 +513,11 @@ export async function scanLibrarySeatAutoTask({
         startMinute: task.startMinute,
         endMinute: task.endMinute
       }, { timeoutMs: LIBRARY_SEAT_AUTO_TASK_SUBMIT_TIMEOUT_MS });
+      onAttemptResult(candidate, { status: "success", durationMs: Math.max(0, Date.now() - attemptStartedMs) });
       return successfulSeat(candidate);
     } catch (error) {
+      onAttemptResult(candidate, { status: "failed", durationMs: Math.max(0, Date.now() - attemptStartedMs),
+        code: error?.code || null, upstreamStatus: error?.status || null });
       onFailure(error, candidate);
       if (error?.code === "LIBRARY_SEAT_OCCUPIED" || (error?.status === 409 && !error.code)) {
         if (prepared.fixedSeat) return { status: "failed", seatUnavailable: true,

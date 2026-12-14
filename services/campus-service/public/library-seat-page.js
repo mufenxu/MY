@@ -82,21 +82,15 @@
   ];
 
   function endMinuteOptions(startMinute) {
-    const start = clampMinute(startMinute);
-    const first = start + 30;
-    const last = Math.min(start + 240, 1440);
-    const options = [];
-    for (let minute = first; minute <= last; minute += 15) options.push(minute);
+    const start = clampMinute(startMinute), last = Math.min(start + 240, 1440), options = [];
+    for (let minute = start + 30; minute <= last; minute += 15) options.push(minute);
     return options;
   }
 
   function setEndMinuteOptions(select, startMinute, preferredEndMinute = null) {
-    const options = endMinuteOptions(startMinute);
+    const options = endMinuteOptions(startMinute), start = Number(startMinute), preferred = Number(preferredEndMinute);
     select.innerHTML = options.map((minute) => `<option value="${minute}">${minuteText(minute)}</option>`).join("");
-    const preferred = Number(preferredEndMinute);
-    const fallback = options.includes(Number(startMinute) + 120)
-      ? Number(startMinute) + 120
-      : options.at(-1);
+    const fallback = options.includes(start + 120) ? start + 120 : options.at(-1);
     select.value = String(options.includes(preferred) ? preferred : fallback);
   }
 
@@ -833,7 +827,7 @@
   waitlistMount.innerHTML = `
     <section class="resv-panel">
       <div class="resv-panel-head">
-        <div><h3>新建自动预约任务</h3><p>提前准备，到点提交。可直接选择开始和结束时间，每段最短 30 分钟、最长 4 小时，各段分别显示预约结果。</p></div>
+        <div><h3>新建自动预约任务</h3><p>提前准备，到点提交。可选起止时间，每段 30 分钟至 4 小时，各段显示结果。</p></div>
       </div>
       <form id="seatWaitlistForm" class="resv-fields is-waitlist">
         <label class="resv-field"><span>场馆</span><select id="seatWaitlistVenue" required></select></label>
@@ -846,7 +840,7 @@
         <div class="resv-actions seat-auto-slot-actions"><button id="seatAutoAddSlot" class="ghost" type="button">添加预约时段</button></div>
         <p id="seatAutoSlotHint" class="resv-muted seat-auto-slot-hint">先按填写顺序抢指定座位，再在所选号段内从小到大抢空闲座位。</p>
         <label class="resv-field"><span>任务运行日期</span><input id="seatAutoRunDate" type="date" required></label>
-        <label class="resv-field"><span>任务运行时间</span><input id="seatAutoRunTime" type="time" step="60" value="21:55" required></label>
+        <label class="resv-field"><span>任务运行时间</span><input id="seatAutoRunTime" type="time" step="1" value="21:55:00" required></label>
         <label class="resv-field is-wide"><span>指定座位号 <small>可选，填了就先按这个顺序抢</small></span><input id="seatWaitlistLabels" placeholder="逗号分隔，例如 8,12,15；没抢到会在下方号段内换座"></label>
         <fieldset id="seatAutoRange" class="seat-auto-range">
           <legend>换座优先号段</legend>
@@ -865,7 +859,7 @@
       <p id="seatWaitlistStatus" class="resv-status" role="status" aria-live="polite"></p>
     </section>
     <section class="resv-panel">
-      <div class="resv-panel-head"><div><h3>我的自动预约任务</h3><p>到点开始抢座，学校系统繁忙时会持续重试约 10 分钟，不会一次失败就收工。多时段始终预约同一座位，成功的时段会保留；结果待确认时请先查看我的预约。</p></div><button id="seatWaitlistReload" class="ghost" type="button">刷新</button></div>
+      <div class="resv-panel-head"><div><h3>我的自动预约任务</h3><p>到点自动抢座，学校繁忙时持续重试约 10 分钟。多时段预约同一座位，成功时段会保留；待确认时请查看我的预约。</p></div><button id="seatWaitlistReload" class="ghost" type="button">刷新</button></div>
       <div id="seatWaitlistList" class="resv-list"><div class="resv-empty">打开本页签后自动加载。</div></div>
     </section>`;
 
@@ -896,7 +890,7 @@
   function syncAutoSlotMode() {
     const multiple = w.extraSlots.children.length > 0;
     w.slotHint.textContent = multiple
-      ? "首次成功前先按填写顺序抢指定座位，再在所选号段内从小到大换座；任一时段成功后固定该座位，其他时段继续尝试，成功预约会保留。"
+      ? "首次成功前先按填写顺序抢指定座位，再在号段内从小到大换座；成功后固定座位，并保留其他时段的成功预约。"
       : "先按填写顺序抢指定座位，再在所选号段内从小到大抢空闲座位。";
   }
 
@@ -922,7 +916,7 @@
 
   function syncSeatRangeHint() {
     const range = `${w.min.value || "最小号"}～${w.max.value || "最大号"}`;
-    w.rangeHint.textContent = `${range} 号（包含两端）是换座范围，不是预约数量。先按填写顺序逐一尝试指定座位，再在此范围内从最小号到最大号快速尝试；不预约号段外座位。每次只预约 1 个座位。`;
+    w.rangeHint.textContent = `${range} 号（含两端）是换座范围。先按填写顺序试指定座位，再在号段内从小到大快速尝试；不预约号段外座位，每次 1 个。`;
   }
   w.min.addEventListener("input", syncSeatRangeHint);
   w.max.addEventListener("input", syncSeatRangeHint);
@@ -932,12 +926,13 @@
     if (!w.openHint) return;
     const target = w.date.value;
     const runDate = w.runDate.value || shiftDate(target, -1);
-    const runTime = w.runTime.value || "21:55";
+    const runTime = w.runTime.value || "21:55:00";
     if (!target || !runDate || !runTime) {
       w.openHint.textContent = "";
       return;
     }
-    const runMs = new Date(`${runDate}T${runTime}:00+08:00`).getTime();
+    const clock = /^\d{2}:\d{2}$/.test(runTime) ? `${runTime}:00` : runTime;
+    const runMs = new Date(`${runDate}T${clock}+08:00`).getTime();
     const passed = Number.isFinite(runMs) && Date.now() >= runMs;
     w.openHint.dataset.waiting = passed ? "false" : "true";
     w.openHint.textContent = passed
@@ -1001,9 +996,10 @@
       const waitingForRun = task.enabled && Number.isFinite(runAtMs) && Date.now() < runAtMs;
       const runText = Number.isFinite(runAtMs)
         ? new Intl.DateTimeFormat("zh-CN", {
-          timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false
+          timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit",
+          hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false
         }).format(new Date(runAtMs)).replace(/\//g, "-")
-        : `${task.runDate || ""} ${minuteText(task.runMinute || 0)}`.trim();
+        : `${task.runDate || ""} ${minuteText(task.runMinute || 0)}:${pad2(task.runSecond || 0)}`.trim();
       const headBadge = waitingForRun
         ? `<span class="resv-badge is-info">等待 ${esc(runText)} 执行</span>`
         : `<span class="resv-badge ${tone}">${esc(task.statusText || task.status || "")}</span>`;
@@ -1124,7 +1120,7 @@
     }
     const { startMinute: start, endMinute: end } = timeSlots[0];
     const runDate = w.runDate.value || shiftDate(w.date.value, -1);
-    const runTime = w.runTime.value || "21:55";
+    const runTime = w.runTime.value || "21:55:00";
     if (!runDate) {
       setStatus(w.status, "请选择任务运行日期。", "error");
       return;
@@ -1135,7 +1131,9 @@
     }
     const runParts = runTime.split(":");
     const runMinute = Number(runParts[0]) * 60 + Number(runParts[1]);
-    if (!Number.isInteger(runMinute) || runMinute < 0 || runMinute > 1440) {
+    const runSecond = Number(runParts[2] || 0);
+    if (!Number.isInteger(runMinute) || runMinute < 0 || runMinute > 1440
+      || !Number.isInteger(runSecond) || runSecond < 0 || runSecond > 59) {
       setStatus(w.status, "任务运行时间格式不正确。", "error");
       return;
     }
@@ -1148,7 +1146,8 @@
           venueId: venue.id, venueName: venue.name, floorId: floor.id, floorName: floor.name,
           date: w.date.value, startMinute: start, endMinute: end, timeSlots,
           minLabel: Number(w.min.value) || 1, maxLabel: Number(w.max.value) || 45,
-          seatLabels: labels, preferredAreaId: w.preferredArea.value, runDate, runMinute, enabled: w.enabled.checked
+          seatLabels: labels, preferredAreaId: w.preferredArea.value, runDate, runMinute, runSecond,
+          enabled: w.enabled.checked
         }
       });
       setStatus(w.status, "自动预约任务已创建。", "ok");
