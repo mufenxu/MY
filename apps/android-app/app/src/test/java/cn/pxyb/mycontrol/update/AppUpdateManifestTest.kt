@@ -84,6 +84,30 @@ class AppUpdateManifestTest {
         )
     }
 
+    @Test
+    fun `release manifest parses optional minSupportedVersionCode and checks required update`() {
+        val requiredManifest = JSONObject(validManifest)
+            .put("versionName", "1.3.0")
+            .put("versionCode", 1_003_000)
+            .put("tag", "android-v1.3.0")
+            .put("minSupportedVersionCode", 1_002_000)
+            .toString()
+
+        val update = parseAppUpdateManifest(requiredManifest)
+        assertEquals(1_002_000, update.minSupportedVersionCode)
+        assertTrue(update.isRequiredFor(1_001_005))
+        assertFalse(update.isRequiredFor(1_002_000))
+        assertFalse(update.isRequiredFor(1_003_000))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `release manifest rejects minSupportedVersionCode higher than versionCode`() {
+        val invalid = JSONObject(validManifest)
+            .put("minSupportedVersionCode", 1_002_000)
+            .toString()
+        parseAppUpdateManifest(invalid)
+    }
+
     private companion object {
         val validManifest =
             """

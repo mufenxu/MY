@@ -21,6 +21,11 @@ on:
           - patch
           - minor
           - major
+      min_supported_version:
+        description: Optional minimum supported semantic version (e.g. 1.2.0) to require updates for older clients
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: write
@@ -167,6 +172,7 @@ jobs:
           SHA256: ${{ steps.assets.outputs.sha256 }}
           APK_SIZE: ${{ steps.assets.outputs.apk_size }}
           DOWNLOAD_BASE_URL: https://7n.pxyb.cn
+          MIN_SUPPORTED_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.min_supported_version || '' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -182,15 +188,21 @@ jobs:
             fi
           fi
           published_at="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
-          node scripts/release/android-release.mjs manifest \
-            --repository "${GITHUB_REPOSITORY}" \
-            --version "${VERSION}" \
-            --sha256 "${SHA256}" \
-            --apk-size "${APK_SIZE}" \
-            --published-at "${published_at}" \
-            --notes-file android-release-notes.md \
-            --download-base-url "${DOWNLOAD_BASE_URL}" \
+          manifest_args=(
+            manifest
+            --repository "${GITHUB_REPOSITORY}"
+            --version "${VERSION}"
+            --sha256 "${SHA256}"
+            --apk-size "${APK_SIZE}"
+            --published-at "${published_at}"
+            --notes-file android-release-notes.md
+            --download-base-url "${DOWNLOAD_BASE_URL}"
             --output android-release-assets/latest.json
+          )
+          if [[ -n "${MIN_SUPPORTED_VERSION}" ]]; then
+            manifest_args+=(--min-supported-version "${MIN_SUPPORTED_VERSION}")
+          fi
+          node scripts/release/android-release.mjs "${manifest_args[@]}"
 
       - name: Sign update manifest with the release certificate
         env:

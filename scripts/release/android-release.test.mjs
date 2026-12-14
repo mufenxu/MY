@@ -4,6 +4,7 @@ import test from 'node:test';
 import {
   createAndroidReleaseManifest,
   nextAndroidVersion,
+  refreshAndroidReleaseManifest,
   selectAndroidDraftRelease,
   versionCodeFor,
 } from "./android-release.mjs";
@@ -90,4 +91,76 @@ test('android release workflow selects one configured draft release', () => {
     ]),
     /Multiple Android draft releases/,
   );
+});
+
+test('release manifest supports optional minSupportedVersion for required updates', () => {
+  const manifest = createAndroidReleaseManifest({
+    repository: 'mufenxu/MY',
+    version: '1.3.0',
+    sha256: 'c'.repeat(64),
+    apkSize: 2048,
+    publishedAt: '2026-08-18T11:00:00Z',
+    notes: '登录协议升级，旧版需更新',
+    minSupportedVersion: '1.2.0',
+  });
+
+  assert.equal(manifest.minSupportedVersionCode, 1_002_000);
+
+  assert.throws(
+    () => createAndroidReleaseManifest({
+      repository: 'mufenxu/MY',
+      version: '1.3.0',
+      sha256: 'c'.repeat(64),
+      apkSize: 2048,
+      publishedAt: '2026-08-18T11:00:00Z',
+      notes: '越界校验',
+      minSupportedVersion: '1.4.0',
+    }),
+    /exceeds release version code/,
+  );
+});
+
+test('refreshAndroidReleaseManifest skips healthy manifests and refreshes expiring signed payloads', () => {
+  const unsigned = createAndroidReleaseManifest({
+    repository: 'mufenxu/MY',
+    version: '1.3.0',
+    sha256: 'd'.repeat(64),
+    apkSize: 4096,
+    publishedAt: '2026-08-01T00:00:00.000Z',
+    notes: '稳定性修复',
+    downloadBaseUrl: 'https://7n.pxyb.cn',
+    minSupportedVersion: '1.2.0',
+  });
+  const signedEnvelope = JSON.stringify({
+    ...unsigned,
+    sha256: 'tampered-outer-field',
+    signedPayload: Buffer.from(JSON.stringify(unsigned), 'utf8').toString('base64url'),
+    signatureAlgorithm: 'SHA256withECDSA',
+    signature: 'fake-signature',
+  });
+
+  const healthy = refreshAndroidReleaseManifest(signedEnvelope, {
+    now: '2026-08-20T00:00:00.000Z',
+    minRemainingDays: 35,
+  });
+  assert.equal(healthy.refreshed, false);
+
+  const expiring = refreshAndroidReleaseManifest(signedEnvelope, {
+    now: '2026-10-01T00:00:00.000Z',
+    minRemainingDays: 35,
+  });
+  assert.equal(expiring.refreshed, true);
+  assert.equal(expiring.manifest.sha256, 'd'.repeat(64));
+  assert.equal(expiring.manifest.minSupportedVersionCode, 1_002_000);
+  assert.equal(expiring.manifest.publishedAt, '2026-10-01T00:00:00.000Z');
+  assert.equal(expiring.manifest.expiresAt, '2026-12-30T00:00:00.000Z');
+  assert.equal('signedPayload' in expiring.manifest, false);
+  assert.equal('signature' in expiring.manifest, false);
+
+  const forced = refreshAndroidReleaseManifest(signedEnvelope, {
+    now: '2026-08-20T00:00:00.000Z',
+    minRemainingDays: 35,
+    force: true,
+  });
+  assert.equal(forced.refreshed, true);
 });

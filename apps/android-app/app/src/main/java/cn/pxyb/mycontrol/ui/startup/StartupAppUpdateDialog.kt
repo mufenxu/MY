@@ -33,16 +33,26 @@ internal fun StartupAppUpdateDialog(
     onInstallDownloaded: () -> Unit,
     onRetry: () -> Unit,
     onDismiss: () -> Unit,
+    required: Boolean = false,
 ) {
     val notes = state.info?.notes?.trim().orEmpty().ifBlank { "包含新的功能与稳定性改进。" }
 
     AppDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = if (required) ({}) else onDismiss,
+        dismissible = !required,
         icon = Icons.Outlined.SystemUpdate,
-        title = "发现新版本",
+        title = if (required) "需要更新版本" else "发现新版本",
         subtitle = "v${state.info?.versionName.orEmpty()} · ${formatBytes(state.info?.apkSize ?: 0L)}",
         content = {
             Column {
+                if (required) {
+                    Text(
+                        "当前版本已不再受支持，请更新至最新版本后继续使用。",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
                 Text(
                     notes,
                     style = MaterialTheme.typography.bodyMedium,
@@ -97,11 +107,13 @@ internal fun StartupAppUpdateDialog(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                AppDialogSecondaryButton(
-                    text = if (state.phase in setOf(AppUpdatePhase.Downloading, AppUpdatePhase.Installing)) "后台继续" else "稍后再说",
-                    onClick = onDismiss,
-                    modifier = Modifier.weight(1f),
-                )
+                if (!required) {
+                    AppDialogSecondaryButton(
+                        text = if (state.phase in setOf(AppUpdatePhase.Downloading, AppUpdatePhase.Installing)) "后台继续" else "稍后再说",
+                        onClick = onDismiss,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
                 AppDialogPrimaryButton(
                     text = when (state.phase) {
                         AppUpdatePhase.Downloading -> "下载中 ${state.progress}%"
@@ -116,7 +128,7 @@ internal fun StartupAppUpdateDialog(
                         AppUpdatePhase.ReadyToInstall -> onInstallDownloaded
                         AppUpdatePhase.InstallPermissionRequired -> onInstallDownloaded
                         AppUpdatePhase.Error -> onRetry
-                        else -> onDismiss
+                        else -> if (required) onDownloadAndInstall else onDismiss
                     },
                     modifier = Modifier.weight(1f).testTag("update-primary"),
                     enabled = state.phase !in setOf(AppUpdatePhase.Downloading, AppUpdatePhase.Installing),

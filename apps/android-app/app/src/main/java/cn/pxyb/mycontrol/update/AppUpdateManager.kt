@@ -53,13 +53,56 @@ sealed interface AppInstallResult {
     data object PermissionRequired : AppInstallResult
 }
 
+data class DismissedUpdatePrompt(
+    val versionCode: Int,
+    val dismissedAtMs: Long,
+)
+
 class AppUpdateManager(private val context: Context) {
     private val updatePreferences = context.getSharedPreferences("app_update_security", Context.MODE_PRIVATE)
+    private val promptPreferences = context.getSharedPreferences("app_update_preferences", Context.MODE_PRIVATE)
     private val client = HttpClientProvider.newBuilder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(45, TimeUnit.SECONDS)
         .callTimeout(10, TimeUnit.MINUTES)
         .build()
+
+    fun lastSuccessfulCheckAtMs(): Long = promptPreferences.getLong(KEY_LAST_SUCCESS_CHECK_AT_MS, 0L)
+
+    fun lastFailedCheckAtMs(): Long = promptPreferences.getLong(KEY_LAST_FAILED_CHECK_AT_MS, 0L)
+
+    fun recordSuccessfulCheck(nowMs: Long = System.currentTimeMillis()) {
+        promptPreferences.edit()
+            .putLong(KEY_LAST_SUCCESS_CHECK_AT_MS, nowMs)
+            .apply()
+    }
+
+    fun recordFailedCheck(nowMs: Long = System.currentTimeMillis()) {
+        promptPreferences.edit()
+            .putLong(KEY_LAST_FAILED_CHECK_AT_MS, nowMs)
+            .apply()
+    }
+
+    fun dismissedPrompt(): DismissedUpdatePrompt? {
+        val versionCode = promptPreferences.getInt(KEY_DISMISSED_VERSION_CODE, 0)
+        val dismissedAtMs = promptPreferences.getLong(KEY_DISMISSED_AT_MS, 0L)
+        if (versionCode <= 0 || dismissedAtMs <= 0L) return null
+        return DismissedUpdatePrompt(versionCode = versionCode, dismissedAtMs = dismissedAtMs)
+    }
+
+    fun recordPromptDismissed(versionCode: Int, nowMs: Long = System.currentTimeMillis()) {
+        promptPreferences.edit()
+            .putInt(KEY_DISMISSED_VERSION_CODE, versionCode)
+            .putLong(KEY_DISMISSED_AT_MS, nowMs)
+            .apply()
+    }
+
+    fun clearDismissedPrompt() {
+        promptPreferences.edit()
+            .remove(KEY_DISMISSED_VERSION_CODE)
+            .remove(KEY_DISMISSED_AT_MS)
+            .apply()
+    }
 
     fun cleanupInstalledUpdates() {
         val files = File(context.cacheDir, "updates").listFiles() ?: return
@@ -98,12 +141,23 @@ class AppUpdateManager(private val context: Context) {
         onProgress: (Int) -> Unit,
     ): File = withContext(Dispatchers.IO) {
         val updateDirectory = File(context.cacheDir, "updates").apply { mkdirs() }
+        val target = File(updateDirectory, "my-control-${update.versionName}.apk")
+        if (target.isFile) {
+            try {
+                verifyDownloadedApk(update, target, requireNewer)
+                currentCoroutineContext().ensureActive()
+                onProgress(100)
+                return@withContext target
+            } catch (error: Throwable) {
+                if (error is CancellationException || isAppUpdateSigningMismatch(error)) throw error
+                target.delete()
+            }
+        }
         val requiredSpace = maxOf(update.apkSize * 2L, MIN_UPDATE_FREE_BYTES)
         if (updateDirectory.usableSpace < requiredSpace) {
             val requiredMb = ((requiredSpace + 1024L * 1024L - 1L) / (1024L * 1024L)).coerceAtLeast(1L)
             throw IOException("设备可用存储空间不足，请清理至少 $requiredMb MB 后重试")
         }
-        val target = File(updateDirectory, "my-control-${update.versionName}.apk")
         val temporary = File(updateDirectory, "${target.name}.part")
         var lastError: Throwable? = null
         update.apkUrls.forEach { apkUrl ->
@@ -217,6 +271,7 @@ class AppUpdateManager(private val context: Context) {
         val request = Request.Builder()
             .url(manifestUrl)
             .header("Accept", "application/json")
+            .header("Cache-Control", "no-cache")
             .header("User-Agent", "MY-Control-Android/${BuildConfig.VERSION_NAME}")
             .build()
         client.newCall(request).execute().use { response ->
@@ -350,5 +405,9 @@ class AppUpdateManager(private val context: Context) {
         const val MIN_UPDATE_FREE_BYTES = 64L * 1024L * 1024L
         const val STALE_PART_MAX_AGE_MS = 2L * 60L * 60L * 1000L
         const val PROGRESS_THROTTLE_MS = 80L
+        const val KEY_LAST_SUCCESS_CHECK_AT_MS = "last_success_check_at_ms"
+        const val KEY_LAST_FAILED_CHECK_AT_MS = "last_failed_check_at_ms"
+        const val KEY_DISMISSED_VERSION_CODE = "dismissed_version_code"
+        const val KEY_DISMISSED_AT_MS = "dismissed_at_ms"
     }
 }

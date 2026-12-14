@@ -836,9 +836,15 @@ class AppViewModel(
         if (!inForeground) {
             stopOperationalPolling()
             networkRecoveryJob?.cancel()
-        } else if (mutableState.value.user != null && !mutableState.value.locked) {
-            startOperationalPolling()
-            refreshCurrentDestination(force = false)
+        } else {
+            val current = mutableState.value
+            if (!current.booting && !current.locked) {
+                appUpdates.checkIfDue()
+            }
+            if (current.user != null && !current.locked) {
+                startOperationalPolling()
+                refreshCurrentDestination(force = false)
+            }
         }
     }
 
@@ -869,6 +875,9 @@ class AppViewModel(
     fun onNetworkAvailable() {
         setNetworkOnline(true)
         if (!appInForeground) return
+        if (!mutableState.value.booting && !mutableState.value.locked) {
+            appUpdates.checkIfDue(forceOnNetworkRecovery = true)
+        }
         if (mutableState.value.loginCapabilitiesError != null) refreshLoginCapabilities()
         if (mutableState.value.let { it.user == null || it.locked || it.busyAction == "logout" }) return
         todos.retryPending()
@@ -2365,6 +2374,13 @@ class AppViewModel(
     fun checkAppUpdates() = appUpdates.check()
 
     fun checkAppUpdatesSilently() = appUpdates.check(silent = true)
+
+    fun checkAppUpdatesIfDue(forceOnNetworkRecovery: Boolean = false) =
+        appUpdates.checkIfDue(forceOnNetworkRecovery = forceOnNetworkRecovery)
+
+    fun dismissedAppUpdatePrompt() = appUpdates.dismissedPrompt()
+
+    fun dismissStartupUpdatePrompt(versionCode: Int) = appUpdates.dismissPrompt(versionCode)
 
     fun downloadAndInstallAppUpdate() = appUpdates.downloadAndInstall()
 

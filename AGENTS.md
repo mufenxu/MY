@@ -66,6 +66,7 @@ MY/
 | --- | --- |
 | 任何改动 | 本文件 → [docs/engineering-standards.md](docs/engineering-standards.md) |
 | 改 Android UI / 新增页面 | [apps/android-app/AGENTS.md](apps/android-app/AGENTS.md) |
+| 改 Android 自动更新 / 发版与续签 | [docs/android-update-specification.md](docs/android-update-specification.md) |
 | 改服务、接口、数据库、鉴权 | [docs/architecture.md](docs/architecture.md) |
 | 写一个新接口 / 统一错误体 / 错误码 | [docs/api-specification.md](docs/api-specification.md) |
 | 部署、镜像、故障处置 | [docs/operations.md](docs/operations.md)、[docs/single-domain-deployment.md](docs/single-domain-deployment.md) |

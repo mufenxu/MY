@@ -62,8 +62,14 @@ data class AppUpdateInfo(
     val releaseUrl: String,
     val publishedAt: String,
     val notes: String,
+    val minSupportedVersionCode: Int? = null,
 ) {
     fun isNewerThan(installedVersionCode: Int): Boolean = versionCode > installedVersionCode
+
+    fun isRequiredFor(installedVersionCode: Int): Boolean =
+        minSupportedVersionCode != null &&
+            installedVersionCode < minSupportedVersionCode &&
+            isNewerThan(installedVersionCode)
 
     val apkUrls: List<String>
         get() = listOfNotNull(apkUrl, fallbackApkUrl).distinct()
@@ -93,6 +99,14 @@ fun parseAppUpdateManifest(raw: String): AppUpdateInfo {
     val apkSize = json.getLong("apkSize")
     require(apkSize > 0) { "APK size must be positive" }
 
+    val minSupportedVersionCode = if (json.has("minSupportedVersionCode") && !json.isNull("minSupportedVersionCode")) {
+        val value = json.getInt("minSupportedVersionCode")
+        require(value in 1..versionCode) { "Invalid minSupportedVersionCode: $value" }
+        value
+    } else {
+        null
+    }
+
     return AppUpdateInfo(
         packageName = packageName,
         versionName = versionName,
@@ -105,6 +119,7 @@ fun parseAppUpdateManifest(raw: String): AppUpdateInfo {
         releaseUrl = releaseUrl,
         publishedAt = json.getString("publishedAt"),
         notes = json.optString("notes"),
+        minSupportedVersionCode = minSupportedVersionCode,
     )
 }
 

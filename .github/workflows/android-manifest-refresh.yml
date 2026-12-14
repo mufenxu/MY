@@ -1,0 +1,209 @@
+name: Android Manifest Refresh
+
+on:
+  schedule:
+    # 每月 1 日和 16 日 UTC 03:00 检查一次，剩余有效期 <= 35 天时自动续签（90 天有效期）
+    - cron: '0 3 1,16 * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Force refresh and re-sign latest.json even if remaining validity exceeds 35 days
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-release
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    name: Refresh signed Android update manifest
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Verify release manifest refresh logic
+        run: node --test scripts/release/android-release.test.mjs
+
+      - name: Locate latest Android release and download manifest
+        id: inspect
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE_REFRESH: ${{ github.event_name == 'workflow_dispatch' && inputs.force || false }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          latest_tag="$(gh release list --limit 50 --json tagName,isDraft,isPrerelease \
+            | node -e '
+              const fs = require("node:fs");
+              const releases = JSON.parse(fs.readFileSync(0, "utf8"));
+              const match = releases.find((item) => !item.isDraft && !item.isPrerelease && String(item.tagName || "").startsWith("android-v"));
+              process.stdout.write(match ? match.tagName : "");
+            ')"
+          if [[ -z "${latest_tag}" ]]; then
+            echo "::notice::No published android-v* release found, skipping manifest refresh."
+            echo "needs_refresh=false" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
+          mkdir -p android-manifest-refresh
+          gh release download "${latest_tag}" \
+            --pattern "latest.json" \
+            --dir android-manifest-refresh \
+            --clobber
+
+          refresh_args=(
+            refresh-manifest
+            --input android-manifest-refresh/latest.json
+            --output android-manifest-refresh/latest.refreshed.json
+            --min-remaining-days 35
+          )
+          if [[ "${FORCE_REFRESH}" == "true" ]]; then
+            refresh_args+=(--force)
+          fi
+
+          summary="$(node scripts/release/android-release.mjs "${refresh_args[@]}")"
+          echo "Manifest inspection summary: ${summary}"
+          refreshed="$(node -e 'const s = JSON.parse(process.argv[1]); process.stdout.write(String(Boolean(s.refreshed)));' "${summary}")"
+          expires_at="$(node -e 'const s = JSON.parse(process.argv[1]); process.stdout.write(String(s.expiresAt || ""));' "${summary}")"
+          echo "tag=${latest_tag}" >> "${GITHUB_OUTPUT}"
+          echo "needs_refresh=${refreshed}" >> "${GITHUB_OUTPUT}"
+          echo "expires_at=${expires_at}" >> "${GITHUB_OUTPUT}"
+
+      - name: Restore dedicated release keystore
+        if: steps.inspect.outputs.needs_refresh == 'true'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_KEY_ALIAS: ${{ secrets.ANDROID_RELEASE_KEY_ALIAS }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
+          RELEASE_KEYSTORE_PATH: ${{ runner.temp }}/my-control-release.jks
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "${KEYSTORE_BASE64}" || -z "${RELEASE_KEY_ALIAS}" || -z "${RELEASE_STORE_PASSWORD}" || -z "${RELEASE_KEY_PASSWORD}" ]]; then
+            echo "::error::Android release signing secrets are incomplete"
+            exit 1
+          fi
+          printf '%s' "${KEYSTORE_BASE64}" | base64 --decode > "${RELEASE_KEYSTORE_PATH}"
+          test -s "${RELEASE_KEYSTORE_PATH}"
+
+      - name: Re-sign refreshed update manifest
+        if: steps.inspect.outputs.needs_refresh == 'true'
+        env:
+          RELEASE_KEYSTORE_PATH: ${{ runner.temp }}/my-control-release.jks
+          RELEASE_KEY_ALIAS: ${{ secrets.ANDROID_RELEASE_KEY_ALIAS }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp android-manifest-refresh/latest.refreshed.json android-manifest-refresh/latest.json
+          java scripts/release/SignAndroidManifest.java android-manifest-refresh/latest.json
+
+      - name: Upload refreshed manifest to GitHub Release
+        if: steps.inspect.outputs.needs_refresh == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.inspect.outputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release upload "${TAG}" android-manifest-refresh/latest.json --clobber
+
+      - name: Publish refreshed manifest to Qiniu and purge CDN
+        if: steps.inspect.outputs.needs_refresh == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          QINIU_ACCESS_KEY: ${{ secrets.QINIU_ACCESS_KEY }}
+          QINIU_SECRET_KEY: ${{ secrets.QINIU_SECRET_KEY }}
+          QINIU_BUCKET: ${{ secrets.QINIU_BUCKET }}
+          EXPECTED_EXPIRES_AT: ${{ steps.inspect.outputs.expires_at }}
+          DOWNLOAD_BASE_URL: https://7n.pxyb.cn
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "${QINIU_ACCESS_KEY}" || -z "${QINIU_SECRET_KEY}" || -z "${QINIU_BUCKET}" ]]; then
+            echo "::error::Qiniu upload secrets are incomplete. Configure QINIU_ACCESS_KEY, QINIU_SECRET_KEY and QINIU_BUCKET."
+            exit 1
+          fi
+
+          qshell_version="v2.19.12"
+          qshell_dir="${RUNNER_TEMP}/qshell"
+          mkdir -p "${qshell_dir}"
+          gh release download "${qshell_version}" \
+            --repo qiniu/qshell \
+            --pattern "qshell-${qshell_version}-linux-amd64.tar.gz" \
+            --dir "${qshell_dir}" \
+            --clobber
+          tar -xzf "${qshell_dir}/qshell-${qshell_version}-linux-amd64.tar.gz" -C "${qshell_dir}"
+          qshell_bin="${qshell_dir}/qshell"
+          chmod +x "${qshell_bin}"
+
+          qshell_workspace="${RUNNER_TEMP}/qshell-workspace"
+          mkdir -p "${qshell_workspace}"
+          trap 'rm -rf "${qshell_workspace}" "${qshell_dir}"' EXIT
+          pushd "${qshell_workspace}" >/dev/null
+          "${qshell_bin}" -L account "${QINIU_ACCESS_KEY}" "${QINIU_SECRET_KEY}" android-release
+
+          for attempt in {1..3}; do
+            if "${qshell_bin}" -L fput "${QINIU_BUCKET}" android/latest.json \
+              "${GITHUB_WORKSPACE}/android-manifest-refresh/latest.json" \
+              --overwrite --mimetype "application/json"; then
+              break
+            fi
+            if [[ "${attempt}" == "3" ]]; then
+              echo "::error::Qiniu upload failed for android/latest.json"
+              exit 1
+            fi
+            sleep 15
+          done
+
+          refresh_file="${RUNNER_TEMP}/qiniu-cdn-refresh.txt"
+          printf '%s\n' "${DOWNLOAD_BASE_URL}/android/latest.json" > "${refresh_file}"
+          "${qshell_bin}" -L cdnrefresh -i "${refresh_file}"
+
+          manifest_probe="${RUNNER_TEMP}/qiniu-latest.json"
+          manifest_probe_base_url="${DOWNLOAD_BASE_URL}/android/latest.json"
+          manifest_ready=false
+          for attempt in {1..12}; do
+            observed_expires_at="<unreachable>"
+            manifest_probe_url="${manifest_probe_base_url}?refresh=${EXPECTED_EXPIRES_AT}&attempt=${attempt}"
+            if curl -fsSL --connect-timeout 10 --max-time 30 \
+              --header 'Cache-Control: no-cache' \
+              "${manifest_probe_url}" -o "${manifest_probe}"; then
+              if observed_expires_at="$(node -e '
+                const fs = require("node:fs");
+                const manifest = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+                process.stdout.write(typeof manifest.expiresAt === "string" ? manifest.expiresAt : "");
+              ' "${manifest_probe}" 2>/dev/null)"; then
+                if [[ "${observed_expires_at}" == "${EXPECTED_EXPIRES_AT}" ]]; then
+                  manifest_ready=true
+                  break
+                fi
+              else
+                observed_expires_at="<invalid JSON>"
+              fi
+            fi
+            echo "::notice::Waiting for Qiniu latest.json to expose expiresAt=${EXPECTED_EXPIRES_AT} (observed: ${observed_expires_at}, attempt ${attempt}/12)"
+            if [[ "${attempt}" != "12" ]]; then
+              sleep 5
+            fi
+          done
+          if [[ "${manifest_ready}" != true ]]; then
+            echo "::error::Qiniu latest.json did not reflect refreshed expiresAt after CDN propagation wait"
+            exit 1
+          fi
+          popd >/dev/null

@@ -38,6 +38,7 @@ import cn.pxyb.mycontrol.ui.startup.FullScreenLoading
 import cn.pxyb.mycontrol.ui.startup.ModernAnimatedSplashScreen
 import cn.pxyb.mycontrol.ui.startup.StartupAppUpdateDialog
 import cn.pxyb.mycontrol.ui.theme.MotionTokens
+import cn.pxyb.mycontrol.update.AppUpdatePhase
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -60,8 +61,7 @@ fun MyControlApp(
     var splashVisible by rememberSaveable { mutableStateOf(true) }
     var splashExiting by remember { mutableStateOf(false) }
     var prewarmContent by remember { mutableStateOf(false) }
-    var startupUpdateChecked by rememberSaveable { mutableStateOf(false) }
-    var startupUpdatePrompted by rememberSaveable { mutableStateOf(false) }
+    var startupUpdatePromptedVersion by rememberSaveable { mutableStateOf(0) }
     var startupUpdateDialogVisible by rememberSaveable { mutableStateOf(false) }
     val state by viewModel.entryState.collectAsStateWithLifecycle()
     val appUpdate by viewModel.appUpdateState.collectAsStateWithLifecycle()
@@ -92,21 +92,25 @@ fun MyControlApp(
         else -> "app"
     }
 
-    LaunchedEffect(destination, startupUpdateChecked, splashVisible) {
-        if (destination == "app" && !splashVisible && !startupUpdateChecked && !BuildConfig.DEBUG) {
-            startupUpdateChecked = true
-            viewModel.checkAppUpdatesSilently()
+    LaunchedEffect(destination, splashVisible) {
+        if ((destination == "app" || destination == "login") && !splashVisible) {
+            viewModel.checkAppUpdatesIfDue()
         }
     }
 
-    LaunchedEffect(destination, appUpdate.phase, startupUpdatePrompted, splashVisible) {
-        if (destination == "app" && !splashVisible && shouldShowStartupUpdatePrompt(
-                appUpdate.phase,
-                isAuthenticated = true,
-                hasPrompted = startupUpdatePrompted,
+    LaunchedEffect(destination, appUpdate.phase, appUpdate.info?.versionCode, startupUpdatePromptedVersion, splashVisible) {
+        val info = appUpdate.info
+        if (!splashVisible && shouldShowStartupUpdatePrompt(
+                phase = appUpdate.phase,
+                destination = destination,
+                info = info,
+                installedVersionCode = BuildConfig.VERSION_CODE,
+                hasPromptedInSession = info != null && startupUpdatePromptedVersion == info.versionCode,
+                dismissedPrompt = viewModel.dismissedAppUpdatePrompt(),
+                nowMs = System.currentTimeMillis(),
             )
         ) {
-            startupUpdatePrompted = true
+            startupUpdatePromptedVersion = info!!.versionCode
             startupUpdateDialogVisible = true
         }
     }
@@ -186,13 +190,23 @@ fun MyControlApp(
             )
         }
 
-        if (startupUpdateDialogVisible && appUpdate.info != null) {
+        val requiredUpdate = appUpdate.info?.isRequiredFor(BuildConfig.VERSION_CODE) == true
+        val canShowUpdateDialog = (destination == "app" || destination == "login") && !splashVisible
+        if ((startupUpdateDialogVisible || requiredUpdate) && canShowUpdateDialog && appUpdate.info != null) {
             StartupAppUpdateDialog(
                 state = appUpdate,
                 onDownloadAndInstall = viewModel::downloadAndInstallAppUpdate,
                 onInstallDownloaded = viewModel::installDownloadedAppUpdate,
                 onRetry = viewModel::checkAppUpdatesSilently,
-                onDismiss = { startupUpdateDialogVisible = false },
+                onDismiss = {
+                    if (!requiredUpdate) {
+                        if (appUpdate.phase !in setOf(AppUpdatePhase.Downloading, AppUpdatePhase.Installing)) {
+                            appUpdate.info?.versionCode?.let(viewModel::dismissStartupUpdatePrompt)
+                        }
+                        startupUpdateDialogVisible = false
+                    }
+                },
+                required = requiredUpdate,
             )
         }
     }

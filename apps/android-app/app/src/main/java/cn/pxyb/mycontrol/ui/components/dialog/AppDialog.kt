@@ -94,12 +94,18 @@ fun AppDialog(
     contentPadding: PaddingValues = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
     size: AppDialogSize = AppDialogSize.Compact,
     centerOnPhone: Boolean = false,
+    dismissible: Boolean = true,
     footer: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     val visibility = remember { MutableTransitionState(false).apply { targetState = true } }
     var dismissRequested by remember { mutableStateOf(false) }
-    val requestDismiss = { dismissRequested = true; visibility.targetState = false }
+    val requestDismiss = {
+        if (dismissible) {
+            dismissRequested = true
+            visibility.targetState = false
+        }
+    }
     LaunchedEffect(visibility.isIdle, visibility.currentState, dismissRequested) {
         if (dismissRequested && visibility.isIdle && !visibility.currentState) onDismissRequest()
     }
@@ -109,8 +115,8 @@ fun AppDialog(
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
             decorFitsSystemWindows = false,
-            dismissOnBackPress = true,
-            dismissOnClickOutside = true,
+            dismissOnBackPress = dismissible,
+            dismissOnClickOutside = dismissible,
         ),
     ) {
         val view = LocalView.current
@@ -228,8 +234,8 @@ fun AppDialog(
                                 else Modifier
                             ),
                     ) {
-                        // 顶部拖拽手柄（仅手机底置模式展示，支持下拉关闭）
-                        if (!centered) {
+                        // 顶部拖拽手柄（仅手机底置且允许关闭模式展示，支持下拉关闭）
+                        if (!centered && dismissible) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -311,13 +317,15 @@ fun AppDialog(
                                         )
                                     }
                                 }
-                                AppHeaderIconButton(
-                                    icon = Icons.Outlined.Close,
-                                    contentDescription = "关闭",
-                                    onClick = requestDismiss,
-                                    size = 32.dp,
-                                    useTopBarIcon = false,
-                                )
+                                if (dismissible) {
+                                    AppHeaderIconButton(
+                                        icon = Icons.Outlined.Close,
+                                        contentDescription = "关闭",
+                                        onClick = requestDismiss,
+                                        size = 32.dp,
+                                        useTopBarIcon = false,
+                                    )
+                                }
                             }
                         }
 

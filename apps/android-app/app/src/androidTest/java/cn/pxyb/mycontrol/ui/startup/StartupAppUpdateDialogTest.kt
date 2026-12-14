@@ -47,7 +47,7 @@ class StartupAppUpdateDialogTest {
         notes = "修复若干已知问题",
     )
 
-    private fun showDialog(state: AppUpdateUiState) {
+    private fun showDialog(state: AppUpdateUiState, required: Boolean = false) {
         compose.setContent {
             MYControlTheme(darkTheme = false) {
                 StartupAppUpdateDialog(
@@ -56,6 +56,7 @@ class StartupAppUpdateDialogTest {
                     onInstallDownloaded = { installRequested++ },
                     onRetry = { retried++ },
                     onDismiss = { dismissed++ },
+                    required = required,
                 )
             }
         }
@@ -132,5 +133,21 @@ class StartupAppUpdateDialogTest {
         compose.onNode(hasText("稍后再说") and hasClickAction()).performClick()
 
         assertEquals(1, dismissed)
+    }
+
+    @Test
+    fun 强制更新时隐藏稍后再说并展示必须更新提示() {
+        showDialog(
+            state = AppUpdateUiState(phase = AppUpdatePhase.Available, info = updateInfo()),
+            required = true,
+        )
+
+        compose.onNodeWithText("需要更新版本").assertExists()
+        compose.onNodeWithText("当前版本已不再受支持", substring = true).assertExists()
+        compose.onNodeWithText("稍后再说").assertDoesNotExist()
+        compose.onNode(hasText("立即更新") and hasClickAction()).performClick()
+
+        assertEquals(1, downloadRequested)
+        assertEquals(0, dismissed)
     }
 }

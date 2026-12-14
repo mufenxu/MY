@@ -7,6 +7,7 @@ import cn.pxyb.mycontrol.update.AppUpdateInfo
 import cn.pxyb.mycontrol.update.AppUpdateManager
 import cn.pxyb.mycontrol.update.AppUpdatePhase
 import cn.pxyb.mycontrol.update.AppUpdateUiState
+import cn.pxyb.mycontrol.update.DismissedUpdatePrompt
 import cn.pxyb.mycontrol.update.isAppUpdateSigningMismatch
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -27,17 +28,51 @@ class AppUpdateStateHolder(
 
     fun check(silent: Boolean = false) = launchAction(
         isBusy = { phase == AppUpdatePhase.Checking || phase == AppUpdatePhase.Downloading },
-        start = { AppUpdateUiState(phase = AppUpdatePhase.Checking) },
+        start = { copy(phase = AppUpdatePhase.Checking, error = null) },
         action = { manager.fetchLatest() },
         success = { update ->
+            manager.recordSuccessfulCheck()
+            val isNewer = update.isNewerThan(BuildConfig.VERSION_CODE)
+            if (!isNewer) manager.clearDismissedPrompt()
             AppUpdateUiState(
-                phase = if (update.isNewerThan(BuildConfig.VERSION_CODE)) AppUpdatePhase.Available else AppUpdatePhase.Current,
+                phase = if (isNewer) AppUpdatePhase.Available else AppUpdatePhase.Current,
                 info = update,
             )
         },
-        failure = { error -> AppUpdateUiState(phase = AppUpdatePhase.Error, error = error.message ?: "检查更新失败，请稍后重试") },
+        failure = { error ->
+            manager.recordFailedCheck()
+            copy(
+                phase = AppUpdatePhase.Error,
+                error = error.message ?: "检查更新失败，请稍后重试",
+            )
+        },
         afterSuccess = { if (!silent) onFeedback("版本检查完成") },
     )
+
+    fun checkIfDue(
+        forceOnNetworkRecovery: Boolean = false,
+        nowMs: Long = System.currentTimeMillis(),
+    ) {
+        val currentPhase = mutableState.value.phase
+        if (!shouldAutoCheckForUpdate(
+                isDebug = BuildConfig.DEBUG,
+                phase = currentPhase,
+                lastSuccessAtMs = manager.lastSuccessfulCheckAtMs(),
+                lastFailureAtMs = manager.lastFailedCheckAtMs(),
+                nowMs = nowMs,
+                forceOnNetworkRecovery = forceOnNetworkRecovery,
+            )
+        ) {
+            return
+        }
+        check(silent = true)
+    }
+
+    fun dismissedPrompt(): DismissedUpdatePrompt? = manager.dismissedPrompt()
+
+    fun dismissPrompt(versionCode: Int, nowMs: Long = System.currentTimeMillis()) {
+        manager.recordPromptDismissed(versionCode, nowMs)
+    }
 
     fun downloadAndInstall() {
         val update = mutableState.value.info ?: return
