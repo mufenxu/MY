@@ -81,6 +81,25 @@
     { value: 240, label: "4 小时" }
   ];
 
+  function endMinuteOptions(startMinute) {
+    const start = clampMinute(startMinute);
+    const first = start + 30;
+    const last = Math.min(start + 240, 1440);
+    const options = [];
+    for (let minute = first; minute <= last; minute += 15) options.push(minute);
+    return options;
+  }
+
+  function setEndMinuteOptions(select, startMinute, preferredEndMinute = null) {
+    const options = endMinuteOptions(startMinute);
+    select.innerHTML = options.map((minute) => `<option value="${minute}">${minuteText(minute)}</option>`).join("");
+    const preferred = Number(preferredEndMinute);
+    const fallback = options.includes(Number(startMinute) + 120)
+      ? Number(startMinute) + 120
+      : options.at(-1);
+    select.value = String(options.includes(preferred) ? preferred : fallback);
+  }
+
   function defaultFloor(floors) {
     return floors.find((floor) => /^(?:第)?(?:二|2)(?:层|楼)$|^(?:2F|F2)$/i.test(String(floor.name || "").trim())) || floors[0];
   }
@@ -814,7 +833,7 @@
   waitlistMount.innerHTML = `
     <section class="resv-panel">
       <div class="resv-panel-head">
-        <div><h3>新建自动预约任务</h3><p>提前准备，到点提交。可为同一座位添加多个不重叠的时段，每段最长 4 小时，各段分别显示预约结果。</p></div>
+        <div><h3>新建自动预约任务</h3><p>提前准备，到点提交。可直接选择开始和结束时间，每段最短 30 分钟、最长 4 小时，各段分别显示预约结果。</p></div>
       </div>
       <form id="seatWaitlistForm" class="resv-fields is-waitlist">
         <label class="resv-field"><span>场馆</span><select id="seatWaitlistVenue" required></select></label>
@@ -822,13 +841,13 @@
         <label class="resv-field"><span>优先阅览区</span><select id="seatAutoPreferredArea"><option value="">不指定（所选楼层）</option></select></label>
         <label class="resv-field"><span>预约目标日期</span><select id="seatWaitlistDate" required></select></label>
         <label class="resv-field"><span>开始时间</span><select id="seatWaitlistStart" required></select></label>
-        <label class="resv-field"><span>使用时长</span><select id="seatWaitlistDuration">${DURATIONS.map((item) => `<option value="${item.value}"${item.value === 120 ? " selected" : ""}>${item.label}</option>`).join("")}</select></label>
+        <label class="resv-field"><span>结束时间</span><select id="seatWaitlistEnd" required></select></label>
         <div id="seatAutoExtraSlots" class="seat-auto-extra-slots"></div>
         <div class="resv-actions seat-auto-slot-actions"><button id="seatAutoAddSlot" class="ghost" type="button">添加预约时段</button></div>
-        <p id="seatAutoSlotHint" class="resv-muted seat-auto-slot-hint">单时段优先抢指定座位，失败后按原有顺序换座。</p>
+        <p id="seatAutoSlotHint" class="resv-muted seat-auto-slot-hint">先按填写顺序抢指定座位，再在所选号段内从小到大抢空闲座位。</p>
         <label class="resv-field"><span>任务运行日期</span><input id="seatAutoRunDate" type="date" required></label>
         <label class="resv-field"><span>任务运行时间</span><input id="seatAutoRunTime" type="time" step="60" value="21:55" required></label>
-        <label class="resv-field is-wide"><span>指定座位号 <small>可选，填了就先抢这些号</small></span><input id="seatWaitlistLabels" placeholder="逗号分隔，例如 8,12,15；没抢到会自动换相邻号"></label>
+        <label class="resv-field is-wide"><span>指定座位号 <small>可选，填了就先按这个顺序抢</small></span><input id="seatWaitlistLabels" placeholder="逗号分隔，例如 8,12,15；没抢到会在下方号段内换座"></label>
         <fieldset id="seatAutoRange" class="seat-auto-range">
           <legend>换座优先号段</legend>
           <div class="seat-auto-range-inputs">
@@ -856,7 +875,7 @@
     extraSlots: waitlistMount.querySelector("#seatAutoExtraSlots"), addSlot: waitlistMount.querySelector("#seatAutoAddSlot"),
     slotHint: waitlistMount.querySelector("#seatAutoSlotHint"), range: waitlistMount.querySelector("#seatAutoRange"),
     date: waitlistMount.querySelector("#seatWaitlistDate"), start: waitlistMount.querySelector("#seatWaitlistStart"),
-    duration: waitlistMount.querySelector("#seatWaitlistDuration"), min: waitlistMount.querySelector("#seatWaitlistMin"),
+    end: waitlistMount.querySelector("#seatWaitlistEnd"), min: waitlistMount.querySelector("#seatWaitlistMin"),
     max: waitlistMount.querySelector("#seatWaitlistMax"), labels: waitlistMount.querySelector("#seatWaitlistLabels"),
     runDate: waitlistMount.querySelector("#seatAutoRunDate"), runTime: waitlistMount.querySelector("#seatAutoRunTime"),
     enabled: waitlistMount.querySelector("#seatWaitlistEnabled"), form: waitlistMount.querySelector("#seatWaitlistForm"),
@@ -867,18 +886,18 @@
   };
 
   function autoTimeSlots() {
-    const fields = [{ start: w.start, duration: w.duration }, ...Array.from(w.extraSlots.children, (row) => ({
-      start: row.querySelector("[data-slot-start]"), duration: row.querySelector("[data-slot-duration]")
+    const fields = [{ start: w.start, end: w.end }, ...Array.from(w.extraSlots.children, (row) => ({
+      start: row.querySelector("[data-slot-start]"), end: row.querySelector("[data-slot-end]")
     }))];
-    return fields.map(({ start, duration }) => ({ startMinute: Number(start.value),
-      endMinute: Number(start.value) + Number(duration.value) })).sort((a, b) => a.startMinute - b.startMinute);
+    return fields.map(({ start, end }) => ({ startMinute: Number(start.value),
+      endMinute: Number(end.value) })).sort((a, b) => a.startMinute - b.startMinute);
   }
 
   function syncAutoSlotMode() {
     const multiple = w.extraSlots.children.length > 0;
     w.slotHint.textContent = multiple
-      ? "首次成功前按指定号、相邻号、号段及其他空位换座；任一时段成功后固定该座位，其他时段继续尝试，成功预约会保留。"
-      : "单时段优先抢指定座位，失败后按原有顺序换座。";
+      ? "首次成功前先按填写顺序抢指定座位，再在所选号段内从小到大换座；任一时段成功后固定该座位，其他时段继续尝试，成功预约会保留。"
+      : "先按填写顺序抢指定座位，再在所选号段内从小到大抢空闲座位。";
   }
 
   w.addSlot.addEventListener("click", () => {
@@ -890,8 +909,12 @@
     const row = document.createElement("div");
     row.className = "seat-auto-slot-row";
     row.innerHTML = `<label class="resv-field"><span>开始时间</span><select data-slot-start required>${startMinuteOptions().map((minute) => `<option value="${minute}"${minute === lastEnd ? " selected" : ""}>${minuteText(minute)}</option>`).join("")}</select></label>
-      <label class="resv-field"><span>使用时长</span><select data-slot-duration>${DURATIONS.map((item) => `<option value="${item.value}"${item.value === Math.min(120, 1440 - lastEnd) ? " selected" : ""}>${item.label}</option>`).join("")}</select></label>
+      <label class="resv-field"><span>结束时间</span><select data-slot-end required></select></label>
       <button type="button" class="ghost" data-slot-remove>移除时段</button>`;
+    const startSelect = row.querySelector("[data-slot-start]");
+    const endSelect = row.querySelector("[data-slot-end]");
+    setEndMinuteOptions(endSelect, lastEnd, lastEnd + 120);
+    startSelect.addEventListener("change", () => setEndMinuteOptions(endSelect, Number(startSelect.value)));
     row.querySelector("[data-slot-remove]").addEventListener("click", () => { row.remove(); syncAutoSlotMode(); });
     w.extraSlots.append(row);
     syncAutoSlotMode();
@@ -899,7 +922,7 @@
 
   function syncSeatRangeHint() {
     const range = `${w.min.value || "最小号"}～${w.max.value || "最大号"}`;
-    w.rangeHint.textContent = `${range} 号（包含两端）是换座优先范围，不是预约数量。先抢指定号，再换相邻号，再在此范围内从小到大选座；都没抢到时，可换所选楼层其他座位。每次只预约 1 个座位。`;
+    w.rangeHint.textContent = `${range} 号（包含两端）是换座范围，不是预约数量。先按填写顺序逐一尝试指定座位，再在此范围内从最小号到最大号快速尝试；不预约号段外座位。每次只预约 1 个座位。`;
   }
   w.min.addEventListener("input", syncSeatRangeHint);
   w.max.addEventListener("input", syncSeatRangeHint);
@@ -928,6 +951,7 @@
     w.venue.innerHTML = shared.venues.map((venue) => `<option value="${esc(venue.id)}">${esc(venue.name)}</option>`).join("");
     w.date.innerHTML = shared.dates.map((date) => `<option value="${esc(date)}">${esc(date)}（${esc(weekdayText(date))}）</option>`).join("");
     w.start.innerHTML = startMinuteOptions().map((minute) => `<option value="${minute}"${minute === 540 ? " selected" : ""}>${minuteText(minute)}</option>`).join("");
+    setEndMinuteOptions(w.end, Number(w.start.value), 660);
     w.runDate.value = shiftDate(w.date.value, -1) || localDate(0);
     fillWaitlistFloors();
     loadPreferredAreas();
@@ -943,7 +967,7 @@
     try {
       const start = Number(w.start.value);
       const query = new URLSearchParams({ venueId: w.venue.value, floorId: w.floor.value, date: w.date.value,
-        startMinute: String(start), endMinute: String(Math.min(1440, start + Number(w.duration.value))), pageSize: "50" });
+        startMinute: String(start), endMinute: String(Number(w.end.value)), pageSize: "50" });
       const payload = await api(`/api/campus/library-seat/areas?${query}`);
       if (request !== preferredAreaRequest) return;
       const areas = Array.isArray(payload) ? payload : payload?.areas || [];
@@ -1062,8 +1086,11 @@
   w.venue.addEventListener("change", fillWaitlistFloors);
   w.venue.addEventListener("change", loadPreferredAreas);
   w.floor.addEventListener("change", loadPreferredAreas);
-  w.start.addEventListener("change", loadPreferredAreas);
-  w.duration.addEventListener("change", loadPreferredAreas);
+  w.start.addEventListener("change", () => {
+    setEndMinuteOptions(w.end, Number(w.start.value));
+    loadPreferredAreas();
+  });
+  w.end.addEventListener("change", loadPreferredAreas);
   w.reload.addEventListener("click", loadWaitlistTasks);
   w.date.addEventListener("change", () => {
     // 换目标日期时运行日期跟回「前一天」，用户仍然可以手动改成别的日子。
@@ -1087,8 +1114,12 @@
       return;
     }
     const timeSlots = autoTimeSlots();
+    if (timeSlots.some((slot) => slot.endMinute - slot.startMinute < 30 || slot.endMinute - slot.startMinute > 240)) {
+      setStatus(w.status, "每个预约时段最短 30 分钟、最长 4 小时，请调整开始和结束时间。", "error");
+      return;
+    }
     if (timeSlots.some((slot, index) => slot.endMinute > 1440 || (index > 0 && slot.startMinute < timeSlots[index - 1].endMinute))) {
-      setStatus(w.status, "预约时段不能重叠或跨越当天，请调整开始时间和时长。", "error");
+      setStatus(w.status, "预约时段不能重叠或跨越当天，请调整开始和结束时间。", "error");
       return;
     }
     const { startMinute: start, endMinute: end } = timeSlots[0];

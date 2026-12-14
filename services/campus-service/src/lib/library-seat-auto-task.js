@@ -12,15 +12,14 @@ import { mapWithConcurrency } from "./bounded-concurrency.js";
  * 会超时。超时的提交结果未知（可能已经受理），所以先进入待确认状态反复核对
  * 「我的预约」，确认学校没生成这笔预约后才重新提交；整段窗口都留给它。
  *
- * 选座优先级（由高到低）：
- *   指定座位 → 指定座位的相邻号 → 座位号范围内（默认 1-45）→ 整个阅览区任意空位。
+ * 选座顺序：
+ *   指定座位（按填写顺序）→ 座位号范围内从小到大（默认 1-45）。
  */
 const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000;
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const SAFE_ID = /^[A-Za-z0-9_-]+$/;
 const DEFAULT_MIN_LABEL = 1;
 const DEFAULT_MAX_LABEL = 45;
-const NEIGHBOUR_RADIUS = 20;
 // 运行中刷新空位只取最空的几个阅览区：每个区一次查询，取太多会把窗口耗在查询上。
 const REFRESH_MAX_AREAS = 10;
 
@@ -132,6 +131,9 @@ export function librarySeatAutoTaskTimeSlots(input = {}) {
     );
     if (endMinute <= startMinute) {
       fail("结束时间必须晚于开始时间。", "INVALID_LIBRARY_SEAT_AUTO_TASK_TIME_RANGE");
+    }
+    if (endMinute - startMinute < 30) {
+      fail("自动预约的每个座位时段不能少于 30 分钟。", "INVALID_LIBRARY_SEAT_AUTO_TASK_DURATION");
     }
     if (endMinute - startMinute > 240) {
       fail("自动预约的每个座位时段不能超过 4 小时。", "INVALID_LIBRARY_SEAT_AUTO_TASK_DURATION");
@@ -260,7 +262,7 @@ export function librarySeatAutoTaskNextRunDelay(tasks = [], now = new Date(), co
 }
 
 /**
- * 分层选座：指定座位 → 相邻号 → 号码范围内 → 整个阅览区。
+ * 选座：按填写顺序尝试指定座位，再在号段内从小到大尝试。
  * 返回 { seat, tier, label }，tier 用于告诉用户这一个是「怎么选中」的。
  */
 export function pickLibrarySeatAutoTaskSeat(seats = [], options = {}) {
@@ -284,21 +286,6 @@ export function pickLibrarySeatAutoTaskSeat(seats = [], options = {}) {
     if (seat) return { seat, tier: "preferred", label };
   }
 
-  if (wanted.length) {
-    const neighbours = [];
-    for (const label of wanted) {
-      for (let delta = 1; delta <= NEIGHBOUR_RADIUS; delta += 1) {
-        neighbours.push({ label: label + delta, delta });
-        neighbours.push({ label: label - delta, delta });
-      }
-    }
-    neighbours.sort((a, b) => a.delta - b.delta || b.label - a.label);
-    for (const item of neighbours) {
-      const seat = byLabel.get(item.label);
-      if (seat) return { seat, tier: "neighbour", label: item.label };
-    }
-  }
-
   const inRange = [...byLabel.values()]
     .filter((seat) => {
       const label = Number(seat.label);
@@ -309,8 +296,7 @@ export function pickLibrarySeatAutoTaskSeat(seats = [], options = {}) {
     return { seat: inRange[0], tier: "range", label: Number(inRange[0].label) };
   }
 
-  const anywhere = [...byLabel.values()].sort((a, b) => Number(a.label) - Number(b.label));
-  return { seat: anywhere[0], tier: "fallback", label: Number(anywhere[0].label) };
+  return null;
 }
 
 function areaList(payload) {
@@ -321,9 +307,7 @@ function areaList(payload) {
 function librarySeatAutoTaskTierText(tier, label) {
   const suffix = Number.isInteger(label) ? `（${label} 号）` : "";
   if (tier === "preferred") return `已按你指定的座位预约成功${suffix}。`;
-  if (tier === "neighbour") return `指定座位已被占用，改为相邻的座位${suffix}。`;
-  if (tier === "range") return `指定范围外的座位被占用，按号码顺序选了${suffix}。`;
-  return `所选号段已满，改约同阅览区的空位${suffix}。`;
+  return `已按号段从小到大预约${suffix}。`;
 }
 
 export async function prepareLibrarySeatAutoTaskSeats({ task, client, topology = false, maxAreas = 50 } = {}) {
@@ -345,9 +329,8 @@ export async function prepareLibrarySeatAutoTaskSeats({ task, client, topology =
     }
     const remaining = seats.filter((seat) => seat?.isFree === true);
     const candidates = [];
-    const seatLabels = !input.preferredAreaId || input.preferredAreaId === String(area.id) ? input.seatLabels : [];
     while (remaining.length) {
-      const picked = pickLibrarySeatAutoTaskSeat(remaining, { ...input, seatLabels });
+      const picked = pickLibrarySeatAutoTaskSeat(remaining, input);
       if (!picked) break;
       candidates.push({ seatId: picked.seat.id, seatLabel: String(picked.label), label: picked.label,
         areaId: area.id, areaName: stringValue(area.name, "阅览区"), tier: picked.tier });
@@ -355,18 +338,18 @@ export async function prepareLibrarySeatAutoTaskSeats({ task, client, topology =
     }
     return candidates;
   });
-  const tiers = { preferred: 0, neighbour: 1, range: 2, fallback: 3 };
+  const tiers = { preferred: 0, range: 1 };
   const candidates = groups.flat().sort((a, b) => {
     const tier = tiers[a.tier] - tiers[b.tier];
     if (tier) return tier;
-    if (a.tier === "preferred") return input.seatLabels.indexOf(a.label) - input.seatLabels.indexOf(b.label);
-    if (a.tier === "neighbour") {
-      const distance = (seat) => Math.min(...input.seatLabels.map((label) => Math.abs(seat.label - label)));
-      const delta = distance(a) - distance(b);
-      if (delta) return delta;
+    if (a.tier === "preferred") {
+      const order = input.seatLabels.indexOf(a.label) - input.seatLabels.indexOf(b.label);
+      if (order) return order;
+    } else {
+      const ascending = a.label - b.label;
+      if (ascending) return ascending;
     }
-    const area = Number(b.areaId === input.preferredAreaId) - Number(a.areaId === input.preferredAreaId);
-    return area || a.label - b.label;
+    return Number(b.areaId === input.preferredAreaId) - Number(a.areaId === input.preferredAreaId);
   });
   return { candidates, blocked: new Set(), pending: null, topology };
 }
@@ -526,7 +509,6 @@ export async function scanLibrarySeatAutoTask({
         if (prepared.fixedSeat) return { status: "failed", seatUnavailable: true,
           message: "指定座位在该时段已被占用，保留其他时段结果。" };
         prepared.blocked.add(candidate.seatId);
-        if (prepared.topology) return { status: "retry", message: "座位已被占用，刷新目标时段空位后继续尝试。" };
         continue;
       }
       if (error?.status === 409 && /已有预约|已经预约|重复预约|已预约/u.test(String(error.message || ""))) {

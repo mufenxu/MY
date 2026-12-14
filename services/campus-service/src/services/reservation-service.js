@@ -1689,7 +1689,7 @@ export function createReservationService({
           const scan = await scanLibrarySeatAutoTask({ task: input, client: prepared.client, prepared,
             now: new Date(), shouldStop: shouldStopScan, onAttempt: () => { prepared.timings.attempts++; },
             onFailure: recordFailure,
-            maxAttemptsPerScan: Math.min(8, LIBRARY_SEAT_AUTO_TASK_MAX_ATTEMPTS - prepared.timings.attempts) });
+            maxAttemptsPerScan: Math.min(50, LIBRARY_SEAT_AUTO_TASK_MAX_ATTEMPTS - prepared.timings.attempts) });
           if (scan.status === "success") {
             result = { status: "success", message: scan.message, areaName: scan.seat.areaName,
               seatId: scan.seat.seatId, seatLabel: scan.seat.seatLabel };
@@ -1707,8 +1707,9 @@ export function createReservationService({
             await repository.updateLibrarySeatAutoTask(user.id, task.id,
               { status: "confirming", last_message: scan.message }, nowIso());
           }
+          const preparedCandidatesExhausted = prepared.candidates.every((candidate) => prepared.blocked.has(candidate.seatId));
           if (!prepared.pending && (scan.status === "empty"
-            || (scan.status === "retry" && prepared.topology && prepared.blocked.size))) {
+            || (scan.status === "retry" && prepared.topology && preparedCandidatesExhausted))) {
             if (await shouldStopScan()) {
               result = { status: "stopped", message: "任务已停止，已取消后续尝试。" };
               break;

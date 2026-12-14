@@ -49,6 +49,19 @@ test("keeps an explicit run date and run time", () => {
   assert.equal(result.runMinute, 420);
 });
 
+test("auto-task slots allow 30 minutes through 4 hours and reject anything outside", () => {
+  assert.doesNotThrow(() => normalizeLibrarySeatAutoTaskInput({ ...baseInput, startMinute: 540, endMinute: 570 }));
+  assert.doesNotThrow(() => normalizeLibrarySeatAutoTaskInput({ ...baseInput, startMinute: 540, endMinute: 780 }));
+  assert.throws(
+    () => normalizeLibrarySeatAutoTaskInput({ ...baseInput, startMinute: 540, endMinute: 569 }),
+    /不能少于 30 分钟/
+  );
+  assert.throws(
+    () => normalizeLibrarySeatAutoTaskInput({ ...baseInput, startMinute: 540, endMinute: 781 }),
+    /不能超过 4 小时/
+  );
+});
+
 test("rejects a run date after the target date", () => {
   assert.throws(
     () => normalizeLibrarySeatAutoTaskInput({ ...baseInput, runDate: "2026-11-10" }),
@@ -94,29 +107,26 @@ test("next delay wakes up right on the run minute instead of the slow tick", () 
   assert.ok(delay <= 61_000, `expected a wake-up within a minute, got ${delay}`);
 });
 
-test("pick prefers the requested seat, then a neighbour, then the range, then anywhere", () => {
+test("pick tries requested seats in order, then the range from the lowest number up", () => {
   const seats = [
-    { id: "s7", label: 7, isFree: false },
-    { id: "s8", label: 8, isFree: false },
+    { id: "s1", label: 1, isFree: true },
+    { id: "s8", label: 8, isFree: true },
     { id: "s9", label: 9, isFree: true },
+    { id: "s12", label: 12, isFree: true },
     { id: "s30", label: 30, isFree: true },
     { id: "s60", label: 60, isFree: true }
   ];
-  const requestedTaken = pickLibrarySeatAutoTaskSeat(seats, { seatLabels: [8], minLabel: 1, maxLabel: 45 });
-  assert.equal(requestedTaken.label, 9);
-  assert.equal(requestedTaken.tier, "neighbour");
+  const requested = pickLibrarySeatAutoTaskSeat(seats, { seatLabels: [12, 8], minLabel: 1, maxLabel: 45 });
+  assert.equal(requested.label, 12);
+  assert.equal(requested.tier, "preferred");
 
-  const requestedFree = pickLibrarySeatAutoTaskSeat(seats, { seatLabels: [30], minLabel: 1, maxLabel: 45 });
-  assert.equal(requestedFree.label, 30);
-  assert.equal(requestedFree.tier, "preferred");
-
-  const rangeFirst = pickLibrarySeatAutoTaskSeat(seats, { minLabel: 1, maxLabel: 45 });
-  assert.equal(rangeFirst.label, 9);
+  const rangeFirst = pickLibrarySeatAutoTaskSeat(seats.filter((seat) => ![12, 8].includes(seat.label)),
+    { seatLabels: [12, 8], minLabel: 1, maxLabel: 45 });
+  assert.equal(rangeFirst.label, 1);
   assert.equal(rangeFirst.tier, "range");
 
   const outOfRange = pickLibrarySeatAutoTaskSeat([{ id: "s60", label: 60, isFree: true }], { minLabel: 1, maxLabel: 45 });
-  assert.equal(outOfRange.label, 60);
-  assert.equal(outOfRange.tier, "fallback");
+  assert.equal(outOfRange, null);
 });
 
 test("pick returns null when every seat is taken", () => {
@@ -124,7 +134,7 @@ test("pick returns null when every seat is taken", () => {
   assert.equal(pickLibrarySeatAutoTaskSeat(seats, { minLabel: 1, maxLabel: 45 }), null);
 });
 
-test("scan submits the first free seat and reports how it was chosen", async () => {
+test("scan submits the first free requested or in-range seat and reports how it was chosen", async () => {
   const task = { ...normalizeLibrarySeatAutoTaskInput(baseInput), seatLabels: [8] };
   const submitted = [];
   const client = {
@@ -138,8 +148,29 @@ test("scan submits the first free seat and reports how it was chosen", async () 
   const result = await scanLibrarySeatAutoTask({ task, client, now: beijingNow("2026-11-08", 21 * 60 + 55) });
   assert.equal(result.status, "success");
   assert.equal(result.seat.seatLabel, "9");
-  assert.equal(result.tier, "neighbour");
+  assert.equal(result.tier, "range");
   assert.equal(submitted.length, 1);
+});
+
+test("scan tries requested seats in order and then in-range seats from low to high without leaving the range", async () => {
+  const task = { ...normalizeLibrarySeatAutoTaskInput(baseInput), seatLabels: [12, 8] };
+  const submitted = [];
+  const result = await scanLibrarySeatAutoTask({ task, now: beijingNow("2026-11-08", 1315),
+    maxAttemptsPerScan: 10, client: {
+      listAreas: async () => [{ id: "a1", name: "甲区", seatFree: 6 }],
+      getSeats: async () => [8, 9, 12, 30, 44, 60].map((label) => ({
+        id: `s${label}`, label, isFree: true
+      })),
+      submitReservation: async ({ seatId }) => {
+        submitted.push(seatId);
+        if (seatId !== "s44") throw Object.assign(new Error("座位已被预约"), {
+          status: 409, code: "LIBRARY_SEAT_OCCUPIED"
+        });
+      }
+    } });
+  assert.equal(result.status, "success");
+  assert.equal(result.seat.seatLabel, "44");
+  assert.deepEqual(submitted, ["s12", "s8", "s9", "s30", "s44"]);
 });
 
 test("scan reports empty when the whole area has no free seat", async () => {
