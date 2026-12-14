@@ -151,7 +151,8 @@ internal fun parentRouteForSubScreen(route: String?, previousRoute: String?): St
     AppRoute.FreeClassrooms, AppRoute.Reservation, AppRoute.LibrarySeatReservation, AppRoute.CampusWaterValve ->
         if (previousRoute == AppRoute.Campus) AppRoute.Campus else AppRoute.Overview
     AppRoute.Study, AppRoute.Screenshot -> AppRoute.Today
-    AppRoute.GitHubProjects, AppRoute.AndroidReleases, AppRoute.RegistryImages -> AppRoute.Projects
+    AppRoute.GitHubProjects, AppRoute.AndroidReleases, AppRoute.RegistryImages ->
+        if (previousRoute == AppRoute.Projects) AppRoute.Projects else AppRoute.Operations
     AppRoute.LoginSessions -> AppRoute.Account
     AppRoute.NotificationSettings -> if (previousRoute == AppRoute.Notifications) AppRoute.Notifications else AppRoute.Profile
     else -> parentTabForSubScreen(route, previousRoute)?.route()

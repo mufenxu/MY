@@ -79,6 +79,8 @@ import cn.pxyb.mycontrol.ui.components.feedback.rememberFeedbackShownAt
 import cn.pxyb.mycontrol.ui.components.interaction.pressFeedback
 import cn.pxyb.mycontrol.ui.components.layout.AppPanel
 import cn.pxyb.mycontrol.ui.components.layout.AppSubPage
+import cn.pxyb.mycontrol.ui.components.navigation.EngineeringQuickSwitcher
+import cn.pxyb.mycontrol.ui.components.navigation.EngineeringSection
 import cn.pxyb.mycontrol.ui.theme.AppHaptics
 import cn.pxyb.mycontrol.ui.theme.ColorTokens
 import java.time.OffsetDateTime
@@ -131,6 +133,7 @@ internal fun RegistryImagesScreen(
     onPruneConfirm: () -> Unit,
     onPruneDismiss: () -> Unit,
     onDismissFeedback: () -> Unit,
+    onSwitchEngineering: ((EngineeringSection) -> Unit)? = null,
 ) {
     LaunchedEffect(Unit) {
         onLoad()
@@ -158,6 +161,14 @@ internal fun RegistryImagesScreen(
         refreshing = state.refreshing,
         onRefresh = onRefresh,
     ) {
+        if (onSwitchEngineering != null) {
+            item(key = "engineering-switcher", contentType = "switcher") {
+                EngineeringQuickSwitcher(
+                    current = EngineeringSection.RegistryImages,
+                    onSelect = onSwitchEngineering,
+                )
+            }
+        }
         if (state.loading || (catalog == null && state.error == null)) {
             item(key = "registry-loading", contentType = "loading") {
                 AppLoadingState("正在读取镜像版本…")

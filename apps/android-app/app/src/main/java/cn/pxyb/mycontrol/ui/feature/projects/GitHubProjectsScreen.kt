@@ -69,6 +69,8 @@ import cn.pxyb.mycontrol.ui.components.layout.AppListDetailMinWidth
 import cn.pxyb.mycontrol.ui.components.layout.AppSubPage
 import cn.pxyb.mycontrol.ui.components.layout.AppPanel
 import cn.pxyb.mycontrol.ui.components.layout.useTwoPaneLayout
+import cn.pxyb.mycontrol.ui.components.navigation.EngineeringQuickSwitcher
+import cn.pxyb.mycontrol.ui.components.navigation.EngineeringSection
 import cn.pxyb.mycontrol.ui.theme.ColorTokens
 import cn.pxyb.mycontrol.ui.theme.isAppInDarkTheme
 import cn.pxyb.mycontrol.ui.components.feedback.appListState
@@ -91,6 +93,7 @@ fun GitHubProjectsScreen(
     onLoadReleases: (owner: String, repo: String) -> Unit,
     onCreateRelease: (owner: String, repo: String, tag: String, name: String, body: String, draft: Boolean, prerelease: Boolean) -> Unit,
     onUpdateVisibility: (owner: String, repo: String, visibility: String) -> Unit,
+    onSwitchEngineering: ((EngineeringSection) -> Unit)? = null,
 ) {
     var selectedRepoFullName by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingToggle by remember { mutableStateOf<GitHubRepositoryRecord?>(null) }
@@ -139,6 +142,14 @@ fun GitHubProjectsScreen(
                 onRefresh = onRefresh,
                 actions = pageActions,
             ) {
+                if (onSwitchEngineering != null) {
+                    item(key = "engineering-switcher", contentType = "switcher") {
+                        EngineeringQuickSwitcher(
+                            current = EngineeringSection.GitHubProjects,
+                            onSelect = onSwitchEngineering,
+                        )
+                    }
+                }
                 when {
                     !profileLoaded && profile == null -> item(key = "github-account-loading") {
                         AppSkeletonList(

@@ -129,8 +129,9 @@
   - `Success` 表示已完成的操作，默认 4 秒后关闭，并采用系统无障碍建议的停留时间；
   - `Info` / `Warning` / `Error` 默认持续显示。离线、待同步、功能边界等持续状态使用 `Info` 或 `Warning`，并设置 `showCloseButton = false`，由真实状态解除提示；
   - `error = false` 仅用于成功结果，不用于一般说明；重试优先重读数据，不自动重放删除、预约等有副作用的操作。
-- **应用级短提示（外壳顶部 `AppToast`）**：
-  - 成功提示约 4 秒自动收起；错误提示持续显示，带关闭按钮，可横向滑走。只有读数据失败（`SECTION_REFRESH_ERROR_PREFIX` 开头）才显示「重试」，重试即刷新当前页。
+- **应用级短提示（顶栏灵动融合 + 顶栏下挂 `AppToast`）**：
+  - 成功提示在挂载标准顶部悬浮胶囊（`AppSecondaryHeader`）的页面直接融入顶栏胶囊平滑变形展示（约 4 秒自动恢复，支持轻点或横向滑走提前关闭，不与导航胶囊叠层）；全局搜索等无标准标题胶囊的页面自动回落到顶栏正下方悬浮展示。
+  - 错误提示与离线状态胶囊统一锚定在顶部导航胶囊正下方（`AppTopBarFloatingOverlayTopOffset`），不遮挡返回键与操作按钮；错误提示持续显示，带关闭按钮，可横向滑走，只有读数据失败（`SECTION_REFRESH_ERROR_PREFIX` 开头）才显示「重试」，重试即刷新当前页。
   - 业务页面要弹一次性短提示时用 `LocalAppFeedback.current.show(message, error)`，由外壳统一展示；**禁止在 `ui/feature`、`ui/components` 里直接调用系统 `Toast.makeText`**（`check:android-design` 的 `toast` 规则会拦截）。Activity 层（NFC 写入、内置浏览器）不在 Compose 外壳内，仍可使用系统 Toast。
 - **可撤销的移除操作**：通知归档与待办删除都先在界面隐藏，底部出现带「撤销」的成功横幅，5 秒后或离开页面时才真正提交。待办删除因此不再弹确认框；新增同类"误触可恢复"的移除操作沿用这一模式，不可恢复的操作仍走 `AppConfirmDialog`。
 - **系统通知分组**：`AlertNotifier` 按渠道分组，同一渠道有两条及以上时补发只含条数的摘要通知（不带正文、不重复响铃）；应用自行取消子通知后要调用 `cancelEmptyNotificationGroupSummaries` 收走空摘要。

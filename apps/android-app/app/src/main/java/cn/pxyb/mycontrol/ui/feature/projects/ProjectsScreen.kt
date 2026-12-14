@@ -40,6 +40,8 @@ import cn.pxyb.mycontrol.ui.components.feedback.AppFeedbackBanner
 import cn.pxyb.mycontrol.ui.components.feedback.GlassShimmerList
 import cn.pxyb.mycontrol.ui.components.layout.AppPanel
 import cn.pxyb.mycontrol.ui.components.layout.AppSubPage
+import cn.pxyb.mycontrol.ui.components.navigation.EngineeringQuickSwitcher
+import cn.pxyb.mycontrol.ui.components.navigation.EngineeringSection
 import cn.pxyb.mycontrol.ui.sectionError
 import cn.pxyb.mycontrol.ui.state.blocksAction
 import cn.pxyb.mycontrol.ui.theme.ColorTokens
@@ -56,6 +58,7 @@ fun ProjectsScreen(
     onOpenAndroidReleases: () -> Unit,
     onOpenRegistryImages: () -> Unit,
     onTriggerCt8: () -> Unit,
+    onSwitchEngineering: ((EngineeringSection) -> Unit)? = null,
 ) {
     var confirmCt8 by remember { mutableStateOf(false) }
     val twoPane = useTwoPaneLayout()
@@ -67,6 +70,14 @@ fun ProjectsScreen(
         refreshing = state.refreshing,
         onRefresh = onRefresh,
     ) {
+        if (onSwitchEngineering != null) {
+            item(key = "engineering-switcher", contentType = "switcher") {
+                EngineeringQuickSwitcher(
+                    current = EngineeringSection.Projects,
+                    onSelect = onSwitchEngineering,
+                )
+            }
+        }
         item(key = "project-tools") {
             AppPanel {
                 FlowRow(

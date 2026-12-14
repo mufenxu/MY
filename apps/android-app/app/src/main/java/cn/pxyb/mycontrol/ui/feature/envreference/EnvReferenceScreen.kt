@@ -39,6 +39,8 @@ import cn.pxyb.mycontrol.ui.components.filter.AppSegmentedControl
 import cn.pxyb.mycontrol.ui.components.input.AppSearchBar
 import cn.pxyb.mycontrol.ui.components.layout.AppPanel
 import cn.pxyb.mycontrol.ui.components.layout.AppSubPage
+import cn.pxyb.mycontrol.ui.components.navigation.EngineeringQuickSwitcher
+import cn.pxyb.mycontrol.ui.components.navigation.EngineeringSection
 
 private const val ALL_GROUPS_LABEL = "全部分组"
 
@@ -51,6 +53,7 @@ private const val ALL_GROUPS_LABEL = "全部分组"
 fun EnvReferenceScreen(
     contentPadding: PaddingValues,
     onBack: () -> Unit,
+    onSwitchEngineering: ((EngineeringSection) -> Unit)? = null,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     var groupId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -79,6 +82,14 @@ fun EnvReferenceScreen(
         contentPadding = contentPadding,
         onBack = onBack,
     ) {
+        if (onSwitchEngineering != null) {
+            item(key = "engineering-switcher", contentType = "switcher") {
+                EngineeringQuickSwitcher(
+                    current = EngineeringSection.EnvReference,
+                    onSelect = onSwitchEngineering,
+                )
+            }
+        }
         item(key = "intro", contentType = "banner") {
             AppFeedbackBanner(
                 message = "这里只解释参数含义，不会读取或显示服务器上的真实取值。点击条目可复制变量名。",

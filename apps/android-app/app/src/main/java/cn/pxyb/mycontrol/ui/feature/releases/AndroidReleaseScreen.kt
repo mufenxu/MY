@@ -63,6 +63,8 @@ import cn.pxyb.mycontrol.ui.components.input.AppTextField
 import cn.pxyb.mycontrol.ui.components.layout.AppSubPage
 import cn.pxyb.mycontrol.ui.components.layout.AppFormContentMaxWidth
 import cn.pxyb.mycontrol.ui.components.layout.AppPanel
+import cn.pxyb.mycontrol.ui.components.navigation.EngineeringQuickSwitcher
+import cn.pxyb.mycontrol.ui.components.navigation.EngineeringSection
 import cn.pxyb.mycontrol.ui.components.layout.glassCardColor
 import cn.pxyb.mycontrol.ui.components.layout.glassShimmer
 import cn.pxyb.mycontrol.ui.components.picker.AppWheelPicker
@@ -92,6 +94,7 @@ internal fun AndroidReleaseScreen(
     onDispatchBuild: () -> Unit,
     onDownload: (AndroidReleaseRecord) -> Unit,
     onInstallDownloaded: () -> Unit,
+    onSwitchEngineering: ((EngineeringSection) -> Unit)? = null,
 ) {
     LaunchedEffect(Unit) {
         onLoad()
@@ -113,6 +116,14 @@ internal fun AndroidReleaseScreen(
         refreshing = state.refreshing,
         onRefresh = onRefresh,
     ) {
+        if (onSwitchEngineering != null) {
+            item(key = "engineering-switcher", contentType = "switcher") {
+                EngineeringQuickSwitcher(
+                    current = EngineeringSection.AndroidReleases,
+                    onSelect = onSwitchEngineering,
+                )
+            }
+        }
         // 首次进入时状态仍为初始值，按“暂无数据且无错误”直接渲染骨架，避免闪现旧内容
         val catalogPending = state.catalog == null && state.error == null
         val catalogError = state.error

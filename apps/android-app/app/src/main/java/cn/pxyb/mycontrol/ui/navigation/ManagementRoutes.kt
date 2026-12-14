@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
+import cn.pxyb.mycontrol.ui.components.navigation.EngineeringSection
 import cn.pxyb.mycontrol.ui.feature.envreference.EnvReferenceScreen
 import cn.pxyb.mycontrol.ui.feature.google.GoogleAccountDeskScreen
 import cn.pxyb.mycontrol.ui.feature.projects.GitHubProjectsScreen
@@ -13,6 +14,16 @@ import cn.pxyb.mycontrol.ui.feature.releases.AndroidReleaseScreen
 
 /** 项目与资产管理路由：项目总览、Google 账号台、GitHub 项目、Android 发布、镜像仓库、环境变量对照表。 */
 internal fun NavGraphBuilder.managementRoutes(shell: ShellRouteContext) = with(shell) {
+    val switchEngineering: (EngineeringSection) -> Unit = { section ->
+        val target = when (section) {
+            EngineeringSection.AndroidReleases -> AppRoute.AndroidReleases
+            EngineeringSection.GitHubProjects -> AppRoute.GitHubProjects
+            EngineeringSection.RegistryImages -> AppRoute.RegistryImages
+            EngineeringSection.Projects -> AppRoute.Projects
+            EngineeringSection.EnvReference -> AppRoute.EnvReference
+        }
+        switchSiblingSubScreen(target)
+    }
     composable(AppRoute.Unicom) {
         val unicomState by viewModel.unicom.state.collectAsStateWithLifecycle()
         cn.pxyb.mycontrol.ui.feature.unicom.UnicomScreen(
@@ -36,6 +47,7 @@ internal fun NavGraphBuilder.managementRoutes(shell: ShellRouteContext) = with(s
             onOpenAndroidReleases = { navigateToSubScreen(AppRoute.AndroidReleases) },
             onOpenRegistryImages = { navigateToSubScreen(AppRoute.RegistryImages) },
             onTriggerCt8 = { viewModel.triggerCt8(onSensitiveActionConfirmation) },
+            onSwitchEngineering = switchEngineering,
         )
     }
     composable(AppRoute.GoogleAccounts) {
@@ -83,6 +95,7 @@ internal fun NavGraphBuilder.managementRoutes(shell: ShellRouteContext) = with(s
             onUpdateVisibility = { owner, repo, visibility ->
                 viewModel.githubProjects.updateVisibility(owner, repo, visibility, onSensitiveActionConfirmation)
             },
+            onSwitchEngineering = switchEngineering,
         )
     }
     composable(AppRoute.AndroidReleases) {
@@ -104,6 +117,7 @@ internal fun NavGraphBuilder.managementRoutes(shell: ShellRouteContext) = with(s
             },
             onDownload = viewModel::downloadAndroidRelease,
             onInstallDownloaded = viewModel::installDownloadedAppUpdate,
+            onSwitchEngineering = switchEngineering,
         )
     }
     composable(AppRoute.RegistryImages) {
@@ -126,12 +140,14 @@ internal fun NavGraphBuilder.managementRoutes(shell: ShellRouteContext) = with(s
             onPruneConfirm = { viewModel.executeRegistryImagePrune(onSensitiveActionConfirmation) },
             onPruneDismiss = viewModel::discardRegistryImagePlan,
             onDismissFeedback = viewModel::clearRegistryImageFeedback,
+            onSwitchEngineering = switchEngineering,
         )
     }
     composable(AppRoute.EnvReference) {
         EnvReferenceScreen(
             contentPadding = contentPadding,
             onBack = navigateBackFromSubScreen,
+            onSwitchEngineering = switchEngineering,
         )
     }
 }

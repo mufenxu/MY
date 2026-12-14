@@ -22,5 +22,6 @@ internal class ShellRouteContext(
     val navigateBackFromSubScreen: () -> Unit,
     val navigateToTab: (MainTab) -> Unit,
     val navigateToSubScreen: (String) -> Unit,
+    val switchSiblingSubScreen: (String) -> Unit,
     val onSensitiveActionConfirmation: suspend () -> Boolean,
 )

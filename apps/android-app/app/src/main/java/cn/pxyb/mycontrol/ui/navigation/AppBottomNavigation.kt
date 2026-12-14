@@ -5,14 +5,15 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -37,6 +38,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -79,6 +82,7 @@ internal fun AppBottomNavigation(
     selected: MainTab,
     onSelect: (MainTab) -> Unit,
     modifier: Modifier = Modifier,
+    onLongPress: ((MainTab) -> Unit)? = null,
     assistant: (@Composable () -> Unit)? = null,
     backdrop: LayerBackdrop? = null,
 ) {
@@ -108,6 +112,7 @@ internal fun AppBottomNavigation(
                 selected = selected,
                 expanded = expanded,
                 onSelect = onSelect,
+                onLongPress = onLongPress,
                 itemWidth = itemWidth,
                 backdrop = backdrop,
             )
@@ -121,6 +126,7 @@ private fun NavigationBarSurface(
     selected: MainTab,
     expanded: Boolean,
     onSelect: (MainTab) -> Unit,
+    onLongPress: ((MainTab) -> Unit)?,
     itemWidth: Dp,
     backdrop: LayerBackdrop?,
     modifier: Modifier = Modifier,
@@ -253,6 +259,7 @@ private fun NavigationBarSurface(
                         glass = useGlass,
                         interaction = interactions[index],
                         modifier = if (isSelected) dragGesture else Modifier,
+                        onLongClick = onLongPress?.let { handler -> { handler(item.tab) } },
                     ) { onSelect(item.tab) }
                 }
             }
@@ -260,6 +267,7 @@ private fun NavigationBarSurface(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun BottomNavigationItem(
     item: TabItem,
@@ -269,6 +277,7 @@ private fun BottomNavigationItem(
     glass: Boolean,
     interaction: MutableInteractionSource,
     modifier: Modifier,
+    onLongClick: (() -> Unit)?,
     onClick: () -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
@@ -283,12 +292,23 @@ private fun BottomNavigationItem(
         tween(MotionTokens.DurationShort), label = "nav-foreground",
     )
     val itemModifier = modifier.width(itemWidth).heightIn(min = NavItemMinHeight)
-            .pressFeedback(interaction)
-            .clip(NavItemShape)
-            .selectable(selected = selected, role = Role.Tab,
-                interactionSource = interaction, indication = LocalIndication.current,
-                onClick = { AppHaptics.tick(haptics); onClick() })
-            .padding(vertical = 4.dp)
+        .pressFeedback(interaction)
+        .clip(NavItemShape)
+        .semantics { this.selected = selected }
+        .combinedClickable(
+            interactionSource = interaction,
+            indication = LocalIndication.current,
+            role = Role.Tab,
+            onLongClickLabel = "快捷直达${item.label}子功能",
+            onLongClick = onLongClick?.let { handler ->
+                {
+                    AppHaptics.heavy(haptics)
+                    handler()
+                }
+            },
+            onClick = { AppHaptics.tick(haptics); onClick() },
+        )
+        .padding(vertical = 4.dp)
     val content: @Composable () -> Unit = {
         Icon(item.icon, contentDescription = null, tint = foreground, modifier = Modifier.size(NavIconSize))
         Text(item.label, color = foreground, fontSize = NavLabelSize,

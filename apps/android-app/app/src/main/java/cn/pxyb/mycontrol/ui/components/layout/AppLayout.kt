@@ -4,9 +4,15 @@ import android.os.Build
 import cn.pxyb.mycontrol.ui.theme.MotionTokens
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,6 +40,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -42,6 +49,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
@@ -54,15 +62,18 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.dismiss
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.constrainHeight
 import kotlin.math.roundToInt
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -78,23 +89,50 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
 import cn.pxyb.mycontrol.R
 import cn.pxyb.mycontrol.ui.components.interaction.pressFeedback
 import cn.pxyb.mycontrol.ui.isRefreshing
 import cn.pxyb.mycontrol.ui.theme.AppHaptics
+import cn.pxyb.mycontrol.ui.theme.ColorTokens
+import cn.pxyb.mycontrol.ui.theme.Forest
 import cn.pxyb.mycontrol.ui.theme.isAppInDarkTheme
+import cn.pxyb.mycontrol.ui.theme.isReduceMotionEnabled
 import cn.pxyb.mycontrol.ui.components.feedback.AppCircularProgressIndicator
 import com.kyant.backdrop.backdrops.emptyBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import kotlin.math.abs
 
 internal val LocalAppNavigationHandlesBack = staticCompositionLocalOf { false }
 private val LocalTopBarProgress = compositionLocalOf { 0f }
 private val LocalAppTopBarIcons = staticCompositionLocalOf { false }
+
+/** 顶部悬浮胶囊灵动融合的短提示状态（仅用于非错误的瞬时成功反馈）。 */
+internal data class TopBarMorphFeedback(
+    val message: String = "",
+    val visible: Boolean = false,
+    val onDismiss: () -> Unit = {},
+)
+
+/** 外壳感知当前页面是否挂载了可融合顶栏的注册入口。 */
+internal fun interface TopBarMorphHost {
+    fun register(): () -> Unit
+}
+
+internal val LocalTopBarMorphFeedback = compositionLocalOf { TopBarMorphFeedback() }
+internal val LocalTopBarMorphHost = staticCompositionLocalOf<TopBarMorphHost?> { null }
+
+/**
+ * 悬浮在顶部导航胶囊正下方的覆层（错误提示、离线提示、无融合顶栏时的降级提示）顶部偏移量：
+ * AppPageTopSpacing(6dp) + AppSecondaryHeader 上边距(8dp) + 胶囊高度(56dp) + 呼吸缝隙(8dp) = 78dp。
+ */
+internal val AppTopBarFloatingOverlayTopOffset = 78.dp
 
 internal val AppPageHorizontalPadding = 16.dp
 internal val AppPageTopSpacing = 6.dp
@@ -157,9 +195,12 @@ internal fun appPageContentPadding(
 internal fun AppTopBarSurface(
     modifier: Modifier = Modifier,
     collapseProgress: Float = 0f,
+    accentBorderColor: Color? = null,
+    strongerGlassTint: Boolean = false,
+    surfaceHeightOverride: Dp? = null,
     content: @Composable RowScope.() -> Unit,
 ) {
-    val surfaceHeight = 56.dp - 12.dp * collapseProgress
+    val surfaceHeight = surfaceHeightOverride ?: (56.dp - 12.dp * collapseProgress).coerceIn(44.dp, 56.dp)
     val dark = isAppInDarkTheme()
     val colors = MaterialTheme.colorScheme
     val backdrop = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -167,16 +208,21 @@ internal fun AppTopBarSurface(
     } else {
         null
     }
-    Box(modifier.fillMaxWidth().heightIn(min = 56.dp), contentAlignment = Alignment.Center) {
+    val resolvedBorder = when {
+        accentBorderColor != null -> BorderStroke(1.dp, accentBorderColor)
+        backdrop == null -> BorderStroke(0.5.dp, colors.outlineVariant.copy(alpha = 0.35f))
+        else -> null
+    }
+    Box(modifier.fillMaxWidth().heightIn(min = maxOf(56.dp, surfaceHeight)), contentAlignment = Alignment.Center) {
         Surface(
-            modifier = Modifier.fillMaxWidth().height(surfaceHeight.coerceIn(44.dp, 56.dp)),
+            modifier = Modifier.fillMaxWidth().height(surfaceHeight),
             shape = CircleShape,
             color = when {
                 backdrop != null -> Color.Transparent
                 dark -> colors.surfaceContainerHigh
                 else -> colors.surface
             },
-            border = if (backdrop == null) BorderStroke(0.5.dp, colors.outlineVariant.copy(alpha = 0.35f)) else null,
+            border = resolvedBorder,
             shadowElevation = when {
                 backdrop == null -> 8.dp
                 dark -> 0.dp
@@ -184,7 +230,14 @@ internal fun AppTopBarSurface(
             },
         ) {
             if (backdrop != null) {
-                NavigationGlass(backdrop, CircleShape, colors.surface, dark, Modifier.fillMaxSize())
+                NavigationGlass(
+                    backdrop = backdrop,
+                    shape = CircleShape,
+                    surface = colors.surface,
+                    dark = dark,
+                    modifier = Modifier.fillMaxSize(),
+                    strongerTint = strongerGlassTint,
+                )
             }
         }
         // 内容层保留 48dp 热区，视觉表面可收至 44dp。
@@ -204,41 +257,219 @@ fun AppSecondaryHeader(
     showBack: Boolean = true,
     actions: (@Composable RowScope.() -> Unit)? = null,
 ) {
+    val morphHost = LocalTopBarMorphHost.current
+    DisposableEffect(morphHost) {
+        val unregister = morphHost?.register()
+        onDispose { unregister?.invoke() }
+    }
     val progress = LocalTopBarProgress.current
+    val morph = LocalTopBarMorphFeedback.current
+    val reduceMotion = isReduceMotionEnabled()
+    val dark = isAppInDarkTheme()
+    val colors = MaterialTheme.colorScheme
+    val haptics = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    var displayMessage by remember { mutableStateOf(morph.message) }
+    if (morph.message.isNotBlank()) {
+        displayMessage = morph.message
+    }
+    val morphProgress by animateFloatAsState(
+        targetValue = if (morph.visible) 1f else 0f,
+        animationSpec = if (reduceMotion) snap() else MotionTokens.standardTween(),
+        label = "top-bar-morph-progress",
+    )
+    var morphContentHeightPx by remember { mutableIntStateOf(0) }
+    var dragOffsetPx by remember { mutableFloatStateOf(0f) }
+    var dragging by remember { mutableStateOf(false) }
+    LaunchedEffect(morph.visible, displayMessage) {
+        if (!morph.visible) {
+            dragOffsetPx = 0f
+            dragging = false
+        }
+    }
+    val animatedDragOffset by animateFloatAsState(
+        targetValue = dragOffsetPx,
+        animationSpec = if (dragging || reduceMotion) snap() else spring(stiffness = Spring.StiffnessMediumLow),
+        label = "top-bar-morph-drag",
+    )
+    val dismissThresholdPx = with(density) { 72.dp.toPx() }
+    val morphing = morphProgress > 0.001f
+    val morphInteractive = morph.visible && morphProgress >= 0.5f
+    val normalAlpha = (1f - morphProgress * 1.6f).coerceIn(0f, 1f)
+    val morphAlpha = ((morphProgress - 0.35f) / 0.65f).coerceIn(0f, 1f)
     val titleScale = 1f - (2f / 18f) * progress
+    val accentColor = if (dark) colors.secondary else Forest
+    val morphBorderColor = if (morphing) {
+        val baseBorder = if (dark) ColorTokens.Green.foreground else Forest
+        baseBorder.copy(alpha = (if (dark) 0.44f else 0.34f) * morphProgress)
+    } else null
+    val normalHeight = (56.dp - 12.dp * progress).coerceIn(44.dp, 56.dp)
+    val morphHeightDp = with(density) { morphContentHeightPx.toDp() }
+    val targetMorphHeight by animateDpAsState(
+        targetValue = maxOf(48.dp, morphHeightDp),
+        animationSpec = if (reduceMotion) snap() else MotionTokens.standardTween(),
+        label = "top-bar-morph-height",
+    )
     Column(modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        val barWidth = maxWidth - (maxWidth - minOf(maxWidth, 186.dp)) * progress
-        AppTopBarSurface(Modifier.width(barWidth), collapseProgress = progress) {
-            if (showBack) AppHeaderIconButton(
-                icon = Icons.AutoMirrored.Outlined.ArrowBack,
-                contentDescription = "返回", onClick = onBack,
-            ) else Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                // 主页面无返回键时以应用品牌标占位；图形自带透明底，深浅色主题共用一张图。
-                Image(
-                    painter = painterResource(R.drawable.brand_mark),
-                    contentDescription = null,
-                    modifier = Modifier.size(28.dp),
-                )
+            val normalWidth = maxWidth - (maxWidth - minOf(maxWidth, 186.dp)) * progress
+            val targetMorphWidth = if (displayMessage.length <= 10 && density.fontScale <= 1.15f) {
+                minOf(maxWidth, 236.dp)
+            } else {
+                minOf(maxWidth, 360.dp)
             }
-            Text(
-                title,
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 4.dp)
-                    .graphicsLayer {
-                        scaleX = titleScale
-                        scaleY = titleScale
-                        transformOrigin = TransformOrigin(0f, 0.5f)
+            val barWidth = lerp(normalWidth, targetMorphWidth, morphProgress)
+            val morphInteraction = remember { MutableInteractionSource() }
+            val capsuleModifier = Modifier
+                .width(barWidth)
+                .graphicsLayer {
+                    translationX = if (morphing) animatedDragOffset else 0f
+                    if (morphing) {
+                        alpha = (1f - abs(animatedDragOffset) / (dismissThresholdPx * 2f)).coerceIn(0.45f, 1f)
                     }
-                    .semantics { heading() },
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (actions != null) AppTopBarActions(progress, actions)
-        }
+                }
+                .then(
+                    if (morphInteractive) {
+                        Modifier
+                            .clickable(
+                                interactionSource = morphInteraction,
+                                indication = null,
+                                onClickLabel = "关闭提示",
+                            ) {
+                                AppHaptics.tick(haptics)
+                                morph.onDismiss()
+                            }
+                            .pointerInput(displayMessage, dismissThresholdPx) {
+                                detectHorizontalDragGestures(
+                                    onDragStart = { dragging = true },
+                                    onHorizontalDrag = { change, dragAmount ->
+                                        change.consume()
+                                        dragOffsetPx += dragAmount
+                                    },
+                                    onDragEnd = {
+                                        dragging = false
+                                        if (abs(dragOffsetPx) >= dismissThresholdPx) {
+                                            AppHaptics.tick(haptics)
+                                            morph.onDismiss()
+                                        } else {
+                                            dragOffsetPx = 0f
+                                        }
+                                    },
+                                    onDragCancel = {
+                                        dragging = false
+                                        dragOffsetPx = 0f
+                                    },
+                                )
+                            }
+                            .semantics(mergeDescendants = true) {
+                                liveRegion = LiveRegionMode.Polite
+                                dismiss(label = "关闭提示") {
+                                    morph.onDismiss()
+                                    true
+                                }
+                            }
+                    } else Modifier,
+                )
+            AppTopBarSurface(
+                modifier = capsuleModifier,
+                collapseProgress = progress,
+                accentBorderColor = morphBorderColor,
+                strongerGlassTint = morphProgress > 0.35f,
+                surfaceHeightOverride = if (morphing) lerp(normalHeight, targetMorphHeight, morphProgress) else null,
+            ) {
+                Box(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    // 正常导航层：融合态启动时前半段快速淡出并屏蔽点击与读屏语义，避免与提示文字重叠。
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .graphicsLayer {
+                                alpha = normalAlpha
+                                val s = 1f - 0.04f * morphProgress
+                                scaleX = s
+                                scaleY = s
+                            }
+                            .then(if (morphInteractive) Modifier.clearAndSetSemantics {} else Modifier)
+                            .pointerInput(morphInteractive) {
+                                if (morphInteractive) awaitPointerEventScope {
+                                    while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+                                }
+                            },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (showBack) AppHeaderIconButton(
+                            icon = Icons.AutoMirrored.Outlined.ArrowBack,
+                            contentDescription = "返回", onClick = onBack,
+                        ) else Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                            // 主页面无返回键时以应用品牌标占位；图形自带透明底，深浅色主题共用一张图。
+                            Image(
+                                painter = painterResource(R.drawable.brand_mark),
+                                contentDescription = null,
+                                modifier = Modifier.size(28.dp),
+                            )
+                        }
+                        Text(
+                            title,
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(horizontal = 4.dp)
+                                .graphicsLayer {
+                                    scaleX = titleScale
+                                    scaleY = titleScale
+                                    transformOrigin = TransformOrigin(0f, 0.5f)
+                                }
+                                .semantics { heading() },
+                            style = MaterialTheme.typography.titleLarge,
+                            color = colors.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (actions != null) AppTopBarActions(progress, actions)
+                    }
+                    // 灵动融合提示层：后半段淡入，居中展示成功徽章与反馈文案。
+                    if (morphing && displayMessage.isNotBlank()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .onSizeChanged { morphContentHeightPx = it.height }
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                                .graphicsLayer {
+                                    alpha = morphAlpha
+                                    val s = 0.94f + 0.06f * morphProgress
+                                    scaleX = s
+                                    scaleY = s
+                                },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = accentColor,
+                                modifier = Modifier.size(20.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = null,
+                                        tint = colors.onSecondary,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                }
+                            }
+                            Text(
+                                text = displayMessage,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                color = colors.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                        }
+                    }
+                }
+            }
         }
         if (showBack && subtitle.isNotBlank() && appContentHeight() >= 360.dp) {
             Text(subtitle, modifier = Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall,
@@ -445,7 +676,11 @@ fun AppSubPage(
             }
         }
         // 最后绘制胶囊；外部留白透明，不占用下方列表的滚动视口。
-        if (showHeader) Box(Modifier.widthIn(max = 760.dp).fillMaxWidth().onSizeChanged { headerHeightPx = it.height }
+        // 灵动融合提示若因多行文案撑高胶囊，不改写首屏内边距，防止下方列表发生跳动。
+        val morphVisible = LocalTopBarMorphFeedback.current.visible
+        if (showHeader) Box(Modifier.widthIn(max = 760.dp).fillMaxWidth().onSizeChanged {
+            if (!morphVisible || headerHeightPx == 0) headerHeightPx = it.height
+        }
             .padding(start = AppPageHorizontalPadding, end = AppPageHorizontalPadding,
                 top = contentPadding.calculateTopPadding() + AppPageTopSpacing, bottom = 4.dp)) {
             CompositionLocalProvider(LocalTopBarBackdrop provides headerBackdrop) {

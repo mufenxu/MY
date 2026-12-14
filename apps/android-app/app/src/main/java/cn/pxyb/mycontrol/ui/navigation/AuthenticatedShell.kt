@@ -49,6 +49,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -57,6 +58,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -99,8 +101,13 @@ import cn.pxyb.mycontrol.ui.QrScanDestination
 import cn.pxyb.mycontrol.ui.components.feedback.AppToast
 import cn.pxyb.mycontrol.ui.components.layout.AppPageBottomSpacing
 import cn.pxyb.mycontrol.ui.components.layout.AppPageHorizontalPadding
+import cn.pxyb.mycontrol.ui.components.layout.AppTopBarFloatingOverlayTopOffset
 import cn.pxyb.mycontrol.ui.components.layout.LocalAdaptiveWindow
+import cn.pxyb.mycontrol.ui.components.layout.LocalTopBarMorphFeedback
+import cn.pxyb.mycontrol.ui.components.layout.LocalTopBarMorphHost
 import cn.pxyb.mycontrol.ui.components.layout.ProvideAppContentLayout
+import cn.pxyb.mycontrol.ui.components.layout.TopBarMorphFeedback
+import cn.pxyb.mycontrol.ui.components.layout.TopBarMorphHost
 import cn.pxyb.mycontrol.ui.components.layout.resolveAuthenticatedShellInsets
 import cn.pxyb.mycontrol.ui.feature.account.AccountManagementScreen
 import cn.pxyb.mycontrol.ui.feature.account.LoginSessionsScreen
@@ -155,6 +162,8 @@ internal fun AuthenticatedShell(
     var toastDragOffset by remember { mutableFloatStateOf(0f) }
     var toastDragging by remember { mutableStateOf(false) }
     var settingsOpen by remember { mutableStateOf(false) }
+    var quickJumpRequest by remember { mutableStateOf<QuickJumpRequest?>(null) }
+    var recentQuickRoutes by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
     var searchFocusRequest by remember { mutableIntStateOf(0) }
     var initialSetupOpen by remember(showInitialSetup, state.user) {
         mutableStateOf(showInitialSetup && state.user != null)
@@ -174,8 +183,12 @@ internal fun AuthenticatedShell(
     }
     val currentBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = currentBackStackEntry?.destination?.route ?: initialRoute
+    val quickJumpRouteSet = remember { quickJumpCatalog.mapTo(HashSet()) { it.route } }
     LaunchedEffect(currentRoute) {
         CrashReporter.recordRoute(currentRoute)
+        if (currentRoute in quickJumpRouteSet && currentRoute != AppRoute.Tools) {
+            recentQuickRoutes = recordRecentQuickJump(recentQuickRoutes, currentRoute)
+        }
     }
     val isSubScreen = parentTabForSubScreen(currentRoute, null) != null
     val navigateBackFromSubScreen: () -> Unit = remember(navController, viewModel) {
@@ -216,6 +229,21 @@ internal fun AuthenticatedShell(
             }
             ensureParent(parentRoute)
             navController.navigate(route) { launchSingleTop = true }
+        }
+    }
+    val switchSiblingSubScreen: (String) -> Unit = remember(navController, navigateToSubScreen) {
+        switch@{ route ->
+            val current = navController.currentBackStackEntry?.destination?.route
+            if (current == route) return@switch
+            if (current == null || parentTabForSubScreen(current, null) == null) {
+                navigateToSubScreen(route)
+                return@switch
+            }
+            // 同级工程子页平级切换：替换当前页，保证按返回键仍一步回到“状态”首页。
+            navController.navigate(route) {
+                popUpTo(current) { inclusive = true }
+                launchSingleTop = true
+            }
         }
     }
 
@@ -364,10 +392,35 @@ internal fun AuthenticatedShell(
     val bottomDockVisible = bottomDockAllowed && !keyboardVisible
     val railAssistantVisible =
         useRail && state.assistantButtonVisible && !state.assistantOpen && !settingsOpen && !keyboardVisible
+    // 统计当前活跃页面挂载的可融合顶栏数量，兼容路由切换期间新旧页面并存帧。
+    var morphHeaderCount by remember { mutableIntStateOf(0) }
+    val topBarMorphHost = remember {
+        TopBarMorphHost {
+            morphHeaderCount += 1
+            { morphHeaderCount = (morphHeaderCount - 1).coerceAtLeast(0) }
+        }
+    }
+    val canMorphInTopBar = morphHeaderCount > 0 && !toastError && !state.qrLoginOpen
+    val floatingToastVisible = toastVisible && !canMorphInTopBar
+    val hasTopCapsuleBar = morphHeaderCount > 0 || currentRoute == AppRoute.Search
+    val overlayTopOffset = if (hasTopCapsuleBar) AppTopBarFloatingOverlayTopOffset else 12.dp
     val toastVisibility = remember { MutableTransitionState(false) }
-    toastVisibility.targetState = toastVisible
+    toastVisibility.targetState = floatingToastVisible
     val toastGlassVisible =
-        !toastError && (toastVisible || toastVisibility.currentState || !toastVisibility.isIdle)
+        !toastError && (floatingToastVisible || toastVisibility.currentState || !toastVisibility.isIdle)
+    val dismissToast = remember(viewModel, state.error, state.message) {
+        {
+            toastVisible = false
+            viewModel.clearFeedback(state.error, state.message)
+        }
+    }
+    val topBarMorphFeedback = remember(toastMessage, toastVisible, canMorphInTopBar, dismissToast) {
+        TopBarMorphFeedback(
+            message = toastMessage,
+            visible = toastVisible && canMorphInTopBar,
+            onDismiss = dismissToast,
+        )
+    }
     var bottomDockHeightPx by remember { mutableIntStateOf(0) }
     val bottomDockHeight = with(LocalDensity.current) { bottomDockHeightPx.toDp() }
     val pageBackdrop = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -480,6 +533,10 @@ internal fun AuthenticatedShell(
                         .exclude(imeInsets)
                         .union(WindowInsets(top = shellInsets.navigationTop, bottom = AppPageBottomSpacing))
                 }.asPaddingValues()
+                CompositionLocalProvider(
+                    LocalTopBarMorphHost provides topBarMorphHost,
+                    LocalTopBarMorphFeedback provides topBarMorphFeedback,
+                ) {
                 ProvideAppContentLayout(
                     contentMaxWidth = contentMaxWidthForRoute(currentRoute),
                     modifier = Modifier
@@ -495,7 +552,7 @@ internal fun AuthenticatedShell(
                 val pageLiftOffset = with(LocalDensity.current) { 14.dp.roundToPx() }
                 val routeContext = remember(
                     viewModel, state, currentRoute, searchTarget, contentPadding, onRefresh,
-                    navigateBackFromSubScreen, navigateToTab, navigateToSubScreen, onSensitiveActionConfirmation,
+                    navigateBackFromSubScreen, navigateToTab, navigateToSubScreen, switchSiblingSubScreen, onSensitiveActionConfirmation,
                 ) {
                     ShellRouteContext(
                         viewModel = viewModel,
@@ -507,6 +564,7 @@ internal fun AuthenticatedShell(
                         navigateBackFromSubScreen = navigateBackFromSubScreen,
                         navigateToTab = navigateToTab,
                         navigateToSubScreen = navigateToSubScreen,
+                        switchSiblingSubScreen = switchSiblingSubScreen,
                         onSensitiveActionConfirmation = onSensitiveActionConfirmation,
                     )
                 }
@@ -630,6 +688,10 @@ internal fun AuthenticatedShell(
                         onRefresh = onRefresh,
                         onOpenProjects = { navigateToSubScreen(AppRoute.Projects) },
                         onOpenEnvReference = { navigateToSubScreen(AppRoute.EnvReference) },
+                        onOpenGitHubProjects = { navigateToSubScreen(AppRoute.GitHubProjects) },
+                        onOpenAndroidReleases = { navigateToSubScreen(AppRoute.AndroidReleases) },
+                        onOpenRegistryImages = { navigateToSubScreen(AppRoute.RegistryImages) },
+                        onOpenQuickNavigator = { quickJumpRequest = QuickJumpRequest(null) },
                         requestWebLoginUrl = viewModel::createPlatformWebLoginUrl,
                     )
                 }
@@ -864,6 +926,7 @@ internal fun AuthenticatedShell(
                 }
             }
                 }
+                }
 
             androidx.compose.animation.AnimatedVisibility(
                 visible = bottomDockVisible,
@@ -876,6 +939,7 @@ internal fun AuthenticatedShell(
                 AppBottomNavigation(
                     selected = primaryTabForRoute(currentRoute) ?: state.selectedTab,
                     onSelect = navigateToTab,
+                    onLongPress = { tab -> quickJumpRequest = QuickJumpRequest(tab) },
                     backdrop = pageBackdrop,
                     modifier = Modifier.onSizeChanged { bottomDockHeightPx = it.height },
                     assistant = if (state.assistantButtonVisible && !state.assistantOpen && !settingsOpen) ({
@@ -912,6 +976,24 @@ internal fun AuthenticatedShell(
                 onVerify = viewModel::verifySchoolAccountCode,
             )
 
+            quickJumpRequest?.let { request ->
+                QuickJumpSheet(
+                    request = request,
+                    recentRoutes = recentQuickRoutes,
+                    onSelectRoute = { route ->
+                        quickJumpRequest = null
+                        when (route) {
+                            AppRoute.Overview -> navigateToTab(MainTab.Overview)
+                            AppRoute.Operations -> navigateToTab(MainTab.Operations)
+                            AppRoute.Tools -> navigateToTab(MainTab.Tools)
+                            AppRoute.Profile -> navigateToTab(MainTab.Profile)
+                            else -> navigateToSubScreen(route)
+                        }
+                    },
+                    onDismiss = { quickJumpRequest = null },
+                )
+            }
+
             if (settingsOpen || initialSetupOpen) {
                 val settingsProfileState by viewModel.profileState.collectAsStateWithLifecycle()
                 AppSettingsDialog(
@@ -930,9 +1012,9 @@ internal fun AuthenticatedShell(
                 )
             }
 
-            // 实时断网非打扰胶囊：避免无网时界面静默卡顿或误以为在线。
+            // 实时断网非打扰胶囊：锚定在顶部导航胶囊正下方，避免压住返回键与标题；下方展示悬浮提示时自动避让。
             androidx.compose.animation.AnimatedVisibility(
-                visible = !state.networkOnline && !toastVisible,
+                visible = !state.networkOnline && !floatingToastVisible,
                 enter = slideInVertically(animationSpec = MotionTokens.standardTween()) { -it / 2 } +
                     fadeIn(animationSpec = MotionTokens.standardTween()),
                 exit = slideOutVertically(animationSpec = MotionTokens.fastTween()) { -it / 2 } +
@@ -940,7 +1022,7 @@ internal fun AuthenticatedShell(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
-                    .padding(horizontal = AppPageHorizontalPadding, vertical = 10.dp)
+                    .padding(start = AppPageHorizontalPadding, end = AppPageHorizontalPadding, top = overlayTopOffset)
                     .zIndex(8f),
             ) {
                 Surface(
@@ -963,17 +1045,18 @@ internal fun AuthenticatedShell(
                 }
             }
 
+            // 错误提示（以及无标准顶栏页的成功提示）锚定在顶部导航胶囊正下方，保留完整返回与操作可见性。
             androidx.compose.animation.AnimatedVisibility(
                 visibleState = toastVisibility,
-                enter = slideInVertically(animationSpec = MotionTokens.standardTween()) { -it / 5 } +
+                enter = slideInVertically(animationSpec = MotionTokens.standardTween()) { -it / 3 } +
                     fadeIn(animationSpec = MotionTokens.standardTween()) +
                     scaleIn(initialScale = 0.98f, animationSpec = MotionTokens.standardTween()),
-                exit = slideOutVertically(animationSpec = MotionTokens.fastTween()) { -it / 6 } +
+                exit = slideOutVertically(animationSpec = MotionTokens.fastTween()) { -it / 4 } +
                     fadeOut(animationSpec = MotionTokens.fastTween()),
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
-                    .padding(horizontal = AppPageHorizontalPadding, vertical = 12.dp)
+                    .padding(start = AppPageHorizontalPadding, end = AppPageHorizontalPadding, top = overlayTopOffset)
                     .graphicsLayer {
                         translationX = animatedToastOffset
                         alpha = (1f - abs(animatedToastOffset) / (toastDismissThreshold * 2f))
@@ -994,8 +1077,7 @@ internal fun AuthenticatedShell(
                                     } else {
                                         toastDismissThreshold * 1.5f
                                     }
-                                    toastVisible = false
-                                    viewModel.clearFeedback(state.error, state.message)
+                                    dismissToast()
                                 } else {
                                     toastDragOffset = 0f
                                 }
@@ -1010,8 +1092,7 @@ internal fun AuthenticatedShell(
                     .semantics(mergeDescendants = true) {
                         liveRegion = LiveRegionMode.Polite
                         dismiss(label = "关闭提示") {
-                            toastVisible = false
-                            viewModel.clearFeedback(state.error, state.message)
+                            dismissToast()
                             true
                         }
                     },
@@ -1024,12 +1105,7 @@ internal fun AuthenticatedShell(
                     onRetry = if (toastError && toastMessage.startsWith(SECTION_REFRESH_ERROR_PREFIX)) {
                         { viewModel.refreshCurrentTab(true) }
                     } else null,
-                    onDismiss = if (toastError) {
-                        {
-                            toastVisible = false
-                            viewModel.clearFeedback(state.error, state.message)
-                        }
-                    } else null,
+                    onDismiss = if (toastError) dismissToast else null,
                 )
             }
         }

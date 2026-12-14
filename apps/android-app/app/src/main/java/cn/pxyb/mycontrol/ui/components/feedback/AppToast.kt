@@ -26,6 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import cn.pxyb.mycontrol.ui.components.button.AppTextAction
 import cn.pxyb.mycontrol.ui.components.layout.NavigationGlass
+import cn.pxyb.mycontrol.ui.theme.ColorTokens
 import cn.pxyb.mycontrol.ui.theme.Forest
 import cn.pxyb.mycontrol.ui.theme.isAppInDarkTheme
 import com.kyant.backdrop.Backdrop
@@ -57,7 +58,11 @@ fun AppToast(
         contentColor = colors.onSurface,
         tonalElevation = 0.dp,
         shadowElevation = 0.dp,
-        border = if (glassBackdrop == null) BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.7f)) else null,
+        border = when {
+            glassBackdrop != null -> null
+            error -> BorderStroke(1.dp, ColorTokens.Red.border)
+            else -> BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.7f))
+        },
     ) {
         Box {
             if (glassBackdrop != null) {
