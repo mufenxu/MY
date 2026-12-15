@@ -1,4 +1,4 @@
-/* 图书馆座位候补预约：选座方式与二层 1-45 号座位选择网格 */
+/* 图书馆座位候补预约：珍珠玻璃分段选座、范围子卡、二层 1-45 号交互网格与手机智能双列 */
 
 .seat-waitlist-span {
   grid-column: 1 / -1;
@@ -9,39 +9,87 @@
   display: none !important;
 }
 
+/* 与同行 44px 自定义下拉触发器精确齐平 */
 .seat-waitlist-mode {
-  width: fit-content;
-  max-width: 100%;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 44px;
+  min-height: 44px;
+  padding: 4px;
+  border-radius: 13px;
+  background: var(--resv-track-bg);
+  border: 1px solid var(--resv-field-border);
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.05);
+}
+
+.seat-waitlist-mode button {
+  flex: 1 1 0;
+  min-height: 0;
+  height: 34px;
+  padding: 0 10px;
+  font-size: 12.5px;
+  border-radius: 9px;
+}
+
+/* 座位范围柔和内嵌子卡片 */
+#seatStandbyRange {
+  padding: 14px 16px;
+  border: 1px solid var(--resv-card-border);
+  border-radius: 16px;
+  background: var(--resv-subsurface);
 }
 
 .seat-waitlist-range {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 180px));
+  grid-template-columns: repeat(2, minmax(0, 200px));
   gap: 12px;
 }
 
+.seat-waitlist-range input[type="number"] {
+  text-align: center;
+  font-weight: 700;
+  font-size: 1rem;
+}
+
 .seat-waitlist-note {
-  margin: 8px 0 0;
+  margin: 10px 0 0;
+  font-size: 0.81rem;
   line-height: 1.6;
 }
 
+/* 二层 1-45 号座位选择网格 */
 .seat-waitlist-pick {
   display: grid;
   gap: 10px;
   min-width: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--resv-card-border);
+  border-radius: 16px;
+  background: var(--resv-subsurface);
 }
 
 .seat-waitlist-pick[hidden] {
   display: none !important;
 }
 
+.seat-waitlist-pick .seat-waitlist-note {
+  margin: 0;
+  font-weight: 600;
+  color: var(--text);
+}
+
 .seat-waitlist-seatmap {
   display: grid;
   gap: 8px;
-  padding: 12px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--surface-soft);
+  padding: 14px;
+  border: 1px solid var(--resv-card-border);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.65);
+}
+
+body.dark-theme .seat-waitlist-seatmap {
+  background: rgba(15, 23, 42, 0.55);
 }
 
 .seat-waitlist-row {
@@ -52,38 +100,43 @@
 
 .seat-waitlist-wall {
   height: 1px;
-  background: var(--border);
+  margin: 4px 0;
+  background: linear-gradient(90deg, transparent, var(--resv-field-border) 15%, var(--resv-field-border) 85%, transparent);
 }
 
 .seat-waitlist-seat {
-  height: 38px;
+  height: 40px;
   min-height: 0;
   padding: 0;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
+  border: 1px solid var(--resv-field-border);
+  border-radius: 10px;
+  background: var(--resv-field-bg);
   color: var(--text);
-  box-shadow: none;
-  font-size: 0.82rem;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
+  font-size: 0.84rem;
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  transition: transform 0.15s ease, border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
 }
 
 .seat-waitlist-seat:hover:not(:disabled) {
-  transform: none;
-  box-shadow: none;
-  border-color: var(--border-hover);
-  background: var(--surface-hover);
+  transform: translateY(-1px);
+  border-color: var(--resv-accent-border);
+  background: var(--resv-subsurface-hover);
+  box-shadow: 0 6px 14px rgba(15, 23, 42, 0.08);
 }
 
 .seat-waitlist-seat.is-free {
-  border-color: rgba(16, 185, 129, 0.45);
+  border-color: rgba(16, 185, 129, 0.42);
   background: rgba(16, 185, 129, 0.1);
-  color: #0f766e;
+  color: #047857;
 }
 
 .seat-waitlist-seat.is-used,
 .seat-waitlist-seat.is-locked {
+  background: var(--resv-track-bg);
   color: var(--text-muted);
+  opacity: 0.72;
 }
 
 .seat-waitlist-seat.is-unknown {
@@ -92,19 +145,21 @@
 }
 
 .seat-waitlist-seat.is-selected {
-  border-color: var(--campus-start);
-  background: rgba(14, 165, 233, 0.16);
-  color: var(--text-strong);
-  box-shadow: 0 0 0 2px var(--campus-start) inset;
+  border-color: transparent;
+  background: linear-gradient(135deg, #0284c7, #1d8ed2);
+  color: #fff;
+  opacity: 1;
+  box-shadow: 0 8px 16px rgba(2, 132, 199, 0.28);
 }
 
 body.dark-theme .seat-waitlist-seat.is-free {
+  border-color: rgba(52, 211, 153, 0.4);
   background: rgba(16, 185, 129, 0.16);
   color: #6ee7b7;
 }
 
 body.dark-theme .seat-waitlist-seat.is-selected {
-  background: rgba(14, 165, 233, 0.24);
+  background: linear-gradient(135deg, #0ea5e9, #2563eb);
   color: #fff;
 }
 
@@ -114,7 +169,48 @@ body.dark-theme .seat-waitlist-seat.is-selected {
   line-height: 1.6;
 }
 
+/* 手机端候补预约：智能双列布局，大幅减少竖向滚动 */
 @media (max-width: 640px) {
+  #seatStandbyForm.resv-fields.is-waitlist {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 10px;
+  }
+
+  /* 预约日期（第3项）与选座方式（第6项）通栏，场馆+楼层、开始+结束时间自然两列并排 */
+  #seatStandbyForm > :nth-child(3),
+  #seatStandbyForm > :nth-child(6) {
+    grid-column: 1 / -1;
+  }
+
+  #seatStandbyRange,
+  .seat-waitlist-pick {
+    padding: 12px;
+    border-radius: 14px;
+  }
+
+  .seat-waitlist-range {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .seat-waitlist-seatmap {
+    padding: 10px;
+    gap: 6px;
+  }
+
+  .seat-waitlist-row {
+    gap: 6px;
+  }
+
+  .seat-waitlist-seat {
+    height: 42px;
+    border-radius: 9px;
+    font-size: 0.85rem;
+  }
+}
+
+@media (max-width: 340px) {
+  #seatStandbyForm.resv-fields.is-waitlist,
   .seat-waitlist-range {
     grid-template-columns: 1fr;
   }

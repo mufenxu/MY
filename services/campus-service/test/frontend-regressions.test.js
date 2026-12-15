@@ -73,3 +73,23 @@ test("routing is re-evaluated once the session is known", async () => {
   // 存储受限时主题初始化不能让 init() 中断。
   assert.match(app, /try \{\s*saved = localStorage\.getItem\("hgu-theme"\)/);
 });
+
+test("reservation hub enhances dynamic selects with cleanup and mobile bottom-sheet support", async () => {
+  const [hub, css, html] = await Promise.all([
+    read("public/reservation-hub.js"),
+    read("public/reservation-hub.css"),
+    read("public/index.html")
+  ]);
+
+  // 必须通过 MutationObserver 接管后挂载的 <select> 并在节点移除时销毁浮层，避免 DOM 泄漏。
+  assert.match(hub, /new MutationObserver\(/);
+  assert.match(hub, /!select\.isConnected\)\s*controller\.destroy\(\)/);
+  // 编程修改 select.value / disabled 时仍能同步触发器文案与状态，不破坏既有子页面逻辑。
+  assert.match(hub, /Object\.getOwnPropertyDescriptor\(HTMLSelectElement\.prototype,\s*"value"\)/);
+  assert.match(hub, /Object\.defineProperty\(select,\s*"value"/);
+  assert.match(hub, /matchMedia\("\(max-width: 640px\)"\)/);
+  // 手机端抽屉遮罩必须高于底层导航，且输入框保持 16px 防 iOS 自动缩放。
+  assert.match(css, /\.resv-select-menu\.is-sheet/);
+  assert.match(css, /font-size:\s*16px/);
+  assert.match(html, /<script src="\.\/reservation-hub\.js\?v=20261215-resv-ui-v1" defer><\/script>/);
+});
