@@ -68,16 +68,18 @@
         <button type="button" role="tab" data-resv-tab="query" aria-selected="true">查询座位</button>
         <button type="button" role="tab" data-resv-tab="records" aria-selected="false" tabindex="-1">我的预约</button>
         <button type="button" role="tab" data-resv-tab="waitlist" aria-selected="false" tabindex="-1">自动预约任务</button>
+        <button type="button" role="tab" data-resv-tab="waitlist-listen" aria-selected="false" tabindex="-1">候补预约</button>
       </div>
       <div id="resvSeatQuery" class="resv-tabpanel" role="tabpanel" data-resv-panel="query"></div>
       <div id="resvSeatRecords" class="resv-tabpanel" role="tabpanel" data-resv-panel="records" hidden></div>
       <div id="resvSeatWaitlist" class="resv-tabpanel" role="tabpanel" data-resv-panel="waitlist" hidden></div>
+      <div id="resvSeatWaitlistListen" class="resv-tabpanel" role="tabpanel" data-resv-panel="waitlist-listen" hidden></div>
     </div>`;
   main.append(section);
 
   const views = {
     libroom: { root: section.querySelector("#resvLibroomView"), tabs: ["book", "records", "auto"], tab: "book" },
-    seat: { root: section.querySelector("#resvSeatView"), tabs: ["query", "records", "waitlist"], tab: "query" }
+    seat: { root: section.querySelector("#resvSeatView"), tabs: ["query", "records", "waitlist", "waitlist-listen"], tab: "query" }
   };
   let view = "libroom";
 

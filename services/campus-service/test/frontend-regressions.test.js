@@ -32,19 +32,37 @@ test("platform logout reports failure instead of leaving a live session behind",
 });
 
 test("switching or locking the account clears cached reservation data", async () => {
-  const [app, records, auto, seat] = await Promise.all([
+  const [app, records, auto, seat, seatWaitlist] = await Promise.all([
     read("public/app.js"),
     read("public/libroom-records-page.js"),
     read("public/libroom-auto-page.js"),
-    read("public/library-seat-page.js")
+    read("public/library-seat-page.js"),
+    read("public/library-seat-waitlist-page.js")
   ]);
 
   assert.match(app, /function clearAllData\(\) \{[\s\S]*?document\.dispatchEvent\(new CustomEvent\("resv:reset"\)\);\s*\}/);
-  for (const source of [records, auto, seat]) {
+  for (const source of [records, auto, seat, seatWaitlist]) {
     assert.match(source, /addEventListener\("resv:reset"/);
   }
   // 自动任务页只在预约路由下才主动请求，登录门上不发请求。
   assert.match(auto, /if \(window\.HguReservation\?\.isRoute\(\)\) route\(\);/);
+});
+
+test("web library-seat 候补预约 tab reuses the shared waitlist API", async () => {
+  const [hub, waitlist, html] = await Promise.all([
+    read("public/reservation-hub.js"),
+    read("public/library-seat-waitlist-page.js"),
+    read("public/index.html")
+  ]);
+
+  assert.match(hub, /data-resv-tab="waitlist-listen"[^>]*>候补预约</);
+  assert.match(hub, /id="resvSeatWaitlistListen" class="resv-tabpanel" role="tabpanel" data-resv-panel="waitlist-listen" hidden/);
+  assert.match(hub, /tabs: \["query", "records", "waitlist", "waitlist-listen"\]/);
+  assert.match(html, /<script src="\.\/library-seat-waitlist-page\.js\?v=[^"]+" defer><\/script>/);
+  assert.match(waitlist, /\/api\/campus\/library-seat\/waitlists/);
+  assert.match(waitlist, /addEventListener\("resv:activate"/);
+  // 候补预约与网页「自动预约任务」是两套接口，不能混用。
+  assert.doesNotMatch(waitlist, /\/api\/campus\/library-seat\/auto-tasks/);
 });
 
 test("routing is re-evaluated once the session is known", async () => {

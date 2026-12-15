@@ -17,6 +17,9 @@ const budgets = {
   // 包含同座位多时段编辑与逐段预约结果展示。
   "public/library-seat-page.js": 64 * 1024,
   "public/library-seat-page.css": 10 * 1024,
+  // 候补预约页签：与安卓共用 /waitlists，含二层 1-45 号座位选择网格。
+  "public/library-seat-waitlist-page.js": 30 * 1024,
+  "public/library-seat-waitlist-page.css": 4 * 1024,
   "public/ui-refresh.css": 14 * 1024,
   // 由 packages/pearl-tokens 生成的「返回统一控制台」单组件样式，只含这一个按钮。
   "public/console-switch.css": 4 * 1024,

@@ -1,0 +1,121 @@
+/* 图书馆座位候补预约：选座方式与二层 1-45 号座位选择网格 */
+
+.seat-waitlist-span {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+.seat-waitlist-span[hidden] {
+  display: none !important;
+}
+
+.seat-waitlist-mode {
+  width: fit-content;
+  max-width: 100%;
+}
+
+.seat-waitlist-range {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 180px));
+  gap: 12px;
+}
+
+.seat-waitlist-note {
+  margin: 8px 0 0;
+  line-height: 1.6;
+}
+
+.seat-waitlist-pick {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.seat-waitlist-pick[hidden] {
+  display: none !important;
+}
+
+.seat-waitlist-seatmap {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-soft);
+}
+
+.seat-waitlist-row {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.seat-waitlist-wall {
+  height: 1px;
+  background: var(--border);
+}
+
+.seat-waitlist-seat {
+  height: 38px;
+  min-height: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: none;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.seat-waitlist-seat:hover:not(:disabled) {
+  transform: none;
+  box-shadow: none;
+  border-color: var(--border-hover);
+  background: var(--surface-hover);
+}
+
+.seat-waitlist-seat.is-free {
+  border-color: rgba(16, 185, 129, 0.45);
+  background: rgba(16, 185, 129, 0.1);
+  color: #0f766e;
+}
+
+.seat-waitlist-seat.is-used,
+.seat-waitlist-seat.is-locked {
+  color: var(--text-muted);
+}
+
+.seat-waitlist-seat.is-unknown {
+  border-style: dashed;
+  color: var(--text-muted);
+}
+
+.seat-waitlist-seat.is-selected {
+  border-color: var(--campus-start);
+  background: rgba(14, 165, 233, 0.16);
+  color: var(--text-strong);
+  box-shadow: 0 0 0 2px var(--campus-start) inset;
+}
+
+body.dark-theme .seat-waitlist-seat.is-free {
+  background: rgba(16, 185, 129, 0.16);
+  color: #6ee7b7;
+}
+
+body.dark-theme .seat-waitlist-seat.is-selected {
+  background: rgba(14, 165, 233, 0.24);
+  color: #fff;
+}
+
+.seat-waitlist-submit-hint {
+  margin: 0;
+  flex: 1 1 220px;
+  line-height: 1.6;
+}
+
+@media (max-width: 640px) {
+  .seat-waitlist-range {
+    grid-template-columns: 1fr;
+  }
+}
