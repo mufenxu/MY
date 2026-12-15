@@ -91,5 +91,5 @@ test("reservation hub enhances dynamic selects with cleanup and mobile bottom-sh
   // 手机端抽屉遮罩必须高于底层导航，且输入框保持 16px 防 iOS 自动缩放。
   assert.match(css, /\.resv-select-menu\.is-sheet/);
   assert.match(css, /font-size:\s*16px/);
-  assert.match(html, /<script src="\.\/reservation-hub\.js\?v=20261215-resv-ui-v1" defer><\/script>/);
+  assert.match(html, /<script src="\.\/reservation-hub\.js\?v=20261215-nav-icons-solid-v1" defer><\/script>/);
 });

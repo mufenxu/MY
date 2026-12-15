@@ -12,7 +12,7 @@
   if (!document.querySelector("link[data-library-seat-waitlist-page]")) {
     const stylesheet = document.createElement("link");
     stylesheet.rel = "stylesheet";
-    stylesheet.href = "./library-seat-waitlist-page.css?v=20261215-resv-ui-v1";
+    stylesheet.href = "./library-seat-waitlist-page.css?v=20261215-resv-ui-v2";
     stylesheet.dataset.librarySeatWaitlistPage = "1";
     document.head.append(stylesheet);
   }

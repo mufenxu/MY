@@ -9,7 +9,7 @@
   if (!document.querySelector("link[data-libroom-page]")) {
     const stylesheet = document.createElement("link");
     stylesheet.rel = "stylesheet";
-    stylesheet.href = "./libroom-page.css?v=20261215-resv-ui-v1";
+    stylesheet.href = "./libroom-page.css?v=20261215-resv-ui-v2";
     stylesheet.dataset.libroomPage = "1";
     document.head.append(stylesheet);
   }

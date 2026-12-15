@@ -1023,7 +1023,6 @@ body.dark-theme .resv-status[data-tone="warning"] {
 
 .resv-notice {
   border: 1px solid rgba(29, 142, 210, 0.2);
-  border-left: 3.5px solid var(--resv-accent);
   border-radius: 13px;
   background: rgba(29, 142, 210, 0.06);
   padding: 11px 14px;
@@ -1034,7 +1033,6 @@ body.dark-theme .resv-status[data-tone="warning"] {
 
 .resv-notice.is-warning {
   border-color: rgba(217, 119, 6, 0.24);
-  border-left-color: #d97706;
   background: rgba(217, 119, 6, 0.08);
 }
 

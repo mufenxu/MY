@@ -26,7 +26,7 @@
   if (!document.querySelector("link[data-resv-hub]")) {
     const stylesheet = document.createElement("link");
     stylesheet.rel = "stylesheet";
-    stylesheet.href = "./reservation-hub.css?v=20261215-resv-ui-v1";
+    stylesheet.href = "./reservation-hub.css?v=20261215-resv-ui-v2";
     stylesheet.dataset.resvHub = "1";
     document.head.append(stylesheet);
   }
@@ -34,7 +34,7 @@
   if (!navLinks[0]?.isConnected) {
     const link = document.createElement("a");
     link.href = "#reservation";
-    link.innerHTML = '<svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v17H5zM8 2v4M16 2v4M8 10h8M8 14h5"/></svg><span>预约</span>';
+    link.innerHTML = '<svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M8.2 2.7a1.2 1.2 0 0 1 1.2 1.2v1.2h5.2V3.9a1.2 1.2 0 0 1 2.4 0v1.2h.2a3 3 0 0 1 3 3v9.7a3 3 0 0 1-3 3H6.8a3 3 0 0 1-3-3V8.1a3 3 0 0 1 3-3h.2V3.9a1.2 1.2 0 0 1 1.2-1.2Zm-1.3 6.6v1.5h10.2V9.3H6.9Zm2.1 3.3a1.15 1.15 0 1 0 0 2.3 1.15 1.15 0 0 0 0-2.3Zm6 0a1.15 1.15 0 1 0 0 2.3 1.15 1.15 0 0 0 0-2.3Zm-3 3.1a1.15 1.15 0 1 0 0 2.3 1.15 1.15 0 0 0 0-2.3Z"/></svg><span>预约</span>';
     nav.insertBefore(link, nav.querySelector('a[href="#campus"]') || null);
   }
 

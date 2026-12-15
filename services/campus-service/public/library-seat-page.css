@@ -415,7 +415,6 @@ body.dark-theme .seat-dot.is-free {
   padding: 11px 14px;
   border-radius: 13px;
   border: 1px solid rgba(29, 142, 210, 0.18);
-  border-left: 3.5px solid var(--resv-accent);
   background: rgba(29, 142, 210, 0.055);
   color: var(--text);
   font-size: 0.82rem;

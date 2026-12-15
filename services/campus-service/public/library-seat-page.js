@@ -12,7 +12,7 @@
   if (!document.querySelector("link[data-library-seat-page]")) {
     const stylesheet = document.createElement("link");
     stylesheet.rel = "stylesheet";
-    stylesheet.href = "./library-seat-page.css?v=20261215-resv-ui-v1";
+    stylesheet.href = "./library-seat-page.css?v=20261215-resv-ui-v2";
     stylesheet.dataset.librarySeatPage = "1";
     document.head.append(stylesheet);
   }

@@ -114,7 +114,6 @@
   margin: 0;
   padding: 11px 14px;
   border: 1px solid rgba(29, 142, 210, 0.2);
-  border-left: 3.5px solid var(--resv-accent, var(--campus-start));
   border-radius: 13px;
   background: rgba(29, 142, 210, 0.06);
   color: var(--text);
