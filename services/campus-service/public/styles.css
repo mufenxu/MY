@@ -6274,10 +6274,6 @@ body.dark-theme #themeToggleButton::before {
     letter-spacing: 0;
   }
 
-  .quick-nav a.active {
-    box-shadow: 0 10px 22px rgba(124, 31, 39, 0.22);
-  }
-
   .section-head,
   .academic-section .section-head,
   .rooms-section .section-head {
@@ -11359,32 +11355,28 @@ body.dark-theme .semester-course.next-course {
 /* Seven-item mobile dock: always one row, compact icon-over-label navigation. */
 @media (max-width: 760px) {
   :root {
-    --mobile-nav-height: 72px;
+    --mobile-nav-height: 60px;
   }
 
   body:not([data-app-locked="true"]) .quick-nav {
     grid-template-columns: repeat(7, minmax(0, 1fr)) !important;
     grid-auto-flow: row;
-    gap: 3px;
-    padding: 5px;
-    border-radius: 20px;
+    gap: 2px;
+    padding: 4px;
+    border-radius: 19px;
   }
 
   body:not([data-app-locked="true"]) .quick-nav a {
     display: grid;
     grid-template-rows: 19px auto;
-    grid-auto-flow: row;
     align-content: center;
     justify-items: center;
-    gap: 3px;
-    width: 100%;
-    min-width: 0;
-    height: 56px;
-    padding: 4px 1px 3px;
-    border-radius: 15px;
+    gap: 2px;
+    height: 46px;
+    padding: 3px 1px 2px;
+    border-radius: 13px;
     font-size: 10.5px;
     line-height: 1;
-    white-space: nowrap;
   }
 
   body:not([data-app-locked="true"]) .quick-nav .nav-icon {
@@ -11394,7 +11386,15 @@ body.dark-theme .semester-course.next-course {
   }
 
   body:not([data-app-locked="true"]) .quick-nav a.active {
-    box-shadow: 0 8px 18px rgba(29, 142, 210, 0.22);
+    color: #0c72b4 !important;
+    background: linear-gradient(135deg,rgba(29, 142, 210, .15),rgba(124, 31, 39, .1));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .85), inset 0 0 0 1px rgba(29, 142, 210, .2);
+  }
+
+  body.dark-theme .quick-nav a.active {
+    color: #8ed3fb !important;
+    background: linear-gradient(135deg,rgba(56, 189, 248, .2),rgba(159, 45, 56, .22));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14), inset 0 0 0 1px rgba(125, 211, 252, .24);
   }
 }
 
@@ -11407,8 +11407,8 @@ body.dark-theme .semester-course.next-course {
   }
 
   body:not([data-app-locked="true"]) .quick-nav a {
-    height: 54px;
-    border-radius: 13px;
+    height: 44px;
+    border-radius: 12px;
     font-size: 10px;
   }
 

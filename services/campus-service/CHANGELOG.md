@@ -17,7 +17,8 @@
 - Load the discussion-room auto-reservation task list on first paint, so the panel never sits on “正在加载自动预约任务…” when its tab activation event is missed.
 - Keep the discussion-room run time at `07:00` and describe its rule inline (rooms open three days ahead, run date defaults to target minus three days), so the two automation features stay visibly distinct.
 - Drop the tinted left-edge bar from reservation hint/notice cards, and let the waitlist submit hint keep its natural height on phones instead of stretching to a 220px gap above the submit button.
-- Redraw the seven mobile dock icons (总览, 课表, 空教室, 评教, 预约, 一卡通, 能耗) as filled soft shapes: solid silhouettes with negative-space details, rendered via `fill: currentColor` and `stroke: none` on `.quick-nav .nav-icon`, so the active state is a clean white glyph on the red-blue gradient capsule.
+- Redraw the seven mobile dock icons (总览, 课表, 空教室, 评教, 预约, 一卡通, 能耗) as filled soft shapes: solid silhouettes with negative-space details, rendered via `fill: currentColor` and `stroke: none` on `.quick-nav .nav-icon`.
+- Replace the mobile dock's full gradient active block with a soft tint capsule (faint blue-to-maroon wash, 1px inner tint ring, brand-blue icon and label; lighter blue on dark theme) and tighten the dock: 46px tabs, 4px padding, 56px total height (was 68px), with `--mobile-nav-height` reduced to 60px.
 
 ### Compatibility
 
