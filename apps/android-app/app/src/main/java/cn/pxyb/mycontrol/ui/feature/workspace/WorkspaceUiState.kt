@@ -30,17 +30,18 @@ data class TodayUiState(
 
 internal fun AppUiState.toTodayUiState(
     campus: CampusDataUiState,
+    personal: PersonalWorkspaceUiState,
     sharedTodoDraft: String? = null,
 ) = TodayUiState(
     refreshing = isRefreshing(DataSection.Todos, DataSection.Campus, DataSection.Resources, DataSection.Incidents),
     calendarSyncing = "calendar-sync" in actions.running,
     sectionError = sectionError(DataSection.Todos, DataSection.Campus, DataSection.Resources),
     offlineMode = listOf(DataSection.Todos, DataSection.Campus, DataSection.Resources).any { sectionLoadStates[it]?.fromCache == true },
-    todoSnapshot = todoSnapshot,
-    pendingTodoMutations = pendingTodoMutations,
+    todoSnapshot = personal.todoSnapshot,
+    pendingTodoMutations = personal.pendingTodoMutations,
     timetable = campus.timetable,
     campusOverview = campus.overview,
-    unreadAlerts = alerts.activeUnreadCount(),
+    unreadAlerts = personal.alerts.activeUnreadCount(),
     resourceExpiries = campus.resourceExpiries,
     sharedTodoDraft = sharedTodoDraft,
     sectionLoadStates = sectionLoadStates,

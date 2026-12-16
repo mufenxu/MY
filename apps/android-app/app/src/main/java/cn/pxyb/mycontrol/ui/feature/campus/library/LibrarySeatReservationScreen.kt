@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -68,6 +68,8 @@ import cn.pxyb.mycontrol.ui.components.filter.AppSegmentedControl
 import cn.pxyb.mycontrol.ui.components.layout.AppSubPage
 import cn.pxyb.mycontrol.ui.components.layout.adaptiveGridColumnCount
 import cn.pxyb.mycontrol.ui.components.layout.appContentWidth
+import cn.pxyb.mycontrol.ui.components.layout.appGridItems
+import cn.pxyb.mycontrol.ui.components.feedback.appListState
 import cn.pxyb.mycontrol.ui.components.layout.useTwoPaneLayout
 import cn.pxyb.mycontrol.ui.components.picker.AppTimeRangePicker
 import cn.pxyb.mycontrol.ui.theme.ColorTokens
@@ -153,7 +155,14 @@ internal fun LibrarySeatReservationScreen(
         seatListExpanded = false
     }
 
-    val isTablet = useTwoPaneLayout()
+    val areaColumns = if (useTwoPaneLayout()) 2 else 1
+    val seatsPerRow = adaptiveGridColumnCount(
+        maxWidth = appContentWidth() - AppPageHorizontalPadding * 2,
+        fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale,
+        minCellWidth = 64.dp,
+        maxColumns = 8,
+        spacing = 12.dp,
+    )
     val onAreaClick: (LibrarySeatArea) -> Unit = { clickedArea ->
         val isSameArea = selectedAreaId == clickedArea.id
         selectedAreaId = if (isSameArea) "" else clickedArea.id
@@ -187,7 +196,7 @@ internal fun LibrarySeatReservationScreen(
     val selectedSeats = state.seats.takeIf {
         state.query == areaQuery && activeAreaId != null && state.selectedAreaId == activeAreaId
     }.orEmpty()
-    val secondFloorQuery = areaQuery.copy(floorId = secondFloor?.id, power = false, window = false)
+    val secondFloorQuery = areaQuery.copy(floorId = secondFloor?.id, power = false, window = false, floorMap = true)
     val floorSeats = state.floorSeats.takeIf { state.query == secondFloorQuery }.orEmpty()
     val canQuery = selectedVenue != null && selectedDate.isNotBlank() && startMinute != null && endMinute != null && endMinute > startMinute
 
@@ -309,22 +318,7 @@ internal fun LibrarySeatReservationScreen(
     }
     val reservationItems = if (selectedTab == LibrarySeatTab.My) {
         rememberSeatReservationItems(
-            reservations = state.reservations,
-            loading = state.reservationsLoading,
-            history = state.historyReservations,
-            historyLoading = state.historyReservationsLoading,
-            historyHasMore = state.historyReservationsHasMore,
-            currentUse = state.currentUse,
-            currentUseLoading = state.currentUseLoading,
-            breaches = state.breaches,
-            breachesLoading = state.breachesLoading,
-            breachesHasMore = state.breachesHasMore,
-            doorLogs = state.doorLogs,
-            doorLogsLoading = state.doorLogsLoading,
-            makeLife = state.makeLife,
-            makeLifeLoading = state.makeLifeLoading,
-            makeLifeReservationId = state.makeLifeReservationId,
-            usageAction = state.usageAction,
+            state = state,
             onLoadReservations = onLoadReservations,
             onLoadHistory = onLoadReservationHistory,
             onLoadMoreHistory = onLoadMoreHistory,
@@ -344,12 +338,12 @@ internal fun LibrarySeatReservationScreen(
     val areaQueryFinished = librarySeatQueryFinishedSuccessfully(
         queryMatches = hasCurrentAreaQuery,
         loading = state.areasLoading,
-        error = state.error,
+        error = state.areasError,
     )
     val floorQueryFinished = librarySeatQueryFinishedSuccessfully(
         queryMatches = hasCurrentFloorQuery,
         loading = state.floorSeatsLoading,
-        error = state.error,
+        error = state.floorSeatsError,
     )
     val seatOverviewFailed =
         hasCurrentAreaQuery && !state.areasLoading && selectedAreas.isEmpty() && !areaQueryFinished ||
@@ -407,7 +401,7 @@ internal fun LibrarySeatReservationScreen(
         subtitle = "图书馆座位预约 · 官方系统同步",
         contentPadding = contentPadding,
         onBack = onBack,
-        refreshing = state.refreshing || state.overviewLoading || state.areasLoading || state.seatsLoading || state.submitLoading,
+        refreshing = state.refreshing,
         onRefresh = onRefresh,
         actions = {
             AppHeaderIconButton(
@@ -452,14 +446,20 @@ internal fun LibrarySeatReservationScreen(
         }
         state.error?.takeIf(String::isNotBlank)?.let { message ->
             item(key = "seat-error", contentType = "banner") {
-                AppFeedbackBanner(
-                    if (message.contains("登录") || message.contains("会话")) {
-                        "学校账号登录已失效，刷新或重新进入本页会自动弹出登录。"
-                    } else {
-                        "操作失败：$message"
-                    },
-                    error = true,
-                )
+                AppFeedbackBanner(message, error = true, onDismiss = onClearFeedback)
+            }
+        }
+        if (selectedTab != LibrarySeatTab.My) {
+            state.overviewError?.let { message ->
+                item(key = "seat-overview-error") {
+                    AppFeedbackBanner(message, error = true, onRetry = { onLoadOverview(true) })
+                }
+            }
+        } else {
+            state.currentUseError?.let { message ->
+                item(key = "seat-current-use-error") {
+                    AppFeedbackBanner(message, error = true, onRetry = onLoadCurrentUse)
+                }
             }
         }
         queryHint?.let { hint ->
@@ -779,110 +779,60 @@ internal fun LibrarySeatReservationScreen(
             }
         }
 
-        item(key = "seat-areas", contentType = "areas") {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                AppSectionHeader(
-                    title = "可预约阅览区",
-                    subtitle = if (selectedAreas.isEmpty() && !state.areasLoading) "先点击查询，学校返回可预约区域后再选座位" else "点击某个阅览区后加载座位列表",
-                )
-                if (state.areasLoading) {
-                    AppPanel {
-                        AppSkeletonInlineRows(
-                            rowCount = 2,
-                            leadingSize = 30.dp,
-                            modifier = Modifier.padding(14.dp),
-                            lineWidths = listOf(0.34f, 0.58f),
-                        )
-                    }
-                } else if (selectedAreas.isEmpty()) {
-                    AppPanel { AppEmptyState("暂无阅览区结果", detail = "请先查询，或调整日期与时段后重试。") }
-                } else if (isTablet) {
-                    // 平板 / 大屏：阅览区卡片双列网格
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        selectedAreas.chunked(2).forEach { rowAreas ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                rowAreas.forEach { area ->
-                                    Box(modifier = Modifier.weight(1f)) {
-                                        AreaCard(
-                                            area = area,
-                                            selected = selectedAreaId == area.id,
-                                            onClick = { onAreaClick(area) },
-                                        )
-                                    }
-                                }
-                                if (rowAreas.size == 1) {
-                                    Spacer(modifier = Modifier.weight(1f))
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    selectedAreas.forEach { area ->
-                        AreaCard(
-                            area = area,
-                            selected = selectedAreaId == area.id,
-                            onClick = { onAreaClick(area) },
-                        )
-                    }
+        if (hasCurrentAreaQuery) {
+            item(key = "seat-areas", contentType = "areas") {
+                AppSectionHeader(title = "可预约阅览区")
+            }
+            appListState(
+                key = "seat-area-list",
+                initialLoading = state.areasLoading,
+                empty = selectedAreas.isEmpty(),
+                error = state.areasError,
+                onRetry = {
+                    onQueryAreas(areaQuery.venueId, areaQuery.date, areaQuery.startMinute, areaQuery.endMinute,
+                        areaQuery.floorId, 50, areaQuery.power, areaQuery.window)
+                },
+                loadingContent = { AppSkeletonInlineRows(rowCount = 2, leadingSize = 30.dp, lineWidths = listOf(0.34f, 0.58f)) },
+                emptyContent = { AppEmptyState("暂无阅览区结果", detail = "请调整日期或时段后重试。") },
+            ) {
+                appGridItems(selectedAreas, areaColumns, { it.id }, "seat-area") { area ->
+                    AreaCard(area = area, selected = selectedAreaId == area.id, onClick = { onAreaClick(area) })
                 }
             }
         }
 
-        if (queryMode == "areas" && seatListExpanded && selectedAreaId.isNotBlank()) {
+        if (hasCurrentAreaQuery && seatListExpanded && selectedArea != null) {
             item(key = "seat-list", contentType = "seats") {
-                AppPanel {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        AppSectionHeader(
-                            title = "座位列表",
-                            subtitle = selectedArea?.let { "${it.name} · ${it.floorName.ifBlank { "未注明楼层" }}" } ?: "先选一个阅览区",
-                        )
-                    if (state.seatsLoading) {
-                        LibrarySeatGridSkeleton(columns = 6, rows = 2, cellHeight = 36.dp)
-                    } else if (selectedSeats.isEmpty()) {
-                        AppEmptyState("暂无座位结果", detail = "如果阅览区已选中，请尝试刷新或重新查询。")
-                    } else {
-                        val seatsPerRow = adaptiveGridColumnCount(
-                            maxWidth = appContentWidth() - AppPageHorizontalPadding * 2 - 28.dp,
-                            fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale,
-                            minCellWidth = 64.dp,
-                            maxColumns = 8,
-                            spacing = 8.dp,
-                        )
-                        selectedSeats.chunked(seatsPerRow).forEach { rowSeats ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                val leadingSpacers = (seatsPerRow - rowSeats.size) / 2
-                                repeat(leadingSpacers) { Spacer(Modifier.weight(1f)) }
-                                rowSeats.forEach { seat ->
-                                    SeatChip(
-                                        seat = seat,
-                                        selected = selectedSeatId == seat.id,
-                                        onClick = {
-                                            selectedSeatId = seat.id
-                                            onLoadTimeline(seat.id, selectedDate)
-                                            showConfirmDialog = true
-                                        },
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                }
-                                repeat(seatsPerRow - rowSeats.size - leadingSpacers) { Spacer(Modifier.weight(1f)) }
-                            }
-                        }
-                        }
-                    }
+                AppSectionHeader(
+                    title = "座位列表",
+                    subtitle = "${selectedArea.name} · ${selectedArea.floorName.ifBlank { "未注明楼层" }}",
+                )
+            }
+            appListState(
+                key = "seat-grid",
+                initialLoading = state.seatsLoading,
+                empty = selectedSeats.isEmpty(),
+                error = state.seatsError,
+                onRetry = { onLoadSeats(selectedArea.id, areaQuery.date, areaQuery.startMinute, areaQuery.endMinute, 0) },
+                loadingContent = { LibrarySeatGridSkeleton(columns = seatsPerRow, rows = 2, cellHeight = 36.dp) },
+                emptyContent = { AppEmptyState("暂无座位结果", detail = "请调整日期或时段后重试。") },
+            ) {
+                appGridItems(selectedSeats, seatsPerRow, { it.id }, "seat-grid-${selectedArea.id}") { seat ->
+                    SeatChip(
+                        seat = seat,
+                        selected = selectedSeatId == seat.id,
+                        onClick = {
+                            selectedSeatId = seat.id
+                            onLoadTimeline(seat.id, selectedDate)
+                            showConfirmDialog = true
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
             }
         }
 
-        if (queryMode == "floor") {
+        if (hasCurrentFloorQuery) {
             item(key = "floor-seat-list", contentType = "seats") {
                 AppPanel {
                     Column(
@@ -895,6 +845,13 @@ internal fun LibrarySeatReservationScreen(
                         )
                     if (state.floorSeatsLoading) {
                         LibrarySeatGridSkeleton(columns = 6, rows = 2, cellHeight = 34.dp)
+                    } else if (state.floorSeatsError != null) {
+                        AppFeedbackBanner(state.floorSeatsError, error = true, onRetry = {
+                            secondFloorQuery.floorId?.let { floorId ->
+                                onQueryFloorSeats(secondFloorQuery.venueId, floorId, selectedDate,
+                                    secondFloorQuery.startMinute, secondFloorQuery.endMinute)
+                            }
+                        })
                     } else if (floorSeats.isEmpty()) {
                         AppEmptyState("暂无 1-45 号座位结果", detail = "请选择时段后点击上方按钮查询。")
                     } else {
@@ -962,9 +919,27 @@ internal fun LibrarySeatReservationScreen(
                     onQueryFloorSeats = onQueryFloorSeats,
                     onClearFeedback = onClearFeedback,
                     onCreateWaitlist = { request -> onCreateWaitlist(request) {} },
-                    onSetWaitlistEnabled = { taskId, enabled -> onSetWaitlistEnabled(taskId, enabled) {} },
-                    onDeleteWaitlist = { taskId -> onDeleteWaitlist(taskId) {} },
                 )
+            }
+            item(key = "waitlist-title") { AppSectionHeader(title = "我的候补任务") }
+            appListState(
+                key = "waitlists",
+                initialLoading = state.waitlistsLoading,
+                empty = state.waitlists.isEmpty(),
+                error = state.waitlistsError,
+                onRetry = onLoadWaitlists,
+                emptyContent = { AppEmptyState("暂无候补任务") },
+            ) {
+                items(state.waitlists, key = { "waitlist-${it.id}" }, contentType = { "waitlist-task" }) { task ->
+                    WaitlistTaskCard(
+                        task = task,
+                        busy = state.waitlistSaving,
+                        deleting = state.waitlistDeletingId == task.id,
+                        onStop = { onSetWaitlistEnabled(task.id, false) {} },
+                        onResume = { onSetWaitlistEnabled(task.id, true) {} },
+                        onDelete = { onDeleteWaitlist(task.id) {} },
+                    )
+                }
             }
         }
     }

@@ -33,7 +33,6 @@ import cn.pxyb.mycontrol.data.HomeQuickAction
 import cn.pxyb.mycontrol.data.IncidentInfo
 import cn.pxyb.mycontrol.data.IotSceneAction
 import cn.pxyb.mycontrol.data.MediaDownloadPreferences
-import cn.pxyb.mycontrol.data.PersonalWorkspaceStore
 import cn.pxyb.mycontrol.data.PlatformApi
 import cn.pxyb.mycontrol.data.PlatformWebSession
 import cn.pxyb.mycontrol.data.QuickScenePreference
@@ -47,7 +46,6 @@ import cn.pxyb.mycontrol.data.accountStorageScope
 import cn.pxyb.mycontrol.data.TodoTask
 import cn.pxyb.mycontrol.data.activeUnreadCount
 import cn.pxyb.mycontrol.data.isSnoozedAt
-import cn.pxyb.mycontrol.data.mergeHydratedAlerts
 import cn.pxyb.mycontrol.ui.feature.account.AccountSecurityStateHolder
 import cn.pxyb.mycontrol.ui.feature.account.toAccountManagementUiState
 import cn.pxyb.mycontrol.ui.feature.assistant.AssistantChatController
@@ -71,7 +69,10 @@ import cn.pxyb.mycontrol.ui.feature.media.MediaDownloadStateHolder
 import cn.pxyb.mycontrol.ui.feature.news.toDailyNewsUiState
 import cn.pxyb.mycontrol.ui.feature.notifications.NotificationController
 import cn.pxyb.mycontrol.ui.feature.notifications.toNotificationCenterUiState
+import cn.pxyb.mycontrol.ui.feature.operations.OperationsDataStateHolder
+import cn.pxyb.mycontrol.ui.feature.operations.OperationsDataUiState
 import cn.pxyb.mycontrol.ui.feature.operations.toOperationsUiState
+import cn.pxyb.mycontrol.ui.feature.overview.WorkspaceDataStateHolder
 import cn.pxyb.mycontrol.ui.feature.overview.toOverviewUiState
 import cn.pxyb.mycontrol.ui.feature.overview.overviewContentSections
 import cn.pxyb.mycontrol.ui.feature.projects.GitHubProjectsStateHolder
@@ -82,6 +83,8 @@ import cn.pxyb.mycontrol.ui.feature.projects.toProjectsUiState
 import cn.pxyb.mycontrol.ui.feature.registry.RegistryImagesStateHolder
 import cn.pxyb.mycontrol.ui.feature.releases.AndroidReleaseStateHolder
 import cn.pxyb.mycontrol.ui.feature.scenes.ScenesController
+import cn.pxyb.mycontrol.ui.feature.scenes.toScenesUiState
+import cn.pxyb.mycontrol.ui.feature.tools.IotDataStateHolder
 import cn.pxyb.mycontrol.ui.feature.search.GlobalSearchItem
 import cn.pxyb.mycontrol.ui.feature.search.SearchDestination
 import cn.pxyb.mycontrol.ui.feature.search.toGlobalSearchUiState
@@ -90,6 +93,8 @@ import cn.pxyb.mycontrol.ui.feature.tools.RelayFeedback
 import cn.pxyb.mycontrol.ui.feature.tools.RelayFeedbackStateHolder
 import cn.pxyb.mycontrol.ui.feature.tools.toToolsUiState
 import cn.pxyb.mycontrol.ui.feature.updates.AppUpdateStateHolder
+import cn.pxyb.mycontrol.ui.feature.workspace.PersonalWorkspaceStateHolder
+import cn.pxyb.mycontrol.ui.feature.workspace.PersonalWorkspaceUiState
 import cn.pxyb.mycontrol.ui.feature.workspace.toTodayUiState
 import cn.pxyb.mycontrol.ui.navigation.MainTab
 import cn.pxyb.mycontrol.ui.navigation.SAVED_SELECTED_TAB
@@ -156,10 +161,6 @@ class AppViewModel(
             booting = true,
             selectedTab = restoredMainTab(savedStateHandle[SAVED_SELECTED_TAB]) ?: MainTab.Overview,
             workspaceDestination = restoredWorkspaceDestination(savedStateHandle[SAVED_WORKSPACE_DESTINATION]),
-            todoSnapshot = TodoSnapshot(),
-            pendingTodoMutations = 0,
-            alerts = emptyList(),
-            alertPreferences = AlertPreferences(),
         ),
     )
     val state: StateFlow<AppUiState> = mutableState.asStateFlow()
@@ -204,10 +205,12 @@ class AppViewModel(
         onSessionExpired = ::forceReauthentication,
     )
     val githubProjectsState = githubProjects.state
-    val todos = TodoController(viewModelScope, TodoRepository(application, api, sessionStore), mutableState, ::forceReauthentication)
+    private val personal = PersonalWorkspaceStateHolder(viewModelScope, ::forceReauthentication)
+    private val todoRepository = TodoRepository(application, api, sessionStore)
+    internal val todos = TodoController(viewModelScope, todoRepository, mutableState, personal, ::forceReauthentication)
     private val notifications: NotificationController by lazy {
         NotificationController(
-            application, viewModelScope, api, sessionStore, personalStore, alertNotifier, mutableState, ::forceReauthentication,
+            application, viewModelScope, api, sessionStore, personalStore, alertNotifier, mutableState, personal, ::forceReauthentication,
         ) { syncRemoteNotifications() }
     }
     /**
@@ -227,16 +230,20 @@ class AppViewModel(
     val schoolAccountState = schoolAccount.state
     private val requestSchoolLogin: () -> Unit = { schoolAccount.requestLogin() }
     private val campusData = CampusDataStateHolder(viewModelScope, api, ::forceReauthentication, requestSchoolLogin)
+    private val operationsData = OperationsDataStateHolder(viewModelScope, api.operations, ::forceReauthentication)
+    private val workspaceData = WorkspaceDataStateHolder(viewModelScope, api.workspace, ::forceReauthentication)
+    private val iotData = IotDataStateHolder(viewModelScope, api.iot, ::forceReauthentication)
     val entryState = deriveState(AppUiState::toEntryUiState)
-    val overviewState = deriveState(campusData.state) { state, campus -> state.toOverviewUiState(campus) }
-    val operationsState = deriveState(campusData.state) { state, campus -> state.toOperationsUiState(campus) }
+    val overviewState = deriveState(campusData.state, workspaceData.state, personal.state, AppUiState::toOverviewUiState)
+    val operationsState = deriveState(campusData.state, operationsData.state, iotData.state, personal.state, AppUiState::toOperationsUiState)
     private val relayFeedback = RelayFeedbackStateHolder(viewModelScope, ::forceReauthentication)
-    val toolsState = deriveState(relayFeedback.state, AppUiState::toToolsUiState)
-    val projectsState = deriveState(AppUiState::toProjectsUiState)
-    val profileState = deriveState(AppUiState::toProfileUiState)
+    val toolsState = deriveState(relayFeedback.state, operationsData.state, iotData.state, personal.state, AppUiState::toToolsUiState)
+    val projectsState = deriveState(operationsData.state, AppUiState::toProjectsUiState)
+    val profileState = deriveState(personal.state, AppUiState::toProfileUiState)
     val appUpdateState = deriveState { it.appUpdate }
-    val unreadAlertsState = deriveState { it.alerts.activeUnreadCount() }
-    val dailyNewsState = deriveState(AppUiState::toDailyNewsUiState)
+    val unreadAlertsState = personal.state.map { it.alerts.activeUnreadCount() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+    val dailyNewsState = deriveState(workspaceData.state, AppUiState::toDailyNewsUiState)
     val accountManagementState = deriveState(accountSecurity.state) { state, securityFlow ->
         state.toAccountManagementUiState(securityFlow)
     }
@@ -255,9 +262,18 @@ class AppViewModel(
         accounts.toGoogleAccountDeskUiState(state.actions.running.firstOrNull { it == "google-accounts" })
     }
     val qrLoginState = deriveState(AppUiState::toQrLoginUiState)
-    val globalSearchState = deriveState(googleAccounts.state, campusData.state) { state, accounts, campus ->
-        state.toGlobalSearchUiState(accounts.accounts, campus)
-    }
+    val globalSearchState = combine(
+        mutableState, googleAccounts.state, campusData.state, workspaceData.state,
+        combine(operationsData.state, iotData.state, personal.state, ::Triple),
+    ) { state, accounts, campus, workspace, (operations, iot, personalState) ->
+        state.toGlobalSearchUiState(accounts.accounts, campus, workspace, operations, iot, personalState)
+    }.distinctUntilChanged().stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5_000),
+        mutableState.value.toGlobalSearchUiState(
+            googleAccounts.state.value.accounts, campusData.state.value, workspaceData.state.value,
+            operationsData.state.value, iotData.state.value, personal.state.value,
+        ),
+    )
     private val searchTargetMutable = MutableStateFlow<GlobalSearchItem?>(null)
     val searchTarget = searchTargetMutable.asStateFlow()
     private val accountRequestScope = CoroutineScope(viewModelScope.coroutineContext + SupervisorJob(viewModelScope.coroutineContext[Job]))
@@ -266,13 +282,15 @@ class AppViewModel(
         api = api,
         currentAppState = { mutableState.value },
         currentCampusState = { campusData.state.value },
+        currentOperationsState = { operationsData.state.value },
+        currentPersonalState = { personal.state.value },
         todos = todos,
         notifications = { notifications },
         forceReauthentication = ::forceReauthentication,
     )
     val assistantChatState: StateFlow<AssistantChatUiState> = assistantChat.state
     private val sharedTodoDraft = savedStateHandle.getStateFlow<String?>(SAVED_SHARED_TODO_DRAFT, null)
-    val todayState = deriveState(campusData.state, sharedTodoDraft, AppUiState::toTodayUiState)
+    val todayState = deriveState(campusData.state, personal.state, sharedTodoDraft, AppUiState::toTodayUiState)
     val agenda = cn.pxyb.mycontrol.ui.feature.agenda.AgendaStateHolder(viewModelScope, api.campus, ::forceReauthentication, requestSchoolLogin)
     val study = cn.pxyb.mycontrol.ui.feature.study.StudyStateHolder(viewModelScope, application, { mutableState.value.user?.username }, ::forceReauthentication)
     val energy = cn.pxyb.mycontrol.ui.feature.campus.energy.EnergyStateHolder(viewModelScope, application, api.campus, { mutableState.value.user?.username }, ::forceReauthentication, requestSchoolLogin)
@@ -324,9 +342,9 @@ class AppViewModel(
         canRun = { mutableState.value.canRunRequest() },
         onSessionExpired = ::forceReauthentication,
     )
-    val notificationCenterState = deriveState(AppUiState::toNotificationCenterUiState)
-    private val scenes = ScenesController(viewModelScope, api.iot, actions, mutableState, { refreshIot(force = true) }, ::publishWidget)
-    val scenesState = scenes.state
+    val notificationCenterState = deriveState(personal.state, AppUiState::toNotificationCenterUiState)
+    private val scenes = ScenesController(iotData, api.iot, actions, mutableState, { refreshIot(force = true) }, ::publishWidget)
+    val scenesState = deriveState(iotData.state, AppUiState::toScenesUiState)
     private val qrLogin = QrLoginController(
         scope = accountRequestScope,
         api = api,
@@ -358,14 +376,26 @@ class AppViewModel(
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), transform(mutableState.value))
 
-    /** 派生界面状态需要同时读两份领域状态时使用。 */
-    private fun <A, B, T> deriveState(
+    private fun <A, B, C, T> deriveState(
         first: StateFlow<A>,
         second: StateFlow<B>,
-        transform: (AppUiState, A, B) -> T,
-    ): StateFlow<T> = combine(mutableState, first, second, transform)
+        third: StateFlow<C>,
+        transform: (AppUiState, A, B, C) -> T,
+    ): StateFlow<T> = combine(mutableState, first, second, third, transform)
         .distinctUntilChanged()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), transform(mutableState.value, first.value, second.value))
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000),
+            transform(mutableState.value, first.value, second.value, third.value))
+
+    private fun <A, B, C, D, T> deriveState(
+        first: StateFlow<A>,
+        second: StateFlow<B>,
+        third: StateFlow<C>,
+        fourth: StateFlow<D>,
+        transform: (AppUiState, A, B, C, D) -> T,
+    ): StateFlow<T> = combine(mutableState, first, second, third, fourth, transform)
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000),
+            transform(mutableState.value, first.value, second.value, third.value, fourth.value))
 
     /** 派生界面状态需要同时读领域状态时使用（领域状态已不在 [AppUiState] 里）。 */
     private fun <S, T> deriveState(source: StateFlow<S>, transform: (AppUiState, S) -> T): StateFlow<T> =
@@ -417,16 +447,16 @@ class AppViewModel(
             }
         }
         viewModelScope.launch {
-            combine(mutableState, campusData.state, ::assistantInputs)
+            combine(mutableState, campusData.state, operationsData.state, personal.state, ::assistantInputs)
                 .distinctUntilChanged()
                 .debounce(250)
                 .collectLatest(::refreshAssistantSnapshot)
         }
         viewModelScope.launch {
-            mutableState.map { current ->
+            combine(mutableState, personal.state) { current, workspace ->
                 current.user?.username?.takeIf { !current.locked }?.let { username ->
-                    username to Triple(current.alertPreferences.dailyBriefEnabled,
-                        current.alertPreferences.morningBriefHour, current.alertPreferences.eveningBriefHour)
+                    val preferences = workspace.alertPreferences
+                    username to Triple(preferences.dailyBriefEnabled, preferences.morningBriefHour, preferences.eveningBriefHour)
                 }
             }.distinctUntilChanged().collectLatest { schedule ->
                 if (schedule != null) withContext(Dispatchers.IO) {
@@ -438,17 +468,17 @@ class AppViewModel(
 
     init {
         viewModelScope.launch {
-            mutableState.map { it.pendingTodoMutations }.distinctUntilChanged().collect { pending ->
+            personal.state.map { it.pendingTodoMutations }.distinctUntilChanged().collect { pending ->
                 if (pending == 0 && mutableState.value.user != null && !mutableState.value.locked) {
                     assistantChat.onTodosSynced()
                 }
             }
         }
         viewModelScope.launch {
-            combine(mutableState, campusData.state) { current, campus ->
+            combine(mutableState, campusData.state, personal.state) { current, campus, workspace ->
                 // 课前提醒的提前量也在键里：改了设置要立刻按新时间重排，调度器自己会读落盘的值。
                 current.user?.username?.takeIf { !current.locked }?.let {
-                    Triple(it, current.todoSnapshot, campus.timetable) to current.alertPreferences.courseReminderMinutes
+                    Triple(it, workspace.todoSnapshot, campus.timetable) to workspace.alertPreferences.courseReminderMinutes
                 }
             }.distinctUntilChanged().debounce(500).collectLatest { keyed ->
                 val inputs = keyed?.first
@@ -465,25 +495,15 @@ class AppViewModel(
     }
 
     private suspend fun hydrateLocalState() {
+        val username = mutableState.value.user?.username ?: return
         todos.load()
-        withContext(Dispatchers.IO) {
-            val alerts = personalStore.readAlerts()
-            val alertPreferences = personalStore.readAlertPreferences()
-            val assistantSnapshot = personalStore.readAssistantSnapshot()
-            val quickScene = personalStore.readQuickScene()
-            mutableState.update { current ->
-                if (!current.booting && !current.locked && current.user == null) {
-                    current
-                } else {
-                    current.copy(
-                        alerts = mergeHydratedAlerts(alerts, current.alerts),
-                        alertPreferences = alertPreferences,
-                        assistantSnapshot = assistantSnapshot,
-                        quickScene = quickScene,
-                    )
-                }
-            }
+        val (alerts, preferences, snapshot) = withContext(Dispatchers.IO) {
+            Triple(personalStore.readAlerts(), personalStore.readAlertPreferences(), personalStore.readAssistantSnapshot())
         }
+        val quickScene = withContext(Dispatchers.IO) { personalStore.readQuickScene() }
+        if (mutableState.value.user?.username != username || mutableState.value.locked) return
+        personal.mergeStored(alerts, preferences, snapshot)
+        mutableState.update { it.copy(quickScene = quickScene) }
     }
 
     fun unlockSession() {
@@ -987,6 +1007,12 @@ class AppViewModel(
             unicom.reset()
             mediaDownload.reset()
             githubProjects.reset()
+            campusData.reset()
+            workspaceData.reset()
+            todoRepository.reset()
+            personal.reset()
+            operationsData.reset()
+            iotData.reset()
             expenseLedger.reset()
             featureAccountUsername = username
         }
@@ -1630,72 +1656,44 @@ class AppViewModel(
     }
 
     private fun refreshOverview(force: Boolean) = launchRefresh(DataSection.Overview, force, preloadCache = {
-        val overview = api.operations.overview()
-        mutableState.update { it.copy(overview = overview) }
+        operationsData.reloadOverview()
     }) {
-        val overview = api.operations.overview(force)
-        mutableState.update { it.copy(overview = overview) }
+        operationsData.reloadOverview(force)
         publishWidget()
     }
 
     private fun refreshExternalApplications(force: Boolean = false, publishError: Boolean = force) =
-        launchRefresh(DataSection.ExternalApplications, force, publishError, preloadCache = {
-            val applications = api.externalApplications()
-            mutableState.update { it.copy(externalApplications = applications) }
-        }) {
-            mutableState.update { it.copy(externalApplications = api.externalApplications()) }
+        launchRefresh(DataSection.ExternalApplications, force, publishError,
+            preloadCache = workspaceData::reloadApplications, block = workspaceData::reloadApplications)
+
+    private fun refreshIncidents(force: Boolean = false) =
+        launchRefresh(DataSection.Incidents, force, preloadCache = operationsData::reloadIncidents) {
+            operationsData.reloadIncidents()
+            initialIncidentsLoaded = true
+            publishWidget()
+            evaluateAlerts()
         }
 
-    private fun refreshIncidents(force: Boolean = false) = launchRefresh(DataSection.Incidents, force, preloadCache = {
-        val incidents = api.operations.incidents()
-        mutableState.update { it.copy(incidents = incidents) }
-    }) {
-        val incidents = api.operations.incidents()
-        mutableState.update { it.copy(incidents = incidents) }
-        initialIncidentsLoaded = true
-        publishWidget()
-        evaluateAlerts()
-    }
-
-    private fun refreshTasks(force: Boolean = false) = launchRefresh(DataSection.Tasks, force, preloadCache = {
-        val tasks = api.operations.tasks().tasks
-        mutableState.update { it.copy(tasks = tasks) }
-    }) {
-        val tasks = api.operations.tasks().tasks
-        mutableState.update { it.copy(tasks = tasks) }
-        initialTasksLoaded = true
-        evaluateAlerts()
-    }
-
-    private fun refreshBackup(force: Boolean = false) = launchRefresh(DataSection.Backup, force) {
-        val backup = api.operations.backupQuality()
-        mutableState.update { it.copy(backup = backup) }
-    }
-
-    fun refreshDailyNews(force: Boolean = false) = launchRefresh(DataSection.DailyNews, force) {
-        val dailyNews = api.dailyNews()
-        mutableState.update { it.copy(dailyNews = dailyNews) }
-    }
-
-    private fun refreshIot(force: Boolean = false) = launchRefresh(DataSection.Iot, force, preloadCache = {
-        val iot = api.iot.dashboard()
-        mutableState.update { it.copy(iot = iot) }
-    }) {
-        val iot = api.iot.dashboard { devices ->
-            mutableState.update { current ->
-                current.copy(iot = devices.copy(
-                    scenes = current.iot?.scenes.orEmpty(), rules = current.iot?.rules.orEmpty(),
-                    runs = current.iot?.runs.orEmpty(), insights = current.iot?.insights.orEmpty(),
-                ))
-            }
+    private fun refreshTasks(force: Boolean = false) =
+        launchRefresh(DataSection.Tasks, force, preloadCache = operationsData::reloadTasks) {
+            operationsData.reloadTasks()
+            initialTasksLoaded = true
+            evaluateAlerts()
         }
-        mutableState.update { it.copy(iot = iot.copy(insights = it.iot?.insights.orEmpty())) }
+
+    private fun refreshBackup(force: Boolean = false) =
+        launchRefresh(DataSection.Backup, force, block = operationsData::reloadBackup)
+
+    fun refreshDailyNews(force: Boolean = false) =
+        launchRefresh(DataSection.DailyNews, force, publishError = false, block = workspaceData::reloadDailyNews)
+
+    private fun refreshIot(force: Boolean = false) = launchRefresh(DataSection.Iot, force, preloadCache = iotData::reload) {
+        val iot = iotData.reloadProgressively()
         publishWidget()
         val current = mutableState.value
         if (current.workspaceDestination != WorkspaceDestination.Scenes && current.selectedTab in setOf(MainTab.Tools, MainTab.Operations)) {
             launchRefresh(DataSection.IotInsights, force, publishError = false) {
-                val insights = api.iot.deviceInsights(iot.devices)
-                mutableState.update { it.copy(iot = it.iot?.copy(insights = insights)) }
+                iotData.reloadInsights(iot.devices)
             }
         }
     }
@@ -1808,10 +1806,8 @@ class AppViewModel(
         reloadPersonalState()
     }
 
-    private fun refreshCt8(force: Boolean = false) = launchRefresh(DataSection.Ct8, force) {
-        val ct8 = api.operations.ct8()
-        mutableState.update { it.copy(ct8 = ct8) }
-    }
+    private fun refreshCt8(force: Boolean = false) =
+        launchRefresh(DataSection.Ct8, force, block = operationsData::reloadCt8)
 
     private fun refreshSecurity(force: Boolean = false) = launchRefresh(DataSection.Security, force) {
         val security = api.auth.security()
@@ -1849,7 +1845,7 @@ class AppViewModel(
             androidCalendarSync.sync(
                 accountUsername = current.user?.username ?: sessionStore.readActiveUsername(),
                 timetable = campusData.state.value.timetable,
-                todos = current.todoSnapshot,
+                todos = personal.state.value.todoSnapshot,
                 resources = campusData.state.value.resourceExpiries,
                 rooms = rooms,
                 seats = seats,
@@ -1918,36 +1914,26 @@ class AppViewModel(
     fun deleteIotRule(id: String, confirmation: suspend () -> Boolean) = scenes.deleteIotRule(id, confirmation)
 
     fun runDiagnostics() = runAction("diagnostics", "所有者一键巡检已完成。") {
-        val diagnostics = api.operations.runDiagnostics()
-        val current = mutableState.value
+        operationsData.runDiagnostics()
         val refreshed = mutableListOf<DataSection>()
 
-        // 巡检会顺带重新拉取若干分区；只有真的拿到新数据的才算「已刷新」，
-        // 失败的仍然回落到旧值并留给下一次常规刷新去补，避免把失败误记成最新。
-        suspend fun <T> fetch(section: DataSection, fallback: T, request: suspend () -> T): T =
+        // 分区各自成功后写入，失败时保留原数据和刷新时间。
+        suspend fun fetch(section: DataSection, request: suspend () -> Unit) {
             try {
-                request().also { refreshed += section }
+                request()
+                refreshed += section
             } catch (error: CancellationException) {
                 throw error
-            } catch (error: Exception) {
-                fallback
+            } catch (_: Exception) {
+                // 留给下一次分区刷新。
             }
-
-        val overview = fetch(DataSection.Overview, current.overview) { api.operations.overview(force = true) }
-        val incidents = fetch(DataSection.Incidents, current.incidents) { api.operations.incidents() }
-        val backup = fetch(DataSection.Backup, current.backup) { api.operations.backupQuality() }
-        val iot = fetch(DataSection.Iot, current.iot) { api.iot.dashboard() }
-        val resources = fetch(DataSection.Resources, campusData.state.value.resourceExpiries) { api.resourceExpiries() }
-        campusData.setResourceExpiries(resources)
-        mutableState.update {
-            it.copy(
-                diagnostics = diagnostics,
-                overview = overview,
-                incidents = incidents,
-                backup = backup,
-                iot = iot,
-            )
         }
+
+        fetch(DataSection.Overview) { operationsData.reloadOverview(force = true) }
+        fetch(DataSection.Incidents, operationsData::reloadIncidents)
+        fetch(DataSection.Backup, operationsData::reloadBackup)
+        fetch(DataSection.Iot, iotData::reload)
+        fetch(DataSection.Resources, campusData::reloadResourceExpiries)
         sectionRefresh.recordExternalRefresh(refreshed)
         publishWidget()
     }
@@ -1955,14 +1941,14 @@ class AppViewModel(
     fun triggerBackup(confirmation: suspend () -> Boolean) =
         runAction("backup", "备份任务已进入执行队列。", confirmation) {
         api.operations.triggerBackup()
-        mutableState.update { it.copy(backup = api.operations.backupQuality()) }
+        operationsData.reloadBackup()
         sectionRefresh.recordExternalRefresh(listOf(DataSection.Backup))
     }
 
     fun triggerCt8(confirmation: suspend () -> Boolean) =
         runAction("ct8", "CT8 任务已提交。", confirmation) {
         api.operations.triggerCt8()
-        mutableState.update { it.copy(ct8 = api.operations.ct8()) }
+        operationsData.reloadCt8()
         sectionRefresh.recordExternalRefresh(listOf(DataSection.Ct8))
     }
 
@@ -1971,19 +1957,19 @@ class AppViewModel(
     fun addIncidentNote(id: String, note: String) =
         runAction("incident-note:$id", "处理记录已保存。") {
             api.operations.updateIncident(id, "note", note)
-            mutableState.update { it.copy(incidents = api.operations.incidents()) }
+            operationsData.reloadIncidents()
         }
 
     fun muteIncident(id: String, confirmation: suspend () -> Boolean) =
         runAction("incident-mute:$id", "该问题已静音 1 小时。", confirmation) {
             api.operations.updateIncident(id, "mute", muteMinutes = 60)
-            mutableState.update { it.copy(incidents = api.operations.incidents()) }
+            operationsData.reloadIncidents()
         }
 
     fun resolveIncident(id: String, note: String, confirmation: suspend () -> Boolean) =
         runAction("incident-resolve:$id", "该问题已标记解决。", confirmation) {
             api.operations.updateIncident(id, "resolve", note)
-            mutableState.update { it.copy(incidents = api.operations.incidents()) }
+            operationsData.reloadIncidents()
         }
 
     fun controlIotRelay(
@@ -2012,7 +1998,7 @@ class AppViewModel(
                     }
                 }
                 if (reportedDevices != null) {
-                    mutableState.update { it.copy(iot = it.iot?.copy(devices = reportedDevices)) }
+                    iotData.updateDevices(reportedDevices)
                     relayFeedback.set(action, null)
                     publishWidget()
                 }
@@ -2070,17 +2056,22 @@ class AppViewModel(
         }
     }
 
-    private fun assistantInputs(state: AppUiState, campus: CampusDataUiState) = AssistantInputs(
+    private fun assistantInputs(
+        state: AppUiState,
+        campus: CampusDataUiState,
+        operations: OperationsDataUiState,
+        workspace: PersonalWorkspaceUiState,
+    ) = AssistantInputs(
         username = state.user?.username,
         locked = state.locked,
         timetable = campus.timetable,
-        todos = state.todoSnapshot,
-        incidents = state.incidents,
-        alerts = state.alerts,
+        todos = workspace.todoSnapshot,
+        incidents = operations.incidents,
+        alerts = workspace.alerts,
         resources = campus.resourceExpiries,
-        backup = state.backup,
+        backup = operations.backup,
         security = state.security,
-        preferences = state.alertPreferences,
+        preferences = workspace.alertPreferences,
     )
 
     private suspend fun refreshAssistantSnapshot(inputs: AssistantInputs) {
@@ -2099,7 +2090,7 @@ class AppViewModel(
             ) to buildGuardianAlerts(backup = inputs.backup, security = inputs.security)
                 .filter { alert -> alert.type != "backup" || inputs.preferences.backupAlerts }
         }
-        val previous = mutableState.value.assistantSnapshot
+        val previous = personal.state.value.assistantSnapshot
         val snapshotChanged = previous == null || snapshot.copy(generatedAtMillis = previous.generatedAtMillis) != previous
         // 同一分钟内内容未变时复用快照，跨分钟仍更新时间以保留日报的新鲜度判断。
         // 用可空分钟数比较：previous 为 null 时两侧天然不等，不必再依赖非空断言或短路顺序。
@@ -2126,12 +2117,8 @@ class AppViewModel(
         newGuardianAlerts.forEach { alert ->
             withContext(Dispatchers.IO) { sessionStore.withRequestSession(session) { alertNotifier.notifyRecord(alert) } }
         }
-        mutableState.update { current ->
-            if (current.user?.username != username || current.locked) current else current.copy(
-                assistantSnapshot = if (saveSnapshot) snapshot else previous,
-                alerts = mergeHydratedAlerts(storedAlerts, current.alerts),
-            )
-        }
+        if (mutableState.value.user?.username != username || mutableState.value.locked) return
+        personal.mergeStored(storedAlerts, snapshot = snapshot.takeIf { saveSnapshot })
         if (snapshotChanged) publishWidget()
     }
 
@@ -2158,13 +2145,16 @@ class AppViewModel(
 
     private suspend fun publishWidget() {
         val current = mutableState.value
+        val operations = operationsData.state.value
+        val iot = iotData.state.value
+        val assistant = personal.state.value.assistantSnapshot
         withContext(Dispatchers.IO) {
             MyControlWidgetProvider.publish(
                 context = getApplication(),
-                overview = current.overview,
-                activeIncidents = current.activeIncidents,
-                iot = current.iot,
-                assistant = current.assistantSnapshot,
+                overview = operations.overview,
+                activeIncidents = operations.activeIncidents,
+                iot = iot,
+                assistant = assistant,
                 quickScene = current.quickScene,
             )
             CourseWidgetProvider.publish(getApplication(), campusData.state.value.timetable)
@@ -2176,7 +2166,7 @@ class AppViewModel(
         operationalEffectsJob?.cancel()
         operationalEffectsJob = viewModelScope.launch {
             delay(120)
-            val current = mutableState.value
+            val current = operationsData.state.value
             val seedOnly = !alertsSeeded
             withContext(Dispatchers.IO) {
                 alertNotifier.evaluate(current.incidents, current.tasks, seedOnly)
@@ -2289,7 +2279,7 @@ class AppViewModel(
     }
 
     private suspend fun evaluatePersonalReminders() {
-        val current = mutableState.value
+        val current = personal.state.value
         withContext(Dispatchers.IO) { alertNotifier.evaluatePersonal(current.todoSnapshot, campusData.state.value.timetable) }
         reloadPersonalState()
     }

@@ -34,6 +34,7 @@ internal fun androidReleaseDownloadMode(
 data class AndroidReleaseUiState(
     val loading: Boolean = false,
     val refreshing: Boolean = false,
+    val catalogError: String? = null,
     val error: String? = null,
     val message: String? = null,
     val catalog: AndroidReleaseCatalog? = null,
@@ -61,14 +62,14 @@ class AndroidReleaseStateHolder(
         if (!force && mutableState.value.catalog != null) return
         launchAction(
             isBusy = { loading || refreshing },
-            start = { copy(loading = catalog == null, refreshing = catalog != null, error = null) },
-            action = { api.androidReleases() },
-            success = { catalog -> copy(loading = false, refreshing = false, catalog = catalog, error = null) },
+            start = { copy(loading = catalog == null, refreshing = catalog != null, catalogError = null) },
+            action = { api.releases.catalog() },
+            success = { catalog -> copy(loading = false, refreshing = false, catalog = catalog, catalogError = null) },
             failure = { error ->
                 copy(
                     loading = false,
                     refreshing = false,
-                    error = error.message ?: "版本列表加载失败，请稍后重试。",
+                    catalogError = error.message ?: "版本列表加载失败，请稍后重试。",
                 )
             },
         )
@@ -78,7 +79,7 @@ class AndroidReleaseStateHolder(
         launchAction(
             isBusy = { saving || building || catalog?.buildInProgress == true },
             start = { copy(saving = true, error = null, message = null) },
-            action = { api.saveAndroidReleaseDraft(versionName.trim(), notes.trim()) },
+            action = { api.releases.saveDraft(versionName.trim(), notes.trim()) },
             success = { draft ->
                 copy(
                     saving = false,
@@ -102,7 +103,7 @@ class AndroidReleaseStateHolder(
                     mutableState.update { it.copy(building = false) }
                     return@launch
                 }
-                api.dispatchAndroidBuild()
+                api.releases.dispatchBuild()
                 mutableState.update {
                     it.copy(
                         building = false,

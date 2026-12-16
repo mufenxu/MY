@@ -46,7 +46,7 @@ class RegistryImagesStateHolder(
         launchAction(
             isBusy = { loading || refreshing || deleting || pruning },
             start = { copy(loading = catalog == null, refreshing = catalog != null, error = null, message = null) },
-            action = { api.acrImages(refresh = force) },
+            action = { api.registry.images(refresh = force) },
             success = { catalog ->
                 copy(
                     loading = false,
@@ -100,7 +100,7 @@ class RegistryImagesStateHolder(
                     mutableState.update { it.copy(deleting = false) }
                     return@launch
                 }
-                val result = api.deleteAcrImages(tags)
+                val result = api.registry.deleteImages(tags)
                 mutableState.update {
                     it.copy(deleting = false, selected = emptySet(), message = summarizeAcrMutation(result, "删除"))
                 }
@@ -118,7 +118,7 @@ class RegistryImagesStateHolder(
         scope.launch {
             mutableState.update { it.copy(pruning = true, error = null, message = null, plan = null) }
             try {
-                val plan = api.pruneAcrImages(
+                val plan = api.registry.pruneImages(
                     keep = current.keepCount,
                     includeUnknown = current.includeUnknown,
                     dryRun = true,
@@ -147,7 +147,7 @@ class RegistryImagesStateHolder(
                     mutableState.update { it.copy(pruning = false) }
                     return@launch
                 }
-                val result = api.pruneAcrImages(
+                val result = api.registry.pruneImages(
                     keep = current.keepCount,
                     includeUnknown = current.includeUnknown,
                     dryRun = false,

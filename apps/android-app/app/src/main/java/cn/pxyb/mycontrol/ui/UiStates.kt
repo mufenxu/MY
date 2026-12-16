@@ -1,25 +1,12 @@
 package cn.pxyb.mycontrol.ui
 
 import androidx.compose.runtime.Immutable
-import cn.pxyb.mycontrol.assistant.PersonalAssistantSnapshot
-import cn.pxyb.mycontrol.data.AlertPreferences
-import cn.pxyb.mycontrol.data.AppAlertRecord
-import cn.pxyb.mycontrol.data.BackupQuality
-import cn.pxyb.mycontrol.data.Ct8Data
 import cn.pxyb.mycontrol.data.DEFAULT_HIDDEN_HOME_QUICK_ACTIONS
-import cn.pxyb.mycontrol.data.DailyNews
-import cn.pxyb.mycontrol.data.DiagnosticData
-import cn.pxyb.mycontrol.data.ExternalApplication
 import cn.pxyb.mycontrol.data.HomeQuickAction
-import cn.pxyb.mycontrol.data.IncidentInfo
-import cn.pxyb.mycontrol.data.IotData
-import cn.pxyb.mycontrol.data.OverviewData
-import cn.pxyb.mycontrol.data.PlatformTask
 import cn.pxyb.mycontrol.data.PlatformUser
 import cn.pxyb.mycontrol.data.QrLoginTarget
 import cn.pxyb.mycontrol.data.QuickScenePreference
 import cn.pxyb.mycontrol.data.SecurityData
-import cn.pxyb.mycontrol.data.TodoSnapshot
 import cn.pxyb.mycontrol.data.TotpEnrollment
 import cn.pxyb.mycontrol.data.WebLoginLink
 import cn.pxyb.mycontrol.ui.feature.profile.CacheStorageInfo
@@ -74,15 +61,7 @@ data class AppUiState(
     val refreshing: Boolean = false,
     val busyAction: String? = null,
     val actions: ActionUiState = ActionUiState(),
-    val overview: OverviewData? = null,
-    val externalApplications: List<ExternalApplication> = emptyList(),
-    val incidents: List<IncidentInfo> = emptyList(),
-    val tasks: List<PlatformTask> = emptyList(),
     val appUpdate: AppUpdateUiState = AppUpdateUiState(),
-    val backup: BackupQuality? = null,
-    val iot: IotData? = null,
-    val ct8: Ct8Data? = null,
-    val diagnostics: DiagnosticData? = null,
     val security: SecurityData? = null,
     val qrLoginOpen: Boolean = false,
     val qrLoginBusy: Boolean = false,
@@ -106,21 +85,12 @@ data class AppUiState(
     val sectionLoadStates: Map<DataSection, SectionLoadState> = emptyMap(),
     val homeQuickActionOrder: List<HomeQuickAction> = HomeQuickAction.entries,
     val hiddenHomeQuickActions: Set<HomeQuickAction> = DEFAULT_HIDDEN_HOME_QUICK_ACTIONS,
-    val todoSnapshot: TodoSnapshot = TodoSnapshot(),
-    val pendingTodoMutations: Int = 0,
-    val dailyNews: DailyNews? = null,
-    val alerts: List<AppAlertRecord> = emptyList(),
-    val alertPreferences: AlertPreferences = AlertPreferences(),
     val networkHealth: NetworkHealth = NetworkHealth(),
     val cacheStorageInfo: CacheStorageInfo = CacheStorageInfo(),
     val webLoginLink: WebLoginLink? = null,
-    val assistantSnapshot: PersonalAssistantSnapshot? = null,
     val pendingSceneId: String? = null,
     val quickScene: QuickScenePreference? = null,
-) {
-    val activeIncidents: List<IncidentInfo>
-        get() = incidents.filter { it.status != "resolved" }
-}
+)
 
 /**
  * 写入单个分区的加载状态，并同步由分区状态派生的全局字段。

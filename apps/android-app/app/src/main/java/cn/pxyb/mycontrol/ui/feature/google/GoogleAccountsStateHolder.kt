@@ -288,7 +288,7 @@ class GoogleAccountsStateHolder(
                             .onFailure { handleRequestFailure(it) }
                         localAccounts = localResult.getOrDefault(emptyList())
                         localReadError = localResult.exceptionOrNull()
-                        val snapshot = api.googleAccounts()
+                        val snapshot = api.workspace.googleAccounts()
                         val migrationPending = snapshot.accounts.isEmpty() && localAccounts.isNotEmpty()
                         if (!migrationPending) {
                             runCatching { withStore { write(snapshot.accounts) } }
@@ -375,7 +375,7 @@ class GoogleAccountsStateHolder(
                         throw IllegalStateException("服务器暂时不可用，请重新加载邮箱台账后再修改。")
                     }
                     val accounts = transform(mutableState.value.accounts)
-                    val snapshot = api.replaceGoogleAccounts(accounts, mutableState.value.revision)
+                    val snapshot = api.workspace.replaceGoogleAccounts(accounts, mutableState.value.revision)
                     withStore { write(snapshot.accounts) }
                     mutableState.update {
                         it.copy(

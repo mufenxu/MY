@@ -5,8 +5,10 @@ import cn.pxyb.mycontrol.data.CampusCourse
 import cn.pxyb.mycontrol.data.CampusTimetable
 import cn.pxyb.mycontrol.data.isSnoozedAt
 import cn.pxyb.mycontrol.ui.AppUiState
+import cn.pxyb.mycontrol.ui.feature.workspace.PersonalWorkspaceUiState
 import cn.pxyb.mycontrol.ui.DataSection
 import cn.pxyb.mycontrol.ui.feature.campus.CampusDataUiState
+import cn.pxyb.mycontrol.ui.feature.operations.OperationsDataUiState
 import cn.pxyb.mycontrol.util.DateTimeUtils
 import java.time.Instant
 import java.time.LocalDate
@@ -38,6 +40,8 @@ internal fun buildAssistantChatContext(
     today: LocalDate = LocalDate.now(campusZone),
     nowMillis: Long = System.currentTimeMillis(),
     relatedQuestion: String? = null,
+    operations: OperationsDataUiState,
+    personal: PersonalWorkspaceUiState,
 ): AssistantContext {
     val questionText = question.trim().trimEnd('？', '?', '。', '！', '!')
     val creation = newTodo.find(questionText)
@@ -97,8 +101,8 @@ internal fun buildAssistantChatContext(
     }
 
     if (plan || directTodo || text.contains("待办")) {
-        val pending = state.todoSnapshot.tasks.filterNot { it.completed }
-        val loaded = state.todoSnapshot.tasks.isNotEmpty() || state.sectionLoadStates[DataSection.Todos]?.updatedAtMillis != null
+        val pending = personal.todoSnapshot.tasks.filterNot { it.completed }
+        val loaded = personal.todoSnapshot.tasks.isNotEmpty() || state.sectionLoadStates[DataSection.Todos]?.updatedAtMillis != null
         val titles = pending.take(8).map { it.title.take(100) }
         val todoSource = source(DataSection.Todos, "待办", "todos", loaded, titles.joinToString("\n"))
         sources += todoSource
@@ -113,8 +117,8 @@ internal fun buildAssistantChatContext(
     val wantsAlerts = directAlert || listOf("告警", "通知", "未读").any(text::contains) &&
         !listOf("标为已读", "标记已读", "标记为已读", "全部已读").any(questionText::contains)
     if (wantsAlerts) {
-        val unread = state.alerts.filter { !it.read && !it.isSnoozedAt(nowMillis) }
-        val loaded = state.alerts.isNotEmpty() || state.sectionLoadStates[DataSection.Notifications]?.updatedAtMillis != null
+        val unread = personal.alerts.filter { !it.read && !it.isSnoozedAt(nowMillis) }
+        val loaded = personal.alerts.isNotEmpty() || state.sectionLoadStates[DataSection.Notifications]?.updatedAtMillis != null
         val titles = unread.take(6).map { it.title.take(100) }
         val alertSource = source(DataSection.Notifications, "通知中心", "notifications", loaded, titles.joinToString("\n"))
         sources += alertSource
@@ -126,7 +130,7 @@ internal fun buildAssistantChatContext(
         if (directAlert) directReply = if (loaded) "当前有 " + unread.size + " 条未读通知（不含稍后提醒）。" else "通知数据尚未加载。"
     }
     if (listOf("故障", "事件", "运维", "事故").any(text::contains)) {
-        val details = state.activeIncidents.take(6).map { it.severity + " " + it.title.take(85) }
+        val details = operations.activeIncidents.take(6).map { it.severity + " " + it.title.take(85) }
         val loaded = state.sectionLoadStates[DataSection.Incidents]?.updatedAtMillis != null || details.isNotEmpty()
         val incidentSource = source(DataSection.Incidents, "运行事件", "operations", loaded, details.joinToString("\n"))
         sources += incidentSource
@@ -142,7 +146,7 @@ internal fun buildAssistantChatContext(
         if (loaded) data.put("resourceExpiries", details.joinToString("；"))
     }
     if (text.contains("备份") || text.contains("容灾")) {
-        val backup = state.backup
+        val backup = operations.backup
         val backupSource = source(DataSection.Backup, "备份状态", "operations", backup != null)
         sources += backupSource
         data.put("backupStatus", backupSource.status)

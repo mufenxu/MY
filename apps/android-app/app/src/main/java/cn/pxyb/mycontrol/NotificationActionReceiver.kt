@@ -162,13 +162,13 @@ suspend fun flushNotificationMutations(api: PlatformApi, store: PersonalWorkspac
     pending.forEach { mutation ->
         val result = runCatching {
             when (mutation.type) {
-                NotificationMutationType.MarkRead -> api.markAppNotificationRead(mutation.alertId)
-                NotificationMutationType.MarkUnread -> api.markAppNotificationUnread(mutation.alertId)
-                NotificationMutationType.Snooze -> api.snoozeAppNotification(
+                NotificationMutationType.MarkRead -> api.notifications.markRead(mutation.alertId)
+                NotificationMutationType.MarkUnread -> api.notifications.markUnread(mutation.alertId)
+                NotificationMutationType.Snooze -> api.notifications.snooze(
                     mutation.alertId,
                     mutation.snoozedUntilMillis ?: System.currentTimeMillis(),
                 )
-                NotificationMutationType.Archive -> api.archiveAppNotification(mutation.alertId)
+                NotificationMutationType.Archive -> api.notifications.archive(mutation.alertId)
             }
         }
         val error = result.exceptionOrNull()

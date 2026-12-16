@@ -105,7 +105,7 @@ class MediaDownloadStateHolder(
         launchAction(
             isBusy = { parsing },
             start = { copy(parsing = true, error = null, message = null) },
-            action = { api.withRequestMetadata(allowCache = false) { api.parseMediaDownload(input) }.value },
+            action = { api.withRequestMetadata(allowCache = false) { api.workspace.parseMediaDownload(input) }.value },
             success = { target ->
                 copy(
                     target = target,

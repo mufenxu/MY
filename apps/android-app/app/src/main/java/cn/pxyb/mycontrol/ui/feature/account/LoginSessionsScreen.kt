@@ -40,7 +40,6 @@ import cn.pxyb.mycontrol.ui.components.display.AppActionRow
 import cn.pxyb.mycontrol.ui.components.display.AppSectionHeader
 import cn.pxyb.mycontrol.ui.components.display.AppStatusBadge
 import cn.pxyb.mycontrol.ui.components.feedback.AppEmptyState
-import cn.pxyb.mycontrol.ui.components.feedback.AppFeedbackBanner
 import cn.pxyb.mycontrol.ui.components.feedback.GlassShimmerList
 import cn.pxyb.mycontrol.ui.components.layout.AppPanel
 import cn.pxyb.mycontrol.ui.components.layout.AppSubPage
@@ -95,7 +94,6 @@ fun LoginSessionsScreen(
         refreshing = state.refreshing,
         onRefresh = onRefresh,
     ) {
-        state.sectionError?.let { message -> item(key = "sessions-error") { AppFeedbackBanner(message, error = true, onRetry = onRefresh) } }
         item(key = "desktop-login") {
             AppPanel {
                 AppActionRow(
@@ -109,6 +107,8 @@ fun LoginSessionsScreen(
         item(key = "sessions-title") { AppSectionHeader(title = "已登录设备", subtitle = "${visibleSessions.orEmpty().size} 个登录会话") }
         appListState(
             key = "sessions",
+            error = state.sectionError,
+            onRetry = onRefresh,
             initialLoading = security == null && state.refreshing,
             empty = visibleSessions.isNullOrEmpty(),
             loadingContent = { GlassShimmerList(itemCount = 2, itemHeight = 76.dp) },

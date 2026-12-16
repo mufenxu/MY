@@ -74,7 +74,7 @@ class CampusDataStateHolder(
         mutableState.update { it.copy(freeClassrooms = result) }
     }
 
-    suspend fun reloadResourceExpiries() = setResourceExpiries(api.resourceExpiries())
+    suspend fun reloadResourceExpiries() = setResourceExpiries(api.workspace.resourceExpiries())
 
     fun setResourceExpiries(resources: List<ResourceExpiry>) {
         mutableState.update { it.copy(resourceExpiries = resources) }

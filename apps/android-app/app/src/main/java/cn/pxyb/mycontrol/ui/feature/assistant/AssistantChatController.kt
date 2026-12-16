@@ -6,7 +6,9 @@ import cn.pxyb.mycontrol.data.PlatformApi
 import cn.pxyb.mycontrol.data.TodoTask
 import cn.pxyb.mycontrol.data.newTodoTask
 import cn.pxyb.mycontrol.ui.AppUiState
+import cn.pxyb.mycontrol.ui.feature.workspace.PersonalWorkspaceUiState
 import cn.pxyb.mycontrol.ui.feature.campus.CampusDataUiState
+import cn.pxyb.mycontrol.ui.feature.operations.OperationsDataUiState
 import cn.pxyb.mycontrol.ui.feature.notifications.NotificationController
 import cn.pxyb.mycontrol.ui.feature.todos.TodoController
 import cn.pxyb.mycontrol.ui.feature.todos.TodoSaveStatus
@@ -31,6 +33,8 @@ internal class AssistantChatController(
     private val api: PlatformApi,
     private val currentAppState: () -> AppUiState,
     private val currentCampusState: () -> CampusDataUiState,
+    private val currentOperationsState: () -> OperationsDataUiState,
+    private val currentPersonalState: () -> PersonalWorkspaceUiState,
     private val todos: TodoController,
     private val notifications: () -> NotificationController,
     private val forceReauthentication: (String) -> Unit,
@@ -92,7 +96,7 @@ internal class AssistantChatController(
         }
     }
 
-    fun todoTargets(title: String): List<TodoTask> = currentAppState().todoSnapshot.tasks
+    fun todoTargets(title: String): List<TodoTask> = currentPersonalState().todoSnapshot.tasks
         .filter { it.title.trim() == title.trim() }
 
     fun performAction(actionId: String, title: String?, targetId: String?) {
@@ -172,7 +176,10 @@ internal class AssistantChatController(
         }
         replyJob = scope.launch {
             try {
-                val context = buildAssistantChatContext(question, current, currentCampusState(), relatedQuestion = relatedQuestion)
+                val context = buildAssistantChatContext(
+                    question, current, currentCampusState(),
+                    relatedQuestion = relatedQuestion, operations = currentOperationsState(), personal = currentPersonalState(),
+                )
                 val message = if (context.directReply != null) {
                     AssistantChatMessageUi(
                         role = "assistant",

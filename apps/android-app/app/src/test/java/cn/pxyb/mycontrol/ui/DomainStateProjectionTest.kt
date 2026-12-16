@@ -12,6 +12,7 @@ import cn.pxyb.mycontrol.ui.feature.campus.CampusDataUiState
 import cn.pxyb.mycontrol.ui.feature.campus.toFreeClassroomUiState
 import cn.pxyb.mycontrol.ui.feature.google.GoogleAccountsUiState
 import cn.pxyb.mycontrol.ui.feature.google.toGoogleAccountDeskUiState
+import cn.pxyb.mycontrol.ui.feature.workspace.PersonalWorkspaceUiState
 import cn.pxyb.mycontrol.ui.feature.workspace.toTodayUiState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -65,7 +66,7 @@ class DomainStateProjectionTest {
             resourceExpiries = listOf(ResourceExpiry(id = "r1", type = "云服务", name = "云主机", expiresAt = "2026-11-01", advanceNoticeDays = 3)),
         )
 
-        val today = AppUiState().toTodayUiState(campus)
+        val today = AppUiState().toTodayUiState(campus, PersonalWorkspaceUiState())
         val freeClassroom = AppUiState().toFreeClassroomUiState(campus)
 
         assertEquals(campus.timetable, today.timetable)

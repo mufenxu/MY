@@ -23,6 +23,11 @@ class TodoRepository(
     private val mutableState = MutableStateFlow(TodoWorkspace())
     val state = mutableState.asStateFlow()
 
+    // 清空内存快照，让同一账号重登时也能重新发出内容相同的离线待办。
+    internal fun reset() {
+        mutableState.value = TodoWorkspace()
+    }
+
     suspend fun load(): TodoWorkspace = withStore(api.http.currentSession()) {
         publish(readTodoSnapshot(), readPendingTodoMutations())
     }
@@ -54,7 +59,7 @@ class TodoRepository(
         return syncMutex.withLock {
             var local = withStore(session) { publish(readTodoSnapshot(), readPendingTodoMutations()) }
             if (refresh) {
-                val response = api.todos()
+                val response = api.workspace.todos()
                 local = withStore(session) {
                     val current = readTodoSnapshot()
                     val remote = response.takeIf { it.revision >= current.revision } ?: current
@@ -71,12 +76,12 @@ class TodoRepository(
                 }
                 if (sent.isEmpty()) return@withLock withStore(session) { publish(readTodoSnapshot(), emptyList()) }
                 val synced = try {
-                    api.mutateTodos(current.revision, sent)
+                    api.workspace.mutateTodos(current.revision, sent)
                 } catch (error: ApiException) {
                     if (error.code != "TODO_REVISION_CONFLICT") throw error
-                    val latest = api.todos()
+                    val latest = api.workspace.todos()
                     if (api.isOffline()) throw error
-                    api.mutateTodos(latest.revision, sent)
+                    api.workspace.mutateTodos(latest.revision, sent)
                 }
                 local = withStore(session) {
                     // A newer edit of the same task must survive an earlier request's acknowledgement.

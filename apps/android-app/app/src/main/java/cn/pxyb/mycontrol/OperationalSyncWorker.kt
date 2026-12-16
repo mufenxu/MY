@@ -60,17 +60,17 @@ class OperationalSyncWorker(
                 sessionStore.withRequestSession(session) { }
                 // 通知先独立同步，校园等服务暂不可用时仍可投递平台消息。
                 optionalSync { flushNotificationMutations(api, personalStore) }
-                val remoteNotifications = optionalSync { api.allAppNotifications() }
+                val remoteNotifications = optionalSync { api.notifications.listAll() }
                 if (remoteNotifications != null) {
                     val currentById = sessionStore.withRequestSession(session) {
                         personalStore.readAlerts().associateBy { it.id }
                     }
                     remoteNotifications.forEach { remote ->
                         val local = currentById[remote.id] ?: return@forEach
-                        if (local.read && !remote.read) optionalSync { api.markAppNotificationRead(remote.id) }
+                        if (local.read && !remote.read) optionalSync { api.notifications.markRead(remote.id) }
                         val localSnooze = local.snoozedUntil
                         if (localSnooze != null && localSnooze != remote.snoozedUntil) {
-                            optionalSync { api.snoozeAppNotification(remote.id, localSnooze) }
+                            optionalSync { api.notifications.snooze(remote.id, localSnooze) }
                         }
                     }
                     sessionStore.withRequestSession(session) {
@@ -85,7 +85,7 @@ class OperationalSyncWorker(
                 val tasks = optionalSync { api.operations.tasks().tasks }
                 val syncedTodo = optionalSync { TodoRepository(applicationContext, api, sessionStore).sync(refresh = true).snapshot }
                 val timetable = optionalSync { api.campus.campusTimetable() }
-                val resources = optionalSync { api.resourceExpiries() }
+                val resources = optionalSync { api.workspace.resourceExpiries() }
                 sessionStore.withRequestSession(session) {
                     if (incidents != null && tasks != null) alertNotifier.evaluate(incidents = incidents, tasks = tasks)
                     if (syncedTodo != null || timetable != null) {

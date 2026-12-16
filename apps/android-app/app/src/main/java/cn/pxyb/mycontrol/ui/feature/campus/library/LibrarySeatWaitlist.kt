@@ -1,7 +1,6 @@
 package cn.pxyb.mycontrol.ui.feature.campus.library
 
 import cn.pxyb.mycontrol.ui.components.input.AppTextField
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -14,14 +13,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -49,8 +46,7 @@ import cn.pxyb.mycontrol.ui.components.filter.AppFilterChip
 import cn.pxyb.mycontrol.ui.components.dialog.AppConfirmDialog
 import cn.pxyb.mycontrol.ui.components.dialog.AppDialog
 import cn.pxyb.mycontrol.ui.components.display.AppSectionHeader
-import cn.pxyb.mycontrol.ui.components.feedback.AppEmptyState
-import cn.pxyb.mycontrol.ui.components.feedback.AppSkeletonInlineRows
+import cn.pxyb.mycontrol.ui.components.feedback.AppFeedbackBanner
 import cn.pxyb.mycontrol.ui.components.input.AppSelectField
 import cn.pxyb.mycontrol.ui.components.input.AppSelectOption
 import cn.pxyb.mycontrol.ui.components.layout.AppPanel
@@ -77,8 +73,6 @@ internal fun LibrarySeatWaitlistPanel(
     onQueryFloorSeats: (String, String, String, Int, Int) -> Unit,
     onClearFeedback: () -> Unit,
     onCreateWaitlist: (LibrarySeatWaitlistRequest) -> Unit,
-    onSetWaitlistEnabled: (String, Boolean) -> Unit,
-    onDeleteWaitlist: (String) -> Unit,
 ) {
     var venueMenuOpen by remember { mutableStateOf(false) }
     var floorMenuOpen by remember { mutableStateOf(false) }
@@ -312,32 +306,6 @@ internal fun LibrarySeatWaitlistPanel(
                     color = MaterialTheme.colorScheme.error,
                 )
             }
-            AppSectionHeader(title = "我的候补任务", subtitle = "开启后由服务端持续监听，成功即自动结束")
-            when {
-                state.waitlistsLoading && state.waitlists.isEmpty() -> AppSkeletonInlineRows(
-                    rowCount = 2,
-                    leadingSize = 30.dp,
-                    lineWidths = listOf(0.32f, 0.58f),
-                )
-                state.waitlists.isEmpty() -> AppEmptyState(
-                    "暂无候补任务",
-                    detail = "选好日期、时段与座位范围后点击上方按钮开启监听。",
-                )
-                else -> {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        state.waitlists.forEach { task ->
-                            WaitlistTaskCard(
-                                task = task,
-                                busy = state.waitlistSaving,
-                                deleting = state.waitlistDeletingId == task.id,
-                                onStop = { onSetWaitlistEnabled(task.id, false) },
-                                onResume = { onSetWaitlistEnabled(task.id, true) },
-                                onDelete = { onDeleteWaitlist(task.id) },
-                            )
-                        }
-                    }
-                }
-            }
         }
     }
 
@@ -400,6 +368,8 @@ internal fun LibrarySeatWaitlistPanel(
             ) {
                 if (floorSeatsLoading) {
                     LibrarySeatGridSkeleton(columns = 5, rows = 2, cellHeight = 34.dp)
+                } else if (state.floorSeatsError != null) {
+                    AppFeedbackBanner(state.floorSeatsError, error = true, onRetry = ::openSeatDialog)
                 } else {
                     Text(
                         text = "共 45 个座位 · 当前空闲 ${floorSeats.count { it.seat.isFree && it.seat.label.toIntOrNull() in 1..45 }} 个",
@@ -435,7 +405,7 @@ internal fun LibrarySeatWaitlistPanel(
 }
 
 @Composable
-private fun WaitlistTaskCard(
+internal fun WaitlistTaskCard(
     task: LibrarySeatWaitlistTask,
     busy: Boolean,
     deleting: Boolean,
@@ -448,15 +418,10 @@ private fun WaitlistTaskCard(
     var confirmResume by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var confirmStop by remember { mutableStateOf(false) }
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
+    AppPanel {
         Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp),
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),

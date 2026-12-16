@@ -2,13 +2,16 @@ package cn.pxyb.mycontrol.ui.feature.search
 
 import androidx.compose.runtime.Immutable
 import cn.pxyb.mycontrol.data.CampusWaterValve
-import cn.pxyb.mycontrol.data.DailyNews
+import cn.pxyb.mycontrol.data.IotData
 import cn.pxyb.mycontrol.data.ExternalApplication
 import cn.pxyb.mycontrol.data.GoogleAccountRecord
 import cn.pxyb.mycontrol.data.TodoTask
 import cn.pxyb.mycontrol.ui.AppUiState
+import cn.pxyb.mycontrol.ui.feature.workspace.PersonalWorkspaceUiState
 import cn.pxyb.mycontrol.ui.DataSection
 import cn.pxyb.mycontrol.ui.feature.campus.CampusDataUiState
+import cn.pxyb.mycontrol.ui.feature.operations.OperationsDataUiState
+import cn.pxyb.mycontrol.ui.feature.overview.WorkspaceDataUiState
 import cn.pxyb.mycontrol.ui.isRefreshing
 import cn.pxyb.mycontrol.ui.navigation.AppRoute
 import cn.pxyb.mycontrol.ui.sectionError
@@ -74,8 +77,12 @@ internal val featureSearchItems = listOf(
 )
 
 internal fun AppUiState.toGlobalSearchUiState(
-    googleAccounts: List<GoogleAccountRecord> = emptyList(),
-    campus: CampusDataUiState = CampusDataUiState(),
+    googleAccounts: List<GoogleAccountRecord>,
+    campus: CampusDataUiState,
+    workspace: WorkspaceDataUiState,
+    operations: OperationsDataUiState,
+    iot: IotData?,
+    personal: PersonalWorkspaceUiState,
 ) = GlobalSearchUiState(
     refreshing = isRefreshing(
         DataSection.Overview,
@@ -101,7 +108,7 @@ internal fun AppUiState.toGlobalSearchUiState(
     ),
     items = buildList {
         addAll(featureSearchItems)
-        externalApplications.filter(ExternalApplication::enabled).forEach { application ->
+        workspace.externalApplications.filter(ExternalApplication::enabled).forEach { application ->
             add(
                 GlobalSearchItem(
                     id = "application:${application.id}",
@@ -115,7 +122,7 @@ internal fun AppUiState.toGlobalSearchUiState(
                 ),
             )
         }
-        overview?.services.orEmpty().forEach { service ->
+        operations.overview?.services.orEmpty().forEach { service ->
             add(
                 GlobalSearchItem(
                     id = "service:${service.id}",
@@ -127,7 +134,7 @@ internal fun AppUiState.toGlobalSearchUiState(
                 ),
             )
         }
-        incidents.forEach { incident ->
+        operations.incidents.forEach { incident ->
             add(
                 GlobalSearchItem(
                     id = "incident:${incident.id}",
@@ -139,7 +146,7 @@ internal fun AppUiState.toGlobalSearchUiState(
                 ),
             )
         }
-        tasks.forEach { task ->
+        operations.tasks.forEach { task ->
             add(
                 GlobalSearchItem(
                     id = "platform-task:${task.id}",
@@ -151,7 +158,7 @@ internal fun AppUiState.toGlobalSearchUiState(
                 ),
             )
         }
-        alerts.filter { it.origin == "remote" }.forEach { alert ->
+        personal.alerts.filter { it.origin == "remote" }.forEach { alert ->
             add(
                 GlobalSearchItem(
                     id = "notification:${alert.id}",
@@ -163,7 +170,7 @@ internal fun AppUiState.toGlobalSearchUiState(
                 ),
             )
         }
-        todoSnapshot.tasks.forEach { task -> add(todoSearchItem(task)) }
+        personal.todoSnapshot.tasks.forEach { task -> add(todoSearchItem(task)) }
         campus.resourceExpiries.forEach { resource ->
             add(
                 GlobalSearchItem(

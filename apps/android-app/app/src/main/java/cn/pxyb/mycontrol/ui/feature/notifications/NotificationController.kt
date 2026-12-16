@@ -9,10 +9,10 @@ import cn.pxyb.mycontrol.data.AppNotificationPreference
 import cn.pxyb.mycontrol.data.PersonalWorkspaceStore
 import cn.pxyb.mycontrol.data.PlatformApi
 import cn.pxyb.mycontrol.data.SessionStore
-import cn.pxyb.mycontrol.data.mergeHydratedAlerts
 import cn.pxyb.mycontrol.data.mergeRemoteAlerts
 import cn.pxyb.mycontrol.flushNotificationMutations
 import cn.pxyb.mycontrol.ui.AppUiState
+import cn.pxyb.mycontrol.ui.feature.workspace.PersonalWorkspaceStateHolder
 import cn.pxyb.mycontrol.ui.state.handleFeatureRequestFailure
 import java.time.Instant
 import java.time.ZoneId
@@ -31,7 +31,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-class NotificationController(
+internal class NotificationController(
     private val application: Application,
     parentScope: CoroutineScope,
     private val api: PlatformApi,
@@ -39,6 +39,7 @@ class NotificationController(
     private val store: PersonalWorkspaceStore,
     private val notifier: AlertNotifier,
     private val appState: MutableStateFlow<AppUiState>,
+    private val personal: PersonalWorkspaceStateHolder,
     private val onSessionExpired: (String) -> Unit,
     private val onSync: () -> Unit,
 ) {
@@ -63,22 +64,22 @@ class NotificationController(
     }
 
     fun markRead(id: String) {
-        val record = appState.value.alerts.firstOrNull { it.id == id }
+        val record = personal.state.value.alerts.firstOrNull { it.id == id }
         updateAlerts { alerts -> alerts.map { if (it.id == id) it.copy(read = true) else it } }
-        if (record?.origin == "remote") launch { request { api.markAppNotificationRead(id) } }
+        if (record?.origin == "remote") launch { request { api.notifications.markRead(id) } }
     }
 
     fun markAllRead(onResult: ((String?) -> Unit)? = null) {
         if (onResult != null) {
             launch {
                 try {
-                    val unread = appState.value.alerts.filterNot(AppAlertRecord::read)
-                    api.markAllAppNotificationsRead()
+                    val unread = personal.state.value.alerts.filterNot(AppAlertRecord::read)
+                    api.notifications.markAllRead()
                     val ids = unread.mapTo(mutableSetOf(), AppAlertRecord::id)
-                    val alerts = appState.value.alerts.map { if (it.id in ids) it.copy(read = true) else it }
+                    val alerts = personal.state.value.alerts.map { if (it.id in ids) it.copy(read = true) else it }
                     withStore { writeAlerts(alerts) }
-                    appState.update { state ->
-                        state.copy(alerts = state.alerts.map { if (it.id in ids) it.copy(read = true) else it })
+                    personal.updateAlerts { current ->
+                        current.map { if (it.id in ids) it.copy(read = true) else it }
                     }
                     onResult(null)
                 } catch (error: Exception) {
@@ -89,37 +90,37 @@ class NotificationController(
             }
             return
         }
-        val hasUnreadRemote = appState.value.alerts.any { it.origin == "remote" && !it.read }
+        val hasUnreadRemote = personal.state.value.alerts.any { it.origin == "remote" && !it.read }
         updateAlerts { alerts -> alerts.map { it.copy(read = true) } }
-        if (hasUnreadRemote) launch { request { api.markAllAppNotificationsRead() } }
+        if (hasUnreadRemote) launch { request { api.notifications.markAllRead() } }
     }
 
     fun clearRead() {
-        val hasReadRemote = appState.value.alerts.any { it.origin == "remote" && it.read }
+        val hasReadRemote = personal.state.value.alerts.any { it.origin == "remote" && it.read }
         updateAlerts { alerts -> alerts.filterNot(AppAlertRecord::read) }
-        if (hasReadRemote) launch { request { api.clearReadAppNotifications() }.onSuccess { onSync() } }
+        if (hasReadRemote) launch { request { api.notifications.clearRead() }.onSuccess { onSync() } }
     }
 
     fun archive(id: String) {
-        val record = appState.value.alerts.firstOrNull { it.id == id } ?: return
+        val record = personal.state.value.alerts.firstOrNull { it.id == id } ?: return
         updateAlerts { alerts -> alerts.filterNot { it.id == id } }
-        if (record.origin == "remote") launch { request { api.archiveAppNotification(id) }.onFailure { onSync() } }
+        if (record.origin == "remote") launch { request { api.notifications.archive(id) }.onFailure { onSync() } }
     }
 
     fun snooze(id: String, durationMillis: Long) {
-        val record = appState.value.alerts.firstOrNull { it.id == id }
+        val record = personal.state.value.alerts.firstOrNull { it.id == id }
         val snoozedUntil = System.currentTimeMillis() + durationMillis
         updateAlerts { alerts -> alerts.map { if (it.id == id) it.copy(snoozedUntil = snoozedUntil) else it } }
-        if (record?.origin == "remote") launch { request { api.snoozeAppNotification(id, snoozedUntil) } }
+        if (record?.origin == "remote") launch { request { api.notifications.snooze(id, snoozedUntil) } }
         SnoozedAlertScheduler.schedule(application, appState.value.user?.username, id, durationMillis)
     }
 
     /** 把提醒恢复为未读并取消稍后：稍后状态一并清除，保证它重新回到未读列表。 */
     fun restoreUnread(id: String) {
-        val record = appState.value.alerts.firstOrNull { it.id == id } ?: return
+        val record = personal.state.value.alerts.firstOrNull { it.id == id } ?: return
         updateAlerts { alerts -> alerts.map { if (it.id == id) it.copy(read = false, snoozedUntil = null) else it } }
         SnoozedAlertScheduler.cancelOne(application, appState.value.user?.username, id)
-        if (record.origin == "remote") launch { request { api.markAppNotificationUnread(id) } }
+        if (record.origin == "remote") launch { request { api.notifications.markUnread(id) } }
     }
 
     fun updateAlertPreferences(preferences: AlertPreferences, onComplete: (String?) -> Unit = {}) {
@@ -135,7 +136,7 @@ class NotificationController(
                     if (previous.quietHoursEnabled != preferences.quietHoursEnabled ||
                         previous.quietStartHour != preferences.quietStartHour || previous.quietEndHour != preferences.quietEndHour
                     ) {
-                        api.saveAppNotificationPreference(
+                        api.notifications.savePreference(
                             AppNotificationPreference(
                                 quietHoursEnabled = preferences.quietHoursEnabled,
                                 quietStartHour = preferences.quietStartHour,
@@ -155,7 +156,8 @@ class NotificationController(
                     withStore {
                         writeAlertPreferences(saved)
                     }
-                    appState.update { it.copy(alertPreferences = saved, error = null, message = "提醒设置已保存。") }
+                    personal.updatePreferences(saved)
+                    appState.update { it.copy(error = null, message = "提醒设置已保存。") }
                 }
                 onComplete(null)
             } catch (error: Exception) {
@@ -171,7 +173,7 @@ class NotificationController(
     fun reloadLocal() = launch {
         preferenceMutex.withLock {
             val (alerts, preferences) = withStore { readAlerts() to readAlertPreferences() }
-            appState.update { it.copy(alerts = mergeHydratedAlerts(alerts, it.alerts), alertPreferences = preferences) }
+            personal.mergeStored(alerts, preferences)
         }
         onSync()
     }
@@ -179,15 +181,15 @@ class NotificationController(
     suspend fun sync() {
         flushNotificationMutations(api, store)
         val registrationError = if (!deviceRegistered) {
-            request { api.registerAppDevice(withContext(Dispatchers.IO) { installationId }) }
+            request { api.notifications.registerDevice(withContext(Dispatchers.IO) { installationId }) }
                 .onSuccess { deviceRegistered = true }
                 .exceptionOrNull()
         } else null
         val remoteItems = supervisorScope {
-            val notifications = async { api.allAppNotifications() }
+            val notifications = async { api.notifications.listAll() }
             val preference = async {
                 preferenceMutex.withLock {
-                    request { api.withRequestMetadata(allowCache = false) { api.appNotificationPreference() }.value }.getOrNull()?.let { remote ->
+                    request { api.withRequestMetadata(allowCache = false) { api.notifications.preference() }.value }.getOrNull()?.let { remote ->
                         val merged = withStore {
                             readAlertPreferences().copy(
                                 quietHoursEnabled = remote.quietHoursEnabled,
@@ -195,7 +197,7 @@ class NotificationController(
                                 quietEndHour = remote.quietEndHour.coerceIn(0, 23),
                             ).also { writeAlertPreferences(it) }
                         }
-                        appState.update { it.copy(alertPreferences = merged) }
+                        personal.updatePreferences(merged)
                     }
                     // 课前提醒提前量以服务端为准（网页端也能改）。通知每 90 秒同步一次，这里单独限流。
                     val now = System.currentTimeMillis()
@@ -205,35 +207,35 @@ class NotificationController(
                             val merged = withStore {
                                 readAlertPreferences().copy(courseReminderMinutes = remote.leadMinutes).also { writeAlertPreferences(it) }
                             }
-                            appState.update { it.copy(alertPreferences = merged) }
+                            personal.updatePreferences(merged)
                         }
                     }
                 }
             }
             notifications.await().also { preference.await() }
         }
-        val currentAlerts = appState.value.alerts
+        val currentAlerts = personal.state.value.alerts
         val currentById = currentAlerts.associateBy(AppAlertRecord::id)
         remoteItems.forEach { remote ->
             val local = currentById[remote.id] ?: return@forEach
-            if (local.read && !remote.read) request { api.markAppNotificationRead(remote.id) }
+            if (local.read && !remote.read) request { api.notifications.markRead(remote.id) }
             val localSnooze = local.snoozedUntil
             if (localSnooze != null && localSnooze != remote.snoozedUntil) {
-                request { api.snoozeAppNotification(remote.id, localSnooze) }
+                request { api.notifications.snooze(remote.id, localSnooze) }
             }
         }
-        val merged = mergeRemoteAlerts(appState.value.alerts, remoteItems)
+        val merged = mergeRemoteAlerts(personal.state.value.alerts, remoteItems)
         withStore {
             writeAlerts(merged)
             notifier.evaluateRemote(merged)
         }
-        appState.update { it.copy(alerts = merged) }
+        personal.updateAlerts { merged }
         registrationError?.let { throw it }
     }
 
     private fun updateAlerts(transform: (List<AppAlertRecord>) -> List<AppAlertRecord>) {
-        val alerts = transform(appState.value.alerts)
-        appState.update { it.copy(alerts = alerts) }
+        val alerts = transform(personal.state.value.alerts)
+        personal.updateAlerts { alerts }
         launch { withStore { writeAlerts(alerts) } }
     }
 

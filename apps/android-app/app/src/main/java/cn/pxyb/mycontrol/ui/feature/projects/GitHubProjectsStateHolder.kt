@@ -28,6 +28,9 @@ data class GitHubProjectsUiState(
     val releases: List<GitHubReleaseRecord> = emptyList(),
     val releasesLoaded: Boolean = false,
     val releasesRepoFullName: String? = null,
+    val repositoriesError: String? = null,
+    val profileError: String? = null,
+    val releasesError: String? = null,
     val visibilityBusy: Boolean = false,
     val releasesBusy: Boolean = false,
 )
@@ -42,6 +45,7 @@ internal fun GitHubProjectsUiState.switchingReleasesTo(fullName: String): GitHub
     releases = if (releasesRepoFullName == fullName) releases else emptyList(),
     releasesLoaded = false,
     releasesRepoFullName = fullName,
+    releasesError = null,
 )
 
 class GitHubProjectsStateHolder(
@@ -63,7 +67,8 @@ class GitHubProjectsStateHolder(
     fun loadRepositories() {
         if (!canRequest() || repositoriesJob?.isActive == true) return
         repositoriesJob = scope.launch {
-            runCatching { api.githubRepositories() }
+            mutableState.update { it.copy(repositoriesError = null, repositoriesLoaded = false) }
+            runCatching { api.github.repositories() }
                 .onSuccess { repositories ->
                     mutableState.update {
                         it.copy(repositories = repositories, repositoriesLoaded = true)
@@ -71,8 +76,7 @@ class GitHubProjectsStateHolder(
                 }
                 .onFailure { error ->
                     handleRequestFailure(error)
-                    onError(error.message ?: "GitHub 仓库加载失败。")
-                    mutableState.update { it.copy(repositoriesLoaded = true) }
+                    mutableState.update { it.copy(repositoriesError = error.message ?: "GitHub 仓库加载失败。") }
                 }
         }
     }
@@ -80,20 +84,19 @@ class GitHubProjectsStateHolder(
     fun loadProfile() {
         if (!canRequest() || profileJob?.isActive == true) return
         profileJob = scope.launch {
-            runCatching { api.githubProfile() }
+            mutableState.update { it.copy(profileError = null, profileLoaded = false) }
+            runCatching { api.github.profile() }
                 .onSuccess { profile ->
                     mutableState.update { it.copy(profile = profile, profileLoaded = true) }
                 }
                 .onFailure { error ->
                     handleRequestFailure(error)
-                    onError(error.message ?: "GitHub 账号资料加载失败。")
-                    mutableState.update { it.copy(profileLoaded = true) }
+                    mutableState.update { it.copy(profileError = error.message ?: "GitHub 账号资料加载失败。") }
                 }
         }
     }
 
     fun refresh() {
-        onError(null)
         loadProfile()
         loadRepositories()
     }
@@ -107,9 +110,8 @@ class GitHubProjectsStateHolder(
         val fullName = "$owner/$repo"
         releasesJob?.cancel()
         releasesJob = scope.launch {
-            onError(null)
             mutableState.update { it.switchingReleasesTo(fullName) }
-            runCatching { api.githubReleases(owner, repo) }
+            runCatching { api.github.releases(owner, repo) }
                 .onSuccess { releases ->
                     mutableState.update {
                         it.copy(
@@ -121,8 +123,7 @@ class GitHubProjectsStateHolder(
                 }
                 .onFailure { error ->
                     handleRequestFailure(error)
-                    onError(error.message ?: "GitHub Releases 加载失败。")
-                    mutableState.update { it.copy(releasesLoaded = true) }
+                    mutableState.update { it.copy(releasesError = error.message ?: "GitHub 发布记录加载失败。") }
                 }
         }
     }
@@ -144,12 +145,9 @@ class GitHubProjectsStateHolder(
             try {
                 val confirmed = confirmationMutex.withLock { confirmation() }
                 if (!confirmed) return@launch
-                api.updateGitHubVisibility(owner, repo, visibility)
-                val repositories = api.githubRepositories()
-                mutableState.update {
-                    it.copy(repositories = repositories, repositoriesLoaded = true)
-                }
+                api.github.updateVisibility(owner, repo, visibility)
                 onMessage("仓库可见性已更新。")
+                loadRepositories()
             } catch (error: Throwable) {
                 handleRequestFailure(error)
                 onError(error.message ?: "操作失败，请稍后重试。")
@@ -180,7 +178,7 @@ class GitHubProjectsStateHolder(
             try {
                 val confirmed = confirmationMutex.withLock { confirmation() }
                 if (!confirmed) return@launch
-                api.createGitHubRelease(owner, repo, tag, name, body, draft, prerelease)
+                api.github.createRelease(owner, repo, tag, name, body, draft, prerelease)
                 mutableState.update { it.copy(releasesBusy = false) }
                 onMessage("Release 已创建。")
                 loadReleases(owner, repo)

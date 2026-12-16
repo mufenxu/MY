@@ -23,6 +23,7 @@ data class LibrarySeatQuery(
     val floorId: String? = null,
     val power: Boolean = false,
     val window: Boolean = false,
+    val floorMap: Boolean = false,
 )
 
 enum class LibrarySeatUsageAction { CheckIn, Leave, Stop, Cancel }
@@ -71,11 +72,24 @@ data class LibrarySeatUiState(
     val selectedFloorId: String? = null,
     val selectedAreaId: String? = null,
     val selectedSeatId: String? = null,
+    val overviewError: String? = null,
+    val areasError: String? = null,
+    val seatsError: String? = null,
+    val floorSeatsError: String? = null,
+    val reservationsError: String? = null,
+    val currentUseError: String? = null,
+    val historyError: String? = null,
+    val historyRetryMore: Boolean = false,
+    val breachesError: String? = null,
+    val breachesRetryMore: Boolean = false,
+    val doorLogsError: String? = null,
+    val makeLifeError: String? = null,
+    val waitlistsError: String? = null,
     val error: String? = null,
     val message: String? = null,
 ) {
     val venues: List<LibrarySeatVenue> get() = overview.venues
     val dates: List<String> get() = overview.dates
     val refreshing: Boolean get() = overviewLoading || areasLoading || seatsLoading || floorSeatsLoading || submitLoading ||
-        reservationsLoading || historyReservationsLoading || currentUseLoading
+        reservationsLoading || historyReservationsLoading || currentUseLoading || breachesLoading || doorLogsLoading || waitlistsLoading
 }

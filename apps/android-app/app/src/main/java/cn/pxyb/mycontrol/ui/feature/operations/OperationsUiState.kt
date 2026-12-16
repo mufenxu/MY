@@ -10,6 +10,7 @@ import cn.pxyb.mycontrol.data.PlatformUser
 import cn.pxyb.mycontrol.data.ResourceExpiry
 import cn.pxyb.mycontrol.data.activeUnreadCount
 import cn.pxyb.mycontrol.ui.AppUiState
+import cn.pxyb.mycontrol.ui.feature.workspace.PersonalWorkspaceUiState
 import cn.pxyb.mycontrol.ui.DataSection
 import cn.pxyb.mycontrol.ui.feature.campus.CampusDataUiState
 import cn.pxyb.mycontrol.ui.feature.profile.NetworkHealth
@@ -36,18 +37,21 @@ data class OperationsUiState(
 
 internal fun AppUiState.toOperationsUiState(
     campus: CampusDataUiState,
+    operations: OperationsDataUiState,
+    iot: IotData?,
+    personal: PersonalWorkspaceUiState,
 ) = OperationsUiState(
     refreshing = isRefreshing(DataSection.Overview, DataSection.Incidents, DataSection.Backup, DataSection.Iot, DataSection.Resources),
     sectionError = sectionError(DataSection.Overview, DataSection.Incidents, DataSection.Backup, DataSection.Iot, DataSection.Resources),
     busyActions = actions.running.filter { actionResources(it).any(setOf("incidents", "backup", "diagnostics")::contains) }.toSet(),
     user = user,
-    overview = overview,
-    incidents = incidents,
+    overview = operations.overview,
+    incidents = operations.incidents,
     iot = iot,
     resourceExpiries = campus.resourceExpiries,
-    unreadAlerts = alerts.activeUnreadCount(),
-    backup = backup,
-    diagnostics = diagnostics,
+    unreadAlerts = personal.alerts.activeUnreadCount(),
+    backup = operations.backup,
+    diagnostics = operations.diagnostics,
     networkHealth = networkHealth,
     resourcesAvailable = campus.resourceExpiries.isNotEmpty() || sectionLoadStates[DataSection.Resources]?.let {
         it.updatedAtMillis != null || it.fromCache

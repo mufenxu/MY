@@ -1,5 +1,12 @@
 # Android App 工作与设计规范 (2026 升级版)
 
+| 查阅主题 | 对应章节 |
+| --- | --- |
+| UI 设计 | §1–6 页面、视觉、无障碍、动效和按钮，§10 公共组件 |
+| 交互与容错 | §7 加载、错误恢复、反馈和长列表 |
+| 架构与数据 | §8–9 隐私、会话、状态归属、依赖组装和网络请求 |
+| 工程验证 | §11–13 设计检查、设备回归和本机验证 |
+
 ## 1. 页面安全区与脚手架
 
 - **系统安全区由外壳统一管理**：认证后的页面统一由 `AuthenticatedShell` 处理 `WindowInsets.safeDrawing`；页面内部**严禁再次调用 `statusBarsPadding()`**，避免产生双重顶部空白。
@@ -57,7 +64,7 @@
   - 微交互（图标缩放、指示器、高亮切换）：`MotionTokens.DurationShort` (160ms)；
   - 组件与卡片过渡展开：`MotionTokens.DurationMedium` (240ms)；
   - 页面级转场与弹窗展开：`MotionTokens.DurationLong` (320ms)；加载微光、设备状态旋转和呼吸分别使用 `DurationShimmer`、`DurationStatusRotation`、`DurationStatusPulse`。验证码倒计时等业务时钟保留真实时间，不套用装饰动效时长；
-  - 已选定“轻抬入场”：按下使用 `MotionTokens.pressTween()`（75ms），松开使用 `releaseTween()`（140ms）；共享按压最多缩小 0.5% 并下压 1dp，不回弹。主标签使用 `tabTween()`（180ms）交叠淡化，导航指示器使用 `navigationTween()`（200ms）；二级页面进入使用 `standardTween()`（240ms）轻抬 14dp，退出使用 `exitTween()`（150ms）轻移 6dp，返回时方向相反，不缩放整页。开关位移使用 `exitTween()`，展开与弹层仍使用无过冲的 `softSpring()` / `sheetSpring()`。
+  - 已选定“轻抬入场”：按下使用 `MotionTokens.pressTween()`（75ms），松开使用 `releaseTween()`（140ms）；`pressFeedback` 默认采用 `MotionTokens.PressedScale`（0.995）并下移 1dp，启用减少动效时跳过。胶囊按钮使用 §6 的专用缩放值。主标签使用 `tabTween()`（180ms）交叠淡化，导航指示器使用 `navigationTween()`（200ms）；二级页面进入使用 `standardTween()`（240ms）轻抬 14dp，退出使用 `exitTween()`（150ms）轻移 6dp，返回时方向相反，不缩放整页。开关位移使用 `exitTween()`，展开与弹层仍使用无过冲的 `softSpring()` / `sheetSpring()`。
 - **触觉微反馈 (`AppHaptics`)**：
   - 底部导航 Tab 切换、`AppSwitch` 开关切换、分段选择：触发 `AppHaptics.tick(haptics)`；
   - `PullToRefresh` 下拉刷新超过临界刻度：触发 `AppHaptics.refreshSnap(haptics)`；
@@ -86,9 +93,9 @@
   1. **主行动按钮 (`AppButton`)**：
      - **视觉形态**：全圆角胶囊 `RoundedCornerShape(50)`，最小高度 `48.dp`；
      - **实色表面**：以 `colorScheme.primary` 为基色；浅色为蓝底白字，深色为浅蓝底深字，文字取 `onPrimary`；
-     - **层次（2026-12-12 定稿「柔光平面」，替换 12-06 的「柔光立体」）**：纵向微渐变（顶部略亮、底部极浅压暗）+ 1dp 顶部受光细线 + 1dp 中性投影（浅色取主题前景色低透明度，深色取纯黑）。**没有底部暗边，也不用品牌色做柔影**——卡片是零阴影实色，按钮带彩色光晕就会浮在卡片之上，所以影必须中性且只有 1dp。按下时投影收拢至 0、受光同步减弱，并缩至 0.985。全部由 `AppButtons.kt` 私有的 `appButtonFinish` 统一绘制，业务页面不要另写一套；
+     - **表面层次**：`AppButtons.kt` 的 `appButtonFinish` 统一绘制纵向微渐变、1dp 顶部受光细线和 1dp 中性投影。按下时顶部受光减弱，投影随按钮整体缩放，保持原有高度。业务页面不要另加底部暗边或彩色投影。
      - **纯净原则（坚决不泛白）**：仍然**禁止**在按钮表面叠加覆盖大面积的半透明白色高光雾层；受光只允许是 `appButtonFinish` 画的那条 1dp 顶部细线，蓝白文字对比必须锋利纯正；
-     - **交互触觉**：内置 `pressFeedback` 轻微下压（最多 0.995 缩放 + 1dp 下移），松开平滑恢复，保留 `AppHaptics.tick` 微震动；
+     - **交互触觉**：三级胶囊按钮共用 `AppPillButton`，按下时按 `AppButtonPressedScale` 缩至 0.985 并下移 1dp，松开平滑恢复。主、次按钮使用 `AppHaptics.tick`，危险按钮使用 `AppHaptics.heavy`。
      - **状态集成**：直接支持 `loading = true` 与 `icon`；加载时保留操作文字、显示小进度图标并禁用重复提交，预留图标宽度保持尺寸一致，同时提供“处理中”的读屏状态。无需外层手写 `CircularProgressIndicator` 样板代码。
   2. **次要行动按钮 (`AppSecondaryButton`)**：
      - 采用全圆角胶囊、中性 `surfaceContainerHigh` 微渐变底色（顶部略亮），配 1dp 顶部受光、1dp 内侧发丝描边和 1dp 中性影，不加彩色渐变边框，用于“取消”、“查看说明”、“返回查询”、“写入 NFC”等次要操作，清爽通透，绝不发灰泛白。
@@ -122,8 +129,10 @@
 - **骨架屏优先原则**：
   - 页面初次加载或长列表异步拉取时，严禁使用突兀的居中大菊花。应采用 `GlassShimmerList` 预占位，数据到达后自然渲染；
   - 微光动画必须使用 `Modifier.glassShimmer(dark)`，渐变光斑自适应深浅色，禁止生硬刺眼的白光。
-- **就地一键重试 (Inline Retry)**：
-  - 异步请求失败时，`AppFeedbackBanner(message, error = true, onRetry = { ... })`（位于 `ui/components/feedback/AppFeedbackBanner.kt`，注意符号名带 `App` 前缀）必须尽可能传入重试操作，允许用户就地重新发起请求，严禁迫使用户只能退出重进或整页下拉。
+- **列表状态与就地重试**：
+  - 列表优先用 `LazyListScope.appListState`。首次加载显示骨架，首次查询失败显示 `AppErrorState`，只有成功且无记录时才显示空态。刷新失败保留已有内容，用 `AppFeedbackBanner` 提示并提供重试。
+  - 并发查询各自维护加载和错误状态。重试只重新读取失败的分区，沿用当前筛选条件和失败页码。切换账号、仓库或查询条件后清除不匹配的旧结果与错误。
+  - 根据接口状态和错误码区分平台会话失效、学校账号需登录及普通查询失败，禁止匹配错误文案。预约、取消、删除和发起构建等操作失败后由用户确认是否再次提交，不绑定查询重试。
 
 - **反馈类型与持续时间**：
   - `Success` 表示已完成的操作，默认 4 秒后关闭，并采用系统无障碍建议的停留时间；
@@ -135,7 +144,7 @@
   - 业务页面要弹一次性短提示时用 `LocalAppFeedback.current.show(message, error)`，由外壳统一展示；**禁止在 `ui/feature`、`ui/components` 里直接调用系统 `Toast.makeText`**（`check:android-design` 的 `toast` 规则会拦截）。Activity 层（NFC 写入、内置浏览器）不在 Compose 外壳内，仍可使用系统 Toast。
 - **可撤销的移除操作**：通知归档与待办删除都先在界面隐藏，底部出现带「撤销」的成功横幅，5 秒后或离开页面时才真正提交。待办删除因此不再弹确认框；新增同类"误触可恢复"的移除操作沿用这一模式，不可恢复的操作仍走 `AppConfirmDialog`。
 - **系统通知分组**：`AlertNotifier` 按渠道分组，同一渠道有两条及以上时补发只含条数的摘要通知（不带正文、不重复响铃）；应用自行取消子通知后要调用 `cancelEmptyNotificationGroupSummaries` 收走空摘要。
-- **长列表**：可增长的记录列表接入页面 `LazyListScope`，不要把整个记录集合放进单个 `item` 的 `Column`；保留加载、空状态和稳定的项目标识。
+- **长列表**：记录和候补任务按项接入页面 `LazyListScope`，多列阅览区和座位用 `appGridItems` 按行加载，并提供稳定的业务标识。需要保留空间位置的固定座位图沿用专用布局。
 
 ## 8. 隐私安全与系统集成 (Security & System)
 
@@ -158,16 +167,19 @@
 - **筛选标签**：统一用 `ui/components/filter/AppFilterChip`，不要在页面里裸写 Material 3 原生 `FilterChip`。
 - **严禁页面内部重复调用 `statusBarsPadding()`**。
 - **严禁混用状态跳转与路由栈**：二级路由必须登记在 `parentTabForSubScreen`。
-- **领域状态必须自带 StateHolder**：`AppUiState` 只保留跨界面共享的会话与导航字段；单一业务域的数据、加载标记与忙碌标记放进 `ui/feature/<域>/` 下继承 `FeatureStateHolder` 的状态类，界面订阅该域的 `xxxState`，不要从大状态里读平铺字段。新增或迁移领域时照 `GitHubProjectsStateHolder` 的写法：私有 `mutableState`、`loadXxx()` 带 `canRequest` 守卫、失败经 `handleRequestFailure` 触发会话失效、`clearPendingState` 复位忙碌标记。领域状态搬出 `AppUiState` 后，界面投影改为显式接收该域状态（`toXxxUiState(domain: XxxUiState)`），并在 `AppViewModel` 用带 `source` 参数的 `deriveState` 组合派生；不要再把领域字段拷回大状态做中转。
+- **状态归属**：`AppUiState` 管理会话、导航、应用级反馈和跨页面分区刷新状态。业务数据放在 `ui/feature/<域>/` 下的 `FeatureStateHolder` 中。页面投影显式接收所需状态，`AppViewModel` 用 `deriveState` 或 `combine` 组合订阅，不向全局状态回填副本。
+  - 独立请求参照 `GitHubProjectsStateHolder`，检查 `canRequest`，通过 `handleRequestFailure` 处理会话失效，用 `clearPendingState` 复位忙碌标记。共享分区由 `SectionRefreshController` 调度缓存、刷新、去重与取消。网络和磁盘操作放在 `MutableStateFlow.update` 之外。
+  - `OperationsDataStateHolder` 管理运维数据，`IotDataStateHolder` 管理设备和场景，`WorkspaceDataStateHolder` 管理外部应用和每日新闻。`PersonalWorkspaceStateHolder` 供首页、搜索、助手和提醒调度共享待办、待同步数量、通知、提醒偏好与助手摘要。
+  - 锁屏时取消未完成的请求，切换账号或退出时重置账号范围内的内存状态。保留按账号存储的离线待办队列，异步结果写回前核对所属账号。
 - **用户可见文案保持规范中文**（保留产品名、标准代码或国际协议字段原样）。
-- **依赖组装统一走 `AppContainer`**（`AppContainer.kt`，2026-11 引入）：SessionStore、PlatformApi、各 Preferences/Store 等跨域共享组件只在容器创建一次，AppViewModel、MainActivity、`AuthenticatorViewModel` 从 `MyControlApplication.container` 获取，界面与 ViewModel 层不要再次 `new`。**后台组件分工**：无实例账号作用域的 `SessionStore`、`ExpenseLedgerStore`、`PlatformApi` 可直接复用容器单例；带有按实例保存“当前账号”的 `PersonalWorkspaceStore`、`AlertNotifier` 仍按需独立实例化（内部已通过进程级静态锁保障并发安全），避免后台任务覆盖前台账号作用域。带跨域回调 wiring 的 StateHolder/Controller 仍在 AppViewModel 组装——它们的回调绑定 AppViewModel 私有状态，不属于容器职责。不引入 Hilt/Koin：单 module 应用下手工容器性价比最高。
+- **依赖组装统一走 `AppContainer`**（`AppContainer.kt`，2026-11 引入）：SessionStore、PlatformApi、各 Preferences/Store 等跨域共享组件只在容器创建一次，AppViewModel、MainActivity、`AuthenticatorViewModel` 从 `MyControlApplication.container` 获取，界面与 ViewModel 层不要再次 `new`。**后台组件分工**：无实例账号作用域的 `SessionStore`、`ExpenseLedgerStore`、`PlatformApi` 可直接复用容器单例；带有按实例保存“当前账号”的 `PersonalWorkspaceStore`、`AlertNotifier` 仍按需独立实例化（内部已通过进程级静态锁保障并发安全），避免后台任务覆盖前台账号作用域。带跨域回调 wiring 的 StateHolder/Controller 仍在 AppViewModel 组装——它们的回调绑定 AppViewModel 私有状态，不属于容器职责。沿用手工容器，不引入 Hilt/Koin。
 - **图片加载与本地大存储红线**：
   - `MyControlApplication` 已实现 Coil 3 `SingletonImageLoader.Factory`（复用 `HttpClientProvider.client`、20% 内存缓存、64MB 磁盘缓存与 SVG 解码器）；列表图片统一使用 `AsyncImage` + 静态底图占位，禁止在列表项内使用 `SubcomposeAsyncImage`。
   - **大体积二进制与缓存禁止写入 `SharedPreferences`**：响应快照（`ResponseSnapshotStore`）与待办原图（`TodoSourceStore`）统一采用应用私有目录按路径/ID 分片的原子加密文件（`.tmp` → `renameTo`）+ Keystore 缓存密钥句柄，严禁再向 `SharedPreferences` 写入大体积 JSON 或 Base64 图片。
 - **弱网韧性与后台合规**：
   - `PlatformHttpClient` 仅对幂等 `GET`/`HEAD` 在瞬时网络错误或 `429`/`502`/`503`/`504` 时执行受控指数退避重试（每次重试重新签发 DPoP 防重放），并对同账号同路径并发 `GET` 执行在途请求合并；严禁对 `POST`/`PUT`/`DELETE` 自动重试。
   - 桌面小组件 `onUpdate` 必须使用 `goAsync()` + IO 协程，快捷磁贴与通知监听服务严禁在主/回调线程执行磁盘或 Keystore IO；WorkManager 后台同步需限制重试次数与显式退避策略，大文件下载前需做磁盘可用空间预检。
-- **PlatformApi 收敛为纯网关**：业务方法按域拆到 `OperationsRepository`（运维域：overview/incidents/tasks/backup/ct8/diagnostics）、`CampusRepository`、`IotRepository` 等；新增接口先归域，不再往 PlatformApi 平铺方法。各域数据模型与解析函数就近放在对应 Repository 文件内（private 顶层函数），需要跨文件复用时才提升为 internal。
+- **API 分层**：`PlatformApi` 负责组装 HTTP 通道和各域 Repository，统一提供缓存、离线状态与请求元数据。业务接口直接通过 `api.operations`、`api.campus`、`api.iot`、`api.workspace` 等对应仓库调用，禁止在网关添加同名转发。解析函数就近放在对应 Repository 文件内，跨文件复用时才提升为 `internal`。
 - **平台会话与内置浏览器登录态必须解耦**：`SessionStore.clear()` 默认只清平台会话；只有「用户主动退出登录」和「换账号」才允许清 WebView 的 Cookie 与网页本地存储（`WebSessionStore.clear()`）。会话过期、401、refresh 失败、密钥损坏都属于同一账号内的会话重建，**严禁**顺手清浏览器数据，否则用户每次重登 App 都要把所有网站重输一遍。WebView 所在 Activity 的 `onPause()` 必须调用 `CookieManager.flush()`，否则进程被系统回收时未落盘的会话 Cookie 会丢。
 
 ## 10. 标准公共组件库体系 (Component Library)
@@ -194,6 +206,7 @@
 | | `AppQrCode` | 二维码白底、留白与加载失败占位；登录和绑定流程由业务处理 |
 | | `AppDivider` | 统一规范的发丝分割线，支持自定义起止内边距 |
 | **`ui.components.feedback`** | `AppFeedbackBanner` | 主题反馈横幅；成功默认 4 秒关闭，信息/警告/错误默认持续显示，支持读屏播报、系统建议停留时间与就地重试 |
+| | `appListState` | 列表首次加载、空态、查询失败和保留已有内容的刷新失败反馈，见 §7 |
 | | `AppEmptyState` | 标准居中空状态，带主题圆形底衬图标、主副说明文案与主次操作胶囊按键 |
 | | `AppErrorState` | 标准错误面板，集成就地一键重试机制 |
 | **`ui.components.filter`** | `AppFilterChip` / `AppFilterBar` | 带选中语义的胶囊多维筛选栏，支持横向平滑滚动 |
@@ -222,7 +235,7 @@
 
 ## 12. 设备侧回归测试 (androidTest)
 
-`app/src/androidTest/java/**` 覆盖四条最怕静默改坏的主链路：
+`app/src/androidTest/java/**` 包含以下五组设备侧回归用例。
 
 | 用例集 | 锁定的界面契约 |
 | :--- | :--- |

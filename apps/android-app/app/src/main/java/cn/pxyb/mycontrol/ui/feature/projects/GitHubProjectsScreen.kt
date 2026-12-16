@@ -59,6 +59,7 @@ import cn.pxyb.mycontrol.ui.components.display.AppMetricCell
 import cn.pxyb.mycontrol.ui.components.display.AppStatusBadge
 import cn.pxyb.mycontrol.ui.components.display.AppStatusSemantic
 import cn.pxyb.mycontrol.ui.components.feedback.AppEmptyState
+import cn.pxyb.mycontrol.ui.components.feedback.AppFeedbackBanner
 import cn.pxyb.mycontrol.ui.components.feedback.AppSkeletonList
 import cn.pxyb.mycontrol.ui.components.feedback.GlassShimmerList
 import cn.pxyb.mycontrol.ui.components.input.AppSwitch
@@ -94,6 +95,11 @@ fun GitHubProjectsScreen(
     onCreateRelease: (owner: String, repo: String, tag: String, name: String, body: String, draft: Boolean, prerelease: Boolean) -> Unit,
     onUpdateVisibility: (owner: String, repo: String, visibility: String) -> Unit,
     onSwitchEngineering: ((EngineeringSection) -> Unit)? = null,
+    repositoriesError: String? = null,
+    profileError: String? = null,
+    releasesError: String? = null,
+    onRetryRepositories: () -> Unit = onRefresh,
+    onRetryProfile: () -> Unit = onRefresh,
 ) {
     var selectedRepoFullName by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingToggle by remember { mutableStateOf<GitHubRepositoryRecord?>(null) }
@@ -150,8 +156,13 @@ fun GitHubProjectsScreen(
                         )
                     }
                 }
+                if (profileError != null) {
+                    item(key = "github-account-error") {
+                        AppFeedbackBanner(profileError, error = true, onRetry = onRetryProfile)
+                    }
+                }
                 when {
-                    !profileLoaded && profile == null -> item(key = "github-account-loading") {
+                    !profileLoaded && profile == null && profileError == null -> item(key = "github-account-loading") {
                         AppSkeletonList(
                             rowCount = 1,
                             leadingSize = 48.dp,
@@ -167,10 +178,12 @@ fun GitHubProjectsScreen(
                 }
                 appListState(
                     key = "github-projects",
-                    initialLoading = !loaded,
+                    initialLoading = !loaded && repositoriesError == null,
+                    error = repositoriesError,
+                    onRetry = onRetryRepositories,
                     empty = repositories.isEmpty(),
                     loadingContent = { GlassShimmerList(itemCount = 3, itemHeight = 104.dp) },
-                    emptyContent = { GitHubEmptyState(onRefresh = onRefresh) },
+                    emptyContent = { GitHubEmptyState(onRefresh = onRetryRepositories) },
                 ) {
                     items(repositories, key = { it.fullName }) { repository ->
                         GitHubRepositoryCard(
@@ -187,10 +200,12 @@ fun GitHubProjectsScreen(
         detailPane = {
             if (activeRepo != null) {
                 key(activeRepo.fullName) {
+                    val sameRepo = releasesRepoFullName == activeRepo.fullName
                     GitHubReleasesPane(
                         repo = activeRepo,
-                        releases = releases,
-                        loaded = releasesLoaded && releasesRepoFullName == activeRepo.fullName,
+                        releases = if (sameRepo) releases else emptyList(),
+                        loaded = releasesLoaded && sameRepo,
+                        error = releasesError.takeIf { sameRepo },
                         busy = releasesBusy,
                         contentPadding = panePadding,
                         onBack = { selectedRepoFullName = null },
@@ -285,6 +300,7 @@ private fun GitHubReleasesPane(
     repo: GitHubRepositoryRecord,
     releases: List<GitHubReleaseRecord>,
     loaded: Boolean,
+    error: String?,
     busy: Boolean,
     contentPadding: PaddingValues,
     onBack: () -> Unit,
@@ -328,7 +344,9 @@ private fun GitHubReleasesPane(
 
         appListState(
             key = "github-releases",
-            initialLoading = !loaded,
+            initialLoading = !loaded && error == null,
+            error = error,
+            onRetry = onRefresh,
             empty = releases.isEmpty(),
             loadingContent = { GlassShimmerList(itemCount = 3, itemHeight = 84.dp) },
             emptyContent = { GitHubReleasesEmptyState(onCreate = onCreateRelease) },
@@ -679,7 +697,7 @@ private fun ReleaseBadge(release: GitHubReleaseRecord) {
 private fun GitHubEmptyState(onRefresh: () -> Unit) {
     AppEmptyState(
         title = "没有可展示的仓库",
-        detail = "请检查网络或点击下方按钮重新加载",
+        detail = "当前账号暂无可展示的仓库。",
         icon = Icons.Outlined.Public,
         actionText = "重新加载",
         onAction = onRefresh,

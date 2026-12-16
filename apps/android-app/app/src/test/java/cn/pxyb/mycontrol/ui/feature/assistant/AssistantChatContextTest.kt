@@ -9,7 +9,9 @@ import cn.pxyb.mycontrol.data.ResourceExpiry
 import cn.pxyb.mycontrol.data.TodoSnapshot
 import cn.pxyb.mycontrol.data.TodoTask
 import cn.pxyb.mycontrol.ui.AppUiState
+import cn.pxyb.mycontrol.ui.feature.workspace.PersonalWorkspaceUiState
 import cn.pxyb.mycontrol.ui.feature.campus.CampusDataUiState
+import cn.pxyb.mycontrol.ui.feature.operations.OperationsDataUiState
 import java.time.LocalDate
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -27,7 +29,7 @@ class AssistantChatContextTest {
 
     @Test
     fun `empty state only carries the envelope`() {
-        val context = buildAssistantChatContext("你好", AppUiState(), CampusDataUiState(), today, nowMillis).data
+        val context = buildAssistantChatContext("你好", AppUiState(), CampusDataUiState(), today, nowMillis, operations = OperationsDataUiState(), personal = PersonalWorkspaceUiState()).data
 
         assertEquals("2026-11-02", context.getString("date"))
         assertEquals(nowMillis, context.getLong("generatedAt"))
@@ -40,7 +42,7 @@ class AssistantChatContextTest {
 
     @Test
     fun `timetable and incident summaries keep the agreed formatting`() {
-        val state = AppUiState(
+        val operations = OperationsDataUiState(
             incidents = listOf(
                 incident("数据库连接异常", "critical"),
                 incident("证书 30 天后到期", "warning"),
@@ -58,7 +60,7 @@ class AssistantChatContextTest {
             ),
         )
 
-        val context = buildAssistantChatContext("今天的课表和运维事件", state, campus, today, nowMillis).data
+        val context = buildAssistantChatContext("今天的课表和运维事件", AppUiState(), campus, today, nowMillis, operations = operations, personal = PersonalWorkspaceUiState()).data
         val courses = context.getJSONObject("timetable").getJSONArray("courses")
 
         assertEquals(2, courses.length())
@@ -70,7 +72,7 @@ class AssistantChatContextTest {
 
     @Test
     fun `unread count skips read and snoozed alerts but the list keeps unread ones`() {
-        val state = AppUiState(
+        val personal = PersonalWorkspaceUiState(
             alerts = listOf(
                 alert("备份延迟", read = false),
                 alert("磁盘接近上限", read = false),
@@ -79,7 +81,7 @@ class AssistantChatContextTest {
             ),
         )
 
-        val reply = buildAssistantChatContext("汇总未读告警", state, CampusDataUiState(), today, nowMillis)
+        val reply = buildAssistantChatContext("汇总未读告警", AppUiState(), CampusDataUiState(), today, nowMillis, operations = OperationsDataUiState(), personal = personal)
         val context = reply.data
 
         assertEquals("当前有 2 条未读通知（不含稍后提醒）。", reply.directReply)
@@ -91,9 +93,9 @@ class AssistantChatContextTest {
     @Test
     fun `pending todo count covers every task while the detail list is capped`() {
         val tasks = (1..10).map { TodoTask("todo-$it", "待办 $it") } + TodoTask("todo-done", "已完成", completed = true)
-        val state = AppUiState(todoSnapshot = TodoSnapshot(tasks))
+        val personal = PersonalWorkspaceUiState(todoSnapshot = TodoSnapshot(tasks))
 
-        val reply = buildAssistantChatContext("还有哪些待办？", state, CampusDataUiState(), today, nowMillis)
+        val reply = buildAssistantChatContext("还有哪些待办？", AppUiState(), CampusDataUiState(), today, nowMillis, operations = OperationsDataUiState(), personal = personal)
         val context = reply.data
 
         assertEquals("有 10 项未完成待办。", reply.directReply)
@@ -108,7 +110,7 @@ class AssistantChatContextTest {
 
     @Test
     fun `backup health and expiring resources are always reported`() {
-        val state = AppUiState(
+        val operations = OperationsDataUiState(
             backup = BackupQuality(
                 latestName = "db-20261102.sql.gz",
                 latestAt = null,
@@ -128,7 +130,7 @@ class AssistantChatContextTest {
             ),
         )
 
-        val context = buildAssistantChatContext("备份和资源到期情况", state, campus, today, nowMillis).data
+        val context = buildAssistantChatContext("备份和资源到期情况", AppUiState(), campus, today, nowMillis, operations = operations, personal = PersonalWorkspaceUiState()).data
 
         assertEquals("3.5", context.getString("backupAgeHours"))
         assertEquals("healthy", context.getString("backupRpoState"))
@@ -138,7 +140,7 @@ class AssistantChatContextTest {
 
     @Test
     fun `missing backup age is reported as unknown instead of an empty string`() {
-        val state = AppUiState(
+        val operations = OperationsDataUiState(
             backup = BackupQuality(
                 latestName = null,
                 latestAt = null,
@@ -153,7 +155,7 @@ class AssistantChatContextTest {
             ),
         )
 
-        val context: JSONObject = buildAssistantChatContext("备份状态", state, CampusDataUiState(), today, nowMillis).data
+        val context: JSONObject = buildAssistantChatContext("备份状态", AppUiState(), CampusDataUiState(), today, nowMillis, operations = operations, personal = PersonalWorkspaceUiState()).data
 
         assertEquals("未知", context.getString("backupAgeHours"))
     }

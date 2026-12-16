@@ -58,7 +58,6 @@ import cn.pxyb.mycontrol.ui.components.button.AppSecondaryButton
 import cn.pxyb.mycontrol.ui.components.dialog.AppConfirmDialog
 import cn.pxyb.mycontrol.ui.components.dialog.AppDialog
 import cn.pxyb.mycontrol.ui.components.feedback.AppEmptyState
-import cn.pxyb.mycontrol.ui.components.feedback.AppFeedbackBanner
 import cn.pxyb.mycontrol.ui.components.input.AppSearchBar
 import cn.pxyb.mycontrol.ui.components.layout.AppHeaderIconButton
 import cn.pxyb.mycontrol.ui.components.layout.AppAdaptivePanes
@@ -261,11 +260,6 @@ fun GoogleAccountDeskScreen(
                 actions = pageActions,
             ) {
 
-                state.error?.let { message ->
-                    item(key = "google-accounts-error") {
-                        AppFeedbackBanner(message, error = true, onRetry = onRefresh, autoDismissDurationMillis = null)
-                    }
-                }
 
                 item {
                     DeskStatsDashboard(
@@ -378,6 +372,8 @@ fun GoogleAccountDeskScreen(
 
                 appListState(
                     key = "google-accounts",
+                    error = state.error,
+                    onRetry = onRefresh,
                     initialLoading = state.loading && accounts.isEmpty(),
                     empty = sortedAccounts.isEmpty(),
                     emptyContent = {

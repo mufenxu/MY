@@ -169,11 +169,6 @@ fun NotificationCenterScreen(
                 onSelect = { filterTab = it },
             )
         }
-        state.syncError?.let { error ->
-            item(key = "sync-error", contentType = "banner") {
-                AppFeedbackBanner("通知同步失败：$error", error = true, onRetry = onRefresh)
-            }
-        }
         if (state.preferences.quietHoursEnabled) {
             item(key = "quiet-hours", contentType = "banner") {
                 AppFeedbackBanner(
@@ -186,6 +181,8 @@ fun NotificationCenterScreen(
         }
         appListState(
             key = "notifications",
+            error = state.syncError?.let { "通知同步失败：$it" },
+            onRetry = onRefresh,
             initialLoading = isLoading,
             empty = sections.isEmpty(),
             loadingContent = { GlassShimmerList(itemCount = 5, itemHeight = 92.dp) },

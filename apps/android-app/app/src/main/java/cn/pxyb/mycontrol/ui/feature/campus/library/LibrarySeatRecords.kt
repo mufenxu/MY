@@ -32,11 +32,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import cn.pxyb.mycontrol.data.LibrarySeatBreachPage
 import cn.pxyb.mycontrol.data.LibrarySeatBreachRecord
 import cn.pxyb.mycontrol.data.LibrarySeatDoorLog
 import cn.pxyb.mycontrol.data.LibrarySeatMakeLife
-import cn.pxyb.mycontrol.data.LibrarySeatReservationHistory
 import cn.pxyb.mycontrol.data.LibrarySeatReservationRecord
 import cn.pxyb.mycontrol.ui.components.button.AppButton
 import cn.pxyb.mycontrol.ui.components.button.AppDangerButton
@@ -47,6 +45,8 @@ import cn.pxyb.mycontrol.ui.components.dialog.AppDialog
 import cn.pxyb.mycontrol.ui.components.display.AppSectionHeader
 import cn.pxyb.mycontrol.ui.components.filter.AppSegmentedControl
 import cn.pxyb.mycontrol.ui.components.feedback.AppEmptyState
+import cn.pxyb.mycontrol.ui.components.feedback.AppFeedbackBanner
+import cn.pxyb.mycontrol.ui.components.feedback.appListState
 import cn.pxyb.mycontrol.ui.components.feedback.AppSkeletonInlineRows
 import cn.pxyb.mycontrol.ui.components.layout.AppPanel
 
@@ -77,22 +77,7 @@ private enum class SeatRecordTab(val label: String) {
 
 @Composable
 internal fun rememberSeatReservationItems(
-    reservations: List<LibrarySeatReservationRecord>,
-    loading: Boolean,
-    history: LibrarySeatReservationHistory,
-    historyLoading: Boolean,
-    historyHasMore: Boolean,
-    currentUse: LibrarySeatReservationRecord?,
-    currentUseLoading: Boolean,
-    breaches: LibrarySeatBreachPage,
-    breachesLoading: Boolean,
-    breachesHasMore: Boolean,
-    doorLogs: List<LibrarySeatDoorLog>,
-    doorLogsLoading: Boolean,
-    makeLife: List<LibrarySeatMakeLife>,
-    makeLifeLoading: Boolean,
-    makeLifeReservationId: String,
-    usageAction: LibrarySeatUsageAction?,
+    state: LibrarySeatUiState,
     onLoadReservations: () -> Unit,
     onLoadHistory: () -> Unit,
     onLoadMoreHistory: () -> Unit,
@@ -118,8 +103,10 @@ internal fun rememberSeatReservationItems(
         SeatReservationRecordCard(
             record = record,
             expanded = expandedReservationId == record.id,
-            makeLife = if (expandedReservationId == record.id && makeLifeReservationId == record.id) makeLife else emptyList(),
-            makeLifeLoading = makeLifeLoading && makeLifeReservationId == record.id,
+            makeLife = if (state.makeLifeReservationId == record.id) state.makeLife else emptyList(),
+            makeLifeLoading = state.makeLifeLoading && state.makeLifeReservationId == record.id,
+            makeLifeError = state.makeLifeError.takeIf { state.makeLifeReservationId == record.id },
+            onRetryMakeLife = { onLoadMakeLife(record.id) },
             onToggleMakeLife = {
                 if (expandedReservationId == record.id) {
                     expandedReservationId = ""
@@ -131,8 +118,8 @@ internal fun rememberSeatReservationItems(
             onShowSeatMap = showSeatMap,
         )
     }
-    val sortedReservations = remember(reservations) {
-        reservations.sortedWith(compareByDescending<LibrarySeatReservationRecord> { isActiveSeatReservation(it) }
+    val sortedReservations = remember(state.reservations) {
+        state.reservations.sortedWith(compareByDescending<LibrarySeatReservationRecord> { isActiveSeatReservation(it) }
             .thenBy { it.date }.thenBy { it.startTime })
     }
     if (seatMapLabel > 0) {
@@ -147,9 +134,9 @@ internal fun rememberSeatReservationItems(
                         subtitle = "官方系统同步 · 使用中的座位、违约与门禁记录",
                     )
                     CurrentSeatUsageCard(
-                        record = currentUse,
-                        loading = currentUseLoading,
-                        usageAction = usageAction,
+                        record = state.currentUse,
+                        loading = state.currentUseLoading && state.currentUse == null,
+                        usageAction = state.usageAction,
                         onCheckIn = onCheckIn,
                         onLeaveSeat = onLeaveSeat,
                         onStopSeat = onStopSeat,
@@ -175,28 +162,35 @@ internal fun rememberSeatReservationItems(
         }
         when (selectedTab) {
             SeatRecordTab.Today -> seatReservationItems(
-                sortedReservations, loading, "today", "今日暂无预约记录", "预约成功后会自动显示在这里", recordCard,
+                sortedReservations, state.reservationsLoading, state.reservationsError, onLoadReservations,
+                "today", "今日暂无预约记录", "预约成功后会自动显示在这里", recordCard,
             )
             SeatRecordTab.History -> {
-                if (!historyLoading && history.total > history.records.size) item(key = "seat-history-total") {
+                val history = state.historyReservations
+                if (history.total > history.records.size) item(key = "seat-history-total") {
                     Text("共 ${history.total} 条历史记录，已加载 ${history.records.size} 条",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                seatReservationItems(history.records, historyLoading && history.records.isEmpty(), "history",
-                    "暂无历史预约记录", "历史预约与过去使用的座位会显示在这里", recordCard)
-                if (historyHasMore) item(key = "seat-history-more", contentType = "action") {
+                seatReservationItems(
+                    history.records, state.historyReservationsLoading, state.historyError,
+                    if (state.historyRetryMore) onLoadMoreHistory else onLoadHistory,
+                    "history", "暂无历史预约记录", "历史预约与过去使用的座位会显示在这里", recordCard,
+                )
+                if (state.historyReservationsHasMore && state.historyError == null) item(key = "seat-history-more", contentType = "action") {
                     AppSecondaryButton("加载更多历史预约", onClick = onLoadMoreHistory,
-                        loading = historyLoading, enabled = !historyLoading, modifier = Modifier.fillMaxWidth(), height = 36.dp, compact = true)
+                        loading = state.historyReservationsLoading, enabled = !state.historyReservationsLoading,
+                        modifier = Modifier.fillMaxWidth(), height = 36.dp, compact = true)
                 }
             }
             SeatRecordTab.Breach -> {
-                seatBreachItems(breaches, breachesLoading && breaches.records.isEmpty())
-                if (breachesHasMore) item(key = "seat-breach-more", contentType = "action") {
+                seatBreachItems(state, if (state.breachesRetryMore) onLoadMoreBreaches else onLoadBreaches)
+                if (state.breachesHasMore && state.breachesError == null) item(key = "seat-breach-more", contentType = "action") {
                     AppSecondaryButton("加载更多违约记录", onClick = onLoadMoreBreaches,
-                        loading = breachesLoading, enabled = !breachesLoading, modifier = Modifier.fillMaxWidth(), height = 36.dp, compact = true)
+                        loading = state.breachesLoading, enabled = !state.breachesLoading,
+                        modifier = Modifier.fillMaxWidth(), height = 36.dp, compact = true)
                 }
             }
-            SeatRecordTab.DoorLog -> seatDoorLogItems(doorLogs, doorLogsLoading)
+            SeatRecordTab.DoorLog -> seatDoorLogItems(state, onLoadDoorLogs)
         }
         item(key = "seat-record-footer", contentType = "action") {
             AppSecondaryButton(text = "返回查询座位", icon = Icons.Outlined.Search,
@@ -211,6 +205,8 @@ private fun SeatReservationRecordCard(
     expanded: Boolean,
     makeLife: List<LibrarySeatMakeLife>,
     makeLifeLoading: Boolean,
+    makeLifeError: String?,
+    onRetryMakeLife: () -> Unit,
     onToggleMakeLife: () -> Unit,
     onShowSeatMap: (Int, String) -> Unit,
 ) {
@@ -319,8 +315,10 @@ private fun SeatReservationRecordCard(
                 }
             }
             if (expanded) {
+                if (makeLifeError != null) AppFeedbackBanner(makeLifeError, error = true, onRetry = onRetryMakeLife)
                 when {
-                    makeLifeLoading -> AppSkeletonInlineRows(
+                    makeLifeError != null && makeLife.isEmpty() -> Unit
+                    makeLifeLoading && makeLife.isEmpty() -> AppSkeletonInlineRows(
                         rowCount = 2,
                         leadingSize = 24.dp,
                         lineWidths = listOf(0.4f, 0.3f),
@@ -351,19 +349,22 @@ private fun SeatReservationRecordCard(
 private fun LazyListScope.seatReservationItems(
     records: List<LibrarySeatReservationRecord>,
     loading: Boolean,
+    error: String?,
+    onRetry: () -> Unit,
     prefix: String,
     emptyTitle: String,
     emptyDetail: String,
     recordCard: @Composable (LibrarySeatReservationRecord) -> Unit,
 ) {
-    when {
-        loading -> item(key = "$prefix-loading", contentType = "loading") {
-            AppSkeletonInlineRows(rowCount = 3, leadingSize = 30.dp, lineWidths = listOf(0.32f, 0.58f))
-        }
-        records.isEmpty() -> item(key = "$prefix-empty", contentType = "empty") {
-            AppEmptyState(emptyTitle, detail = emptyDetail)
-        }
-        else -> itemsIndexed(records, key = { index, record -> "$prefix-${record.id}-$index" },
+    appListState(
+        key = prefix,
+        initialLoading = loading,
+        empty = records.isEmpty(),
+        error = error,
+        onRetry = onRetry,
+        emptyContent = { AppEmptyState(emptyTitle, detail = emptyDetail) },
+    ) {
+        itemsIndexed(records, key = { index, record -> "$prefix-${record.id}-$index" },
             contentType = { _, _ -> "seat-record" }) { _, record -> recordCard(record) }
     }
 }
@@ -633,22 +634,22 @@ private fun SecondFloorSeatMapDialog(
     }
 }
 
-private fun LazyListScope.seatBreachItems(page: LibrarySeatBreachPage, loading: Boolean) {
-    when {
-        loading -> item(key = "breach-loading", contentType = "loading") {
-            AppSkeletonInlineRows(rowCount = 3, leadingSize = 30.dp, lineWidths = listOf(0.32f, 0.58f))
+private fun LazyListScope.seatBreachItems(state: LibrarySeatUiState, onRetry: () -> Unit) {
+    val page = state.breaches
+    appListState(
+        key = "breach",
+        initialLoading = state.breachesLoading,
+        empty = page.records.isEmpty(),
+        error = state.breachesError,
+        onRetry = onRetry,
+        emptyContent = { AppEmptyState("暂无违约记录") },
+    ) {
+        if (page.total > page.records.size) item(key = "breach-total") {
+            Text("共 ${page.total} 条违约记录，已加载 ${page.records.size} 条",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        page.records.isEmpty() -> item(key = "breach-empty", contentType = "empty") {
-            AppEmptyState("暂无违约记录", detail = "按时签到、按时签退就不会产生违约记录")
-        }
-        else -> {
-            if (page.total > page.records.size) item(key = "breach-total") {
-                Text("共 ${page.total} 条违约记录，已加载 ${page.records.size} 条",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            itemsIndexed(page.records, key = { index, _ -> "breach-$index" },
-                contentType = { _, _ -> "seat-breach" }) { _, record -> SeatBreachRecordCard(record) }
-        }
+        itemsIndexed(page.records, key = { index, _ -> "breach-$index" },
+            contentType = { _, _ -> "seat-breach" }) { _, record -> SeatBreachRecordCard(record) }
     }
 }
 
@@ -710,15 +711,16 @@ private fun SeatBreachRecordCard(record: LibrarySeatBreachRecord) {
     }
 }
 
-private fun LazyListScope.seatDoorLogItems(logs: List<LibrarySeatDoorLog>, loading: Boolean) {
-    when {
-        loading -> item(key = "door-loading", contentType = "loading") {
-            AppSkeletonInlineRows(rowCount = 3, leadingSize = 30.dp, lineWidths = listOf(0.42f, 0.3f))
-        }
-        logs.isEmpty() -> item(key = "door-empty", contentType = "empty") {
-            AppEmptyState("今日暂无门禁记录", detail = "入馆或离馆刷卡后会自动同步到这里")
-        }
-        else -> itemsIndexed(logs, key = { index, _ -> "door-$index" },
+private fun LazyListScope.seatDoorLogItems(state: LibrarySeatUiState, onRetry: () -> Unit) {
+    appListState(
+        key = "door",
+        initialLoading = state.doorLogsLoading,
+        empty = state.doorLogs.isEmpty(),
+        error = state.doorLogsError,
+        onRetry = onRetry,
+        emptyContent = { AppEmptyState("今日暂无门禁记录", detail = "入馆或离馆刷卡后会自动同步到这里") },
+    ) {
+        itemsIndexed(state.doorLogs, key = { index, _ -> "door-$index" },
             contentType = { _, _ -> "seat-door" }) { _, log -> SeatDoorLogRow(log) }
     }
 }

@@ -7,6 +7,7 @@ import cn.pxyb.mycontrol.data.SecurityData
 import cn.pxyb.mycontrol.data.WebLoginLink
 import cn.pxyb.mycontrol.data.activeUnreadCount
 import cn.pxyb.mycontrol.ui.AppUiState
+import cn.pxyb.mycontrol.ui.feature.workspace.PersonalWorkspaceUiState
 import cn.pxyb.mycontrol.ui.DataSection
 import cn.pxyb.mycontrol.ui.SectionLoadState
 import cn.pxyb.mycontrol.ui.isRefreshing
@@ -61,19 +62,19 @@ data class ProfileUiState(
     val sectionLoadStates: Map<DataSection, SectionLoadState> = emptyMap(),
 )
 
-internal fun AppUiState.toProfileUiState() = ProfileUiState(
+internal fun AppUiState.toProfileUiState(personal: PersonalWorkspaceUiState) = ProfileUiState(
     refreshing = isRefreshing(DataSection.Security),
     sectionError = sectionError(DataSection.Security),
     busyAction = busyAction ?: actions.running.firstOrNull { "security" in actionResources(it) },
     user = user,
     security = security,
-    alertPreferences = alertPreferences,
+    alertPreferences = personal.alertPreferences,
     appUpdate = appUpdate,
     webLoginLink = webLoginLink,
     cacheStorageInfo = cacheStorageInfo,
-    unreadAlerts = alerts.activeUnreadCount(),
+    unreadAlerts = personal.alerts.activeUnreadCount(),
     assistantButtonVisible = assistantButtonVisible,
     offlineMode = offlineMode,
-    pendingTodoMutations = pendingTodoMutations,
+    pendingTodoMutations = personal.pendingTodoMutations,
     sectionLoadStates = sectionLoadStates,
 )

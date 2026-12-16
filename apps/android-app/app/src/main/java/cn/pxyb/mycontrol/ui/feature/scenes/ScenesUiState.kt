@@ -24,7 +24,7 @@ data class ScenesUiState(
     val ruleSaveCount: Int = 0,
 )
 
-internal fun AppUiState.toScenesUiState() = ScenesUiState(
+internal fun AppUiState.toScenesUiState(iot: IotData?) = ScenesUiState(
     refreshing = isRefreshing(DataSection.Iot),
     sectionError = sectionError(DataSection.Iot),
     busyAction = actions.running.firstOrNull { "iot" in actionResources(it) },

@@ -56,7 +56,6 @@ import cn.pxyb.mycontrol.ui.components.display.AppSectionHeader
 import cn.pxyb.mycontrol.ui.components.display.AppStatusBadge
 import cn.pxyb.mycontrol.ui.components.display.AppStatusSemantic
 import cn.pxyb.mycontrol.ui.components.feedback.AppEmptyState
-import cn.pxyb.mycontrol.ui.components.feedback.AppErrorState
 import cn.pxyb.mycontrol.ui.components.feedback.AppFeedbackBanner
 import cn.pxyb.mycontrol.ui.components.feedback.rememberFeedbackShownAt
 import cn.pxyb.mycontrol.ui.components.input.AppTextField
@@ -125,18 +124,13 @@ internal fun AndroidReleaseScreen(
             }
         }
         // 首次进入时状态仍为初始值，按“暂无数据且无错误”直接渲染骨架，避免闪现旧内容
-        val catalogPending = state.catalog == null && state.error == null
-        val catalogError = state.error
-        val errorContent: (@Composable () -> Unit)? = catalogError?.let { message ->
-            {
-                AppErrorState(message = message, onRetry = onRefresh, retryLoading = state.refreshing)
-            }
-        }
+        val catalogPending = state.catalog == null && state.catalogError == null
         appListState(
             key = "android-release-catalog",
             initialLoading = state.loading || catalogPending,
             empty = state.catalog == null,
-            errorContent = errorContent,
+            error = state.catalogError,
+            onRetry = onRefresh,
             loadingContent = { AndroidReleaseLoadingSkeleton() },
         ) {
             item(key = "android-release-plan", contentType = "plan") {
@@ -169,7 +163,7 @@ internal fun AndroidReleaseScreen(
                 )
             }
 
-            if (state.releases.isEmpty()) {
+            if (state.releases.isEmpty() && state.catalogError == null) {
                 item(key = "android-release-empty", contentType = "empty") {
                     AppEmptyState(
                         title = "还没有可下载版本",

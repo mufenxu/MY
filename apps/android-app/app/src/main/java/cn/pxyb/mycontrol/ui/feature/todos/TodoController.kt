@@ -4,6 +4,7 @@ import cn.pxyb.mycontrol.data.TodoMutation
 import cn.pxyb.mycontrol.data.TodoRepository
 import cn.pxyb.mycontrol.data.TodoTask
 import cn.pxyb.mycontrol.ui.AppUiState
+import cn.pxyb.mycontrol.ui.feature.workspace.PersonalWorkspaceStateHolder
 import cn.pxyb.mycontrol.ui.state.handleFeatureRequestFailure
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
@@ -22,10 +23,11 @@ enum class TodoSaveStatus { Saved, Synced, PendingSync, Failed }
 /** result 在本机写入期间为 null，后续联网同步不再改变本次编辑的结果。 */
 data class TodoEditorSave(val editorId: String, val result: TodoSaveStatus? = null)
 
-class TodoController(
+internal class TodoController(
     parentScope: CoroutineScope,
     private val repository: TodoRepository,
     private val appState: MutableStateFlow<AppUiState>,
+    private val personal: PersonalWorkspaceStateHolder,
     private val onSessionExpired: (String) -> Unit,
 ) {
     private val scope = CoroutineScope(parentScope.coroutineContext + SupervisorJob(parentScope.coroutineContext[Job]))
@@ -37,9 +39,9 @@ class TodoController(
     init {
         parentScope.launch {
             repository.state.collect { workspace ->
-                appState.update { current ->
-                    if (workspace.username == null || current.user?.username != workspace.username || current.locked) current
-                    else current.copy(todoSnapshot = workspace.snapshot, pendingTodoMutations = workspace.pendingCount)
+                val current = appState.value
+                if (workspace.username != null && current.user?.username == workspace.username && !current.locked) {
+                    personal.updateTodos(workspace.snapshot, workspace.pendingCount)
                 }
             }
         }
@@ -57,7 +59,7 @@ class TodoController(
     fun retryPending(onResult: ((TodoSaveStatus) -> Unit)? = null) {
         val current = appState.value
         if (current.user == null || current.locked || current.busyAction == "logout" || retryJob?.isActive == true) return
-        if (current.pendingTodoMutations == 0 && onResult == null) return
+        if (personal.state.value.pendingTodoMutations == 0 && onResult == null) return
         onResult?.invoke(TodoSaveStatus.Saved)
         retryJob = scope.launch {
             try {

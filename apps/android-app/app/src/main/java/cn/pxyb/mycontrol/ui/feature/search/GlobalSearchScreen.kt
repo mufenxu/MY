@@ -42,7 +42,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import cn.pxyb.mycontrol.ui.components.display.AppIconTile
 import cn.pxyb.mycontrol.ui.components.feedback.AppEmptyState
-import cn.pxyb.mycontrol.ui.components.feedback.AppFeedbackBanner
 import cn.pxyb.mycontrol.ui.components.feedback.AppLoadingState
 import cn.pxyb.mycontrol.ui.components.feedback.GlassShimmerList
 import cn.pxyb.mycontrol.ui.components.input.AppSearchBar
@@ -146,13 +145,10 @@ fun GlobalSearchScreen(
                 AppLoadingState("正在更新搜索数据")
             }
         }
-        state.error?.let { message ->
-            item(key = "search-error") {
-                AppFeedbackBanner(message = message, error = true, onRetry = onRefresh)
-            }
-        }
         appListState(
             key = "search-results",
+            error = state.error,
+            onRetry = onRefresh,
             initialLoading = state.refreshing && results.isEmpty(),
             empty = results.isEmpty(),
             loadingContent = { GlassShimmerList(itemCount = if (columns > 1) 6 else 4, itemHeight = 64.dp) },

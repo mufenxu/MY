@@ -11,7 +11,7 @@ const crypto = require('node:crypto');
  *
  * 两层闸门：
  *   1. 密码层：同一组「账号 + 密码」被拒绝后，这段时间内不再试。用户改了密码
- *      就等于换了新凭据，可以立即重试——不然改完密码还要干等十分钟。
+ *      就等于换了新凭据，可以立即重试——不然改完密码还要干等冷却结束。
  *   2. 账号层：同一账号在窗口内累计失败到上限后整体锁住，防止有人靠不停换错密码
  *      绕过密码层，把学习通的失败计数刷满。
  *
@@ -22,7 +22,7 @@ const crypto = require('node:crypto');
  * activeQueries 同一口径；重启后冷却丢失最多让用户多试一次，不影响正确性。
  */
 
-const DEFAULT_COOLDOWN_MS = 10 * 60 * 1000;
+const DEFAULT_COOLDOWN_MS = 60 * 1000;
 const DEFAULT_MAX_FAILURES = 3;
 const MAX_ENTRIES = 500;
 

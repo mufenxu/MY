@@ -1,5 +1,7 @@
 package cn.pxyb.mycontrol.ui.feature.campus.library
 
+import cn.pxyb.mycontrol.data.ApiException
+import cn.pxyb.mycontrol.data.isSchoolAccountRequired
 import cn.pxyb.mycontrol.data.CampusRepository
 import cn.pxyb.mycontrol.data.LibrarySeatFloorSeat
 import cn.pxyb.mycontrol.data.LibrarySeatReservationRequest
@@ -15,6 +17,13 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+
+private fun Throwable.seatMessage(fallback: String): String =
+    if (this is ApiException && isSchoolAccountRequired(status, code)) {
+        "请重新登录学校账号后再试。"
+    } else {
+        message?.takeIf(String::isNotBlank) ?: fallback
+    }
 
 class LibrarySeatStateHolder(
     parentScope: CoroutineScope,
@@ -60,6 +69,9 @@ class LibrarySeatStateHolder(
         mutableState.update {
             it.copy(
                 query = null,
+                areasError = null,
+                seatsError = null,
+                floorSeatsError = null,
                 areas = emptyList(),
                 seats = emptyList(),
                 floorSeats = emptyList(),
@@ -82,7 +94,7 @@ class LibrarySeatStateHolder(
     fun loadLibrarySeatOverview(force: Boolean = false) {
         if (mutableState.value.overviewLoading && !force) return
         scope.launch {
-            mutableState.update { it.copy(overviewLoading = true, error = null, message = null) }
+            mutableState.update { it.copy(overviewLoading = true, overviewError = null) }
             try {
                 val overview = campus.librarySeatOverview()
                 mutableState.update { current ->
@@ -104,7 +116,7 @@ class LibrarySeatStateHolder(
                 mutableState.update {
                     it.copy(
                         overviewLoading = false,
-                        error = error.message ?: "座位场馆加载失败，请重试。",
+                        overviewError = error.seatMessage("座位场馆加载失败，请重试。"),
                     )
                 }
             }
@@ -170,7 +182,7 @@ class LibrarySeatStateHolder(
                 mutableState.update {
                     it.copy(
                         areasLoading = false,
-                        error = error.message ?: "阅览区查询失败，请重试。",
+                        areasError = error.seatMessage("阅览区查询失败，请重试。"),
                     )
                 }
             }
@@ -196,7 +208,7 @@ class LibrarySeatStateHolder(
                 it.copy(
                     seatsLoading = true,
                     seats = emptyList(),
-                    error = null,
+                    seatsError = null,
                     message = null,
                     selectedAreaId = roomId,
                     selectedDate = date,
@@ -217,7 +229,7 @@ class LibrarySeatStateHolder(
                 mutableState.update {
                     it.copy(
                         seatsLoading = false,
-                        error = error.message ?: "座位列表加载失败，请重试。",
+                        seatsError = error.seatMessage("座位列表加载失败，请重试。"),
                     )
                 }
             }
@@ -241,7 +253,7 @@ class LibrarySeatStateHolder(
             endMinute <= startMinute
         ) return
         clearLibrarySeatQuery()
-        val query = LibrarySeatQuery(venueId, date, startMinute, endMinute, floorId)
+        val query = LibrarySeatQuery(venueId, date, startMinute, endMinute, floorId, floorMap = true)
         queryJob = scope.launch {
             mutableState.update {
                 it.copy(
@@ -293,7 +305,7 @@ class LibrarySeatStateHolder(
                 mutableState.update {
                     it.copy(
                         floorSeatsLoading = false,
-                        error = error.message ?: "二层座位查询失败，请重试。",
+                        floorSeatsError = error.seatMessage("二层座位查询失败，请重试。"),
                     )
                 }
             }
@@ -321,7 +333,7 @@ class LibrarySeatStateHolder(
                     message = "座位预约已提交成功，请以学校预约系统记录为准。",
                 )
             },
-            failure = { error -> copy(submitLoading = false, error = error.message ?: "座位预约提交失败，请重试。") },
+            failure = { error -> copy(submitLoading = false, error = error.seatMessage("座位预约提交失败，请重试。")) },
             afterSuccess = {
                 loadLibrarySeatReservations()
                 onSuccess()
@@ -331,13 +343,13 @@ class LibrarySeatStateHolder(
 
     fun loadLibrarySeatReservations(force: Boolean = false) = launchAction(
         isBusy = { reservationsLoading && !force },
-        start = { copy(reservationsLoading = true) },
+        start = { copy(reservationsLoading = true, reservationsError = null) },
         action = { campus.librarySeatReservations() },
         success = { records -> copy(reservations = records, reservationsLoading = false) },
         failure = { error ->
             copy(
                 reservationsLoading = false,
-                error = error.message ?: "座位预约记录加载失败，请重试。",
+                reservationsError = error.seatMessage("座位预约记录加载失败，请重试。"),
             )
         },
     )
@@ -348,7 +360,7 @@ class LibrarySeatStateHolder(
         val nextPage = if (loadMore && !force) current.historyReservationsPage + 1 else 0
         launchAction(
             isBusy = { historyReservationsLoading },
-            start = { copy(historyReservationsLoading = true, error = null) },
+            start = { copy(historyReservationsLoading = true, historyError = null, historyRetryMore = nextPage > 0) },
             action = { campus.librarySeatReservationHistory(page = nextPage, size = 20) },
             success = { history ->
                 val records = if (nextPage == 0) history.records else
@@ -360,19 +372,19 @@ class LibrarySeatStateHolder(
                     historyReservationsHasMore = history.records.isNotEmpty() && records.size < history.total,
                 )
             },
-            failure = { error -> copy(historyReservationsLoading = false, error = error.message ?: "历史预约记录加载失败，请重试。") },
+            failure = { error -> copy(historyReservationsLoading = false, historyError = error.seatMessage("历史预约记录加载失败，请重试。")) },
         )
     }
 
     fun loadLibrarySeatCurrentUse(force: Boolean = false) = launchAction(
         isBusy = { currentUseLoading && !force },
-        start = { copy(currentUseLoading = true) },
+        start = { copy(currentUseLoading = true, currentUseError = null) },
         action = { campus.librarySeatCurrentUse() },
         success = { record -> copy(currentUse = record, currentUseLoading = false) },
         failure = { error ->
             copy(
                 currentUseLoading = false,
-                error = error.message ?: "当前使用中的座位加载失败，请重试。",
+                currentUseError = error.seatMessage("当前使用中的座位加载失败，请重试。"),
             )
         },
     )
@@ -404,7 +416,7 @@ class LibrarySeatStateHolder(
         start = { copy(usageAction = action, error = null, message = null) },
         action = request,
         success = { text -> copy(usageAction = null, message = text.ifBlank { "操作成功。" }) },
-        failure = { error -> copy(usageAction = null, error = error.message ?: fallbackMessage) },
+        failure = { error -> copy(usageAction = null, error = error.seatMessage(fallbackMessage)) },
         afterSuccess = { refreshLibrarySeatUsage() },
     )
 
@@ -418,7 +430,7 @@ class LibrarySeatStateHolder(
                 message = "取消成功，今日还可取消 ${result.remainingCancelCount} 次。",
             )
         },
-        failure = { error -> copy(usageAction = null, error = error.message ?: "取消预约失败，请重试。") },
+        failure = { error -> copy(usageAction = null, error = error.seatMessage("取消预约失败，请重试。")) },
         afterSuccess = { refreshLibrarySeatUsage() },
     )
 
@@ -433,7 +445,7 @@ class LibrarySeatStateHolder(
         val nextPage = if (loadMore && !force) current.breachesPage + 1 else 0
         launchAction(
             isBusy = { breachesLoading },
-            start = { copy(breachesLoading = true, error = null) },
+            start = { copy(breachesLoading = true, breachesError = null, breachesRetryMore = nextPage > 0) },
             action = { campus.librarySeatBreaches(page = nextPage, size = 20) },
             success = { page ->
                 val records = if (nextPage == 0) page.records else
@@ -443,19 +455,19 @@ class LibrarySeatStateHolder(
                     breachesHasMore = page.records.isNotEmpty() && records.size < page.total,
                 )
             },
-            failure = { error -> copy(breachesLoading = false, error = error.message ?: "违约记录加载失败，请重试。") },
+            failure = { error -> copy(breachesLoading = false, breachesError = error.seatMessage("违约记录加载失败，请重试。")) },
         )
     }
 
     fun loadLibrarySeatDoorLogs(date: String = LocalDate.now().toString(), force: Boolean = false) = launchAction(
         isBusy = { doorLogsLoading && !force },
-        start = { copy(doorLogsLoading = true) },
+        start = { copy(doorLogsLoading = true, doorLogsError = null) },
         action = { campus.librarySeatDoorLogs(date) },
         success = { logs -> copy(doorLogs = logs, doorLogsLoading = false) },
         failure = { error ->
             copy(
                 doorLogsLoading = false,
-                error = error.message ?: "门禁记录加载失败，请重试。",
+                doorLogsError = error.seatMessage("门禁记录加载失败，请重试。"),
             )
         },
     )
@@ -463,7 +475,14 @@ class LibrarySeatStateHolder(
     fun loadLibrarySeatMakeLife(reservationId: String, force: Boolean = false) {
         if (!force && makeLifeJob?.isActive == true && mutableState.value.makeLifeReservationId == reservationId) return
         makeLifeJob?.cancel()
-        mutableState.update { it.copy(makeLifeLoading = true, makeLifeReservationId = reservationId, makeLife = emptyList(), error = null) }
+        mutableState.update {
+            it.copy(
+                makeLifeLoading = true,
+                makeLifeReservationId = reservationId,
+                makeLife = if (it.makeLifeReservationId == reservationId) it.makeLife else emptyList(),
+                makeLifeError = null,
+            )
+        }
         makeLifeJob = scope.launch {
             try {
                 val rows = campus.librarySeatMakeLife(reservationId)
@@ -472,7 +491,7 @@ class LibrarySeatStateHolder(
             } catch (error: Throwable) {
                 if (!isActive || mutableState.value.makeLifeReservationId != reservationId) return@launch
                 handleRequestFailure(error)
-                mutableState.update { it.copy(makeLifeLoading = false, error = error.message ?: "变更记录加载失败，请重试。") }
+                mutableState.update { it.copy(makeLifeLoading = false, makeLifeError = error.seatMessage("变更记录加载失败，请重试。")) }
             }
         }
     }
@@ -492,20 +511,20 @@ class LibrarySeatStateHolder(
             } catch (error: Throwable) {
                 if (!isActive || mutableState.value.let { it.timelineSeatId != seatId || it.timelineDate != date }) return@launch
                 handleRequestFailure(error)
-                mutableState.update { it.copy(timelineLoading = false, timelineError = error.message ?: "座位时段加载失败，请重试。") }
+                mutableState.update { it.copy(timelineLoading = false, timelineError = error.seatMessage("座位时段加载失败，请重试。")) }
             }
         }
     }
 
     fun loadLibrarySeatWaitlists(force: Boolean = false) = launchAction(
         isBusy = { waitlistsLoading && !force },
-        start = { copy(waitlistsLoading = true) },
+        start = { copy(waitlistsLoading = true, waitlistsError = null) },
         action = { campus.librarySeatWaitlists() },
         success = { tasks -> copy(waitlists = tasks, waitlistsLoading = false) },
         failure = { error ->
             copy(
                 waitlistsLoading = false,
-                error = error.message ?: "候补任务加载失败，请重试。",
+                waitlistsError = error.seatMessage("候补任务加载失败，请重试。"),
             )
         },
     )
@@ -520,7 +539,7 @@ class LibrarySeatStateHolder(
                 message = "候补监听已开启，检测到释放座位将自动预约。",
             )
         },
-        failure = { error -> copy(waitlistSaving = false, error = error.message ?: "候补任务创建失败，请重试。") },
+        failure = { error -> copy(waitlistSaving = false, error = error.seatMessage("候补任务创建失败，请重试。")) },
         afterSuccess = {
             loadLibrarySeatWaitlists(force = true)
             onSuccess()
@@ -537,7 +556,7 @@ class LibrarySeatStateHolder(
                 message = if (enabled) "候补监听已重新开启。" else "已停止候补监听。",
             )
         },
-        failure = { error -> copy(waitlistSaving = false, error = error.message ?: "候补任务状态更新失败，请重试。") },
+        failure = { error -> copy(waitlistSaving = false, error = error.seatMessage("候补任务状态更新失败，请重试。")) },
         afterSuccess = {
             loadLibrarySeatWaitlists(force = true)
             onSuccess()
@@ -566,7 +585,7 @@ class LibrarySeatStateHolder(
             copy(
                 waitlistSaving = false,
                 waitlistDeletingId = null,
-                error = error.message ?: "候补任务删除失败，请重试。",
+                error = error.seatMessage("候补任务删除失败，请重试。"),
             )
         },
         afterSuccess = {

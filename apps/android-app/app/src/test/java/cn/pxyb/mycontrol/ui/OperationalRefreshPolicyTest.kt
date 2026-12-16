@@ -1,6 +1,7 @@
 package cn.pxyb.mycontrol.ui
 
 import cn.pxyb.mycontrol.ui.feature.notifications.toNotificationCenterUiState
+import cn.pxyb.mycontrol.ui.feature.workspace.PersonalWorkspaceUiState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -24,7 +25,7 @@ class OperationalRefreshPolicyTest {
                     error = "通知收件箱暂时无法连接。",
                 ),
             ),
-        ).toNotificationCenterUiState()
+        ).toNotificationCenterUiState(PersonalWorkspaceUiState())
 
         assertTrue(state.refreshing)
         assertEquals("通知收件箱暂时无法连接。", state.syncError)

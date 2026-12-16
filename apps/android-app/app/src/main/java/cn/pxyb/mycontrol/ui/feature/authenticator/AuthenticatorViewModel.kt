@@ -62,7 +62,7 @@ class AuthenticatorViewModel(application: Application) : AndroidViewModel(applic
       if (cloud != null) sync(store, owner, entries, cloud)
       else {
         try {
-          val remote = if (online()) api.authenticatorVault().optJSONObject("vault") else null
+          val remote = if (online()) api.workspace.authenticatorVault().optJSONObject("vault") else null
           mutableState.update { it.copy(cloudExists = remote != null) }
         } catch (error: Exception) { if (error is CancellationException) throw error }
         entries
@@ -114,7 +114,7 @@ class AuthenticatorViewModel(application: Application) : AndroidViewModel(applic
   }
   fun enable(code: String, authorize: suspend () -> Boolean, passkey: suspend (String) -> String) = perform(authorize, passkey) { store, owner, entries ->
     require(store.readCloud() == null) { "云端备份已经启用。" }
-    require(api.authenticatorVault().optJSONObject("vault") == null) { "账号已有云端备份，请使用恢复密钥恢复。" }
+    require(api.workspace.authenticatorVault().optJSONObject("vault") == null) { "账号已有云端备份，请使用恢复密钥恢复。" }
     val master = AuthenticatorVault.randomKey()
     val recovery = AuthenticatorVault.recoveryKey(code)
     val id = UUID.randomUUID().toString()
@@ -129,7 +129,7 @@ class AuthenticatorViewModel(application: Application) : AndroidViewModel(applic
   }
   fun restoreFromCloud(authorize: suspend () -> Boolean) = perform(authorize, reuseUnlock = true) { store, owner, entries ->
     val cloud = store.readCloud()
-    val remote = requireNotNull(api.authenticatorVault().optJSONObject("vault")) { "账号尚无云端备份。" }
+    val remote = requireNotNull(api.workspace.authenticatorVault().optJSONObject("vault")) { "账号尚无云端备份。" }
     if (cloud == null || cloud.getString("vaultId") != remote.getString("vaultId") ||
       cloud.getInt("keyVersion") != remote.getInt("keyVersion")) {
       mutableState.update { it.copy(cloudExists = true, cloudRecoveryRequired = true) }
@@ -148,7 +148,7 @@ class AuthenticatorViewModel(application: Application) : AndroidViewModel(applic
     authorize: suspend () -> Boolean,
     passkey: suspend (String) -> String,
   ) = perform(authorize, passkey, reuseUnlock = true) { store, owner, entries ->
-    val remote = requireNotNull(api.authenticatorVault().optJSONObject("vault")) { "账号尚无云端备份。" }
+    val remote = requireNotNull(api.workspace.authenticatorVault().optJSONObject("vault")) { "账号尚无云端备份。" }
     val recovery = AuthenticatorVault.recoveryKey(code)
     val master = try { AuthenticatorVault.unwrap(recovery, owner, remote) } finally { recovery.fill(0) }
     try {
@@ -157,7 +157,7 @@ class AuthenticatorViewModel(application: Application) : AndroidViewModel(applic
       try {
         val removed = AuthenticatorVault.deleted(payload)
         val merged = merge(entries, recovered, removed)
-        api.authenticatorVault("/devices", "POST", JSONObject().put("revision", remote.getInt("revision")))
+        api.workspace.authenticatorVault("/devices", "POST", JSONObject().put("revision", remote.getInt("revision")))
         val cloud = JSONObject(remote.toString()).put("master", AuthenticatorVault.encode(master))
           .put("deleted", JSONArray(removed.toList())).put("dirty", true)
         preparePending(owner, merged, cloud)
@@ -168,7 +168,7 @@ class AuthenticatorViewModel(application: Application) : AndroidViewModel(applic
   }
   fun restoreHistory(revision: Int, authorize: suspend () -> Boolean) = perform(authorize, reuseUnlock = true) { store, owner, entries ->
     val cloud = requireNotNull(store.readCloud())
-    val remote = api.authenticatorVault("/history/$revision").getJSONObject("vault")
+    val remote = api.workspace.authenticatorVault("/history/$revision").getJSONObject("vault")
     require(remote.getString("vaultId") == cloud.getString("vaultId") && remote.getInt("keyVersion") == cloud.getInt("keyVersion")) { "历史备份密钥版本不匹配。" }
     val master = AuthenticatorVault.decode(cloud.getString("master"))
     val recovered = try { AuthenticatorVault.entries(AuthenticatorVault.decrypt(master, owner, remote).getJSONArray("entries")) } finally { master.fill(0) }
@@ -196,8 +196,8 @@ class AuthenticatorViewModel(application: Application) : AndroidViewModel(applic
     } finally { master.fill(0); recovery.fill(0) }
   }
   fun deleteCloud(authorize: suspend () -> Boolean, passkey: suspend (String) -> String) = perform(authorize, passkey) { store, _, entries ->
-    val remote = api.authenticatorVault().optJSONObject("vault")
-    if (remote != null) api.authenticatorVault(method = "DELETE", body = JSONObject().put("revision", remote.getInt("revision")))
+    val remote = api.workspace.authenticatorVault().optJSONObject("vault")
+    if (remote != null) api.workspace.authenticatorVault(method = "DELETE", body = JSONObject().put("revision", remote.getInt("revision")))
     store.write(entries, null)
     mutableState.update { it.copy(cloudEnabled = false, cloudExists = false, pending = false, lastSyncedAt = 0, devices = 0, history = emptyList()) }
     entries
@@ -276,7 +276,7 @@ class AuthenticatorViewModel(application: Application) : AndroidViewModel(applic
     }
     val master = AuthenticatorVault.decode(cloud.getString("master"))
     try {
-      val remote = remoteVault ?: api.authenticatorVault().optJSONObject("vault")
+      val remote = remoteVault ?: api.workspace.authenticatorVault().optJSONObject("vault")
       var result: JSONObject? = null
       val pending = cloud.optJSONObject("pendingUpload")
       if (remote != null && pending != null && remote.optString("operationId") == pending.getString("operationId")) {
@@ -303,7 +303,7 @@ class AuthenticatorViewModel(application: Application) : AndroidViewModel(applic
       } else require(cloud.getInt("revision") == 0) { "云端备份已被删除，已停止自动上传。" }
       if (result == null) {
         store.write(entries, cloud)
-        result = api.authenticatorVault(method = "PUT", body = requireNotNull(cloud.optJSONObject("pendingUpload"))).getJSONObject("vault")
+        result = api.workspace.authenticatorVault(method = "PUT", body = requireNotNull(cloud.optJSONObject("pendingUpload"))).getJSONObject("vault")
       }
       cloud.put("revision", result.getInt("revision")).put("ciphertext", result.getString("ciphertext"))
         .put("dirty", false).put("lastSyncedAt", System.currentTimeMillis())

@@ -9,6 +9,7 @@ import cn.pxyb.mycontrol.data.HomeQuickAction
 import cn.pxyb.mycontrol.data.TodoSnapshot
 import cn.pxyb.mycontrol.data.activeUnreadCount
 import cn.pxyb.mycontrol.ui.AppUiState
+import cn.pxyb.mycontrol.ui.feature.workspace.PersonalWorkspaceUiState
 import cn.pxyb.mycontrol.ui.DataSection
 import cn.pxyb.mycontrol.ui.SectionLoadState
 import cn.pxyb.mycontrol.ui.feature.campus.CampusDataUiState
@@ -34,14 +35,16 @@ data class OverviewUiState(
 
 internal fun AppUiState.toOverviewUiState(
     campus: CampusDataUiState,
+    workspace: WorkspaceDataUiState,
+    personal: PersonalWorkspaceUiState,
 ) = OverviewUiState(
     sectionLoadStates = sectionLoadStates.filterKeys { it in overviewContentSections },
-    externalApplications = externalApplications,
+    externalApplications = workspace.externalApplications,
     homeQuickActionOrder = homeQuickActionOrder,
     hiddenHomeQuickActions = hiddenHomeQuickActions,
-    todoSnapshot = todoSnapshot,
+    todoSnapshot = personal.todoSnapshot,
     timetable = campus.timetable,
     campusOverview = campus.overview,
-    unreadAlerts = alerts.activeUnreadCount(),
-    assistantSnapshot = assistantSnapshot,
+    unreadAlerts = personal.alerts.activeUnreadCount(),
+    assistantSnapshot = personal.assistantSnapshot,
 )
