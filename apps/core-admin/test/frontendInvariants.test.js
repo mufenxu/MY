@@ -183,7 +183,10 @@ test('secret cache and Turnstile mutations perform server-backed reauthenticatio
   assert.match(turnstile, /value: values\.secretKey,[\s\S]*\.\.\.proof/);
   assert.match(turnstile, /key: 'turnstile_config',[\s\S]*remark:[\s\S]*\.\.\.proof/);
   assert.match(turnstile, /const onFinish = async \(values\) => \{\s*setPendingValues\(values\);\s*setReauthVisible\(true\);/);
-  assert.match(reauth, /fetchWithTimeout\('\/api\/auth\/reauth'/);
+  assert.match(reauth, /await fetchWithTimeout\(path,\s*\{\s*method: 'POST'/);
+  assert.match(reauth, /await requestReauthentication\('\/api\/auth\/reauth',\s*\{ password, totp \}\)/);
+  assert.match(reauth, /await requestReauthentication\('\/api\/auth\/reauth\/passkey\/options'/);
+  assert.match(reauth, /await requestReauthentication\('\/api\/auth\/reauth\/passkey\/verify',\s*\{ challengeId, response:/);
   assert.match(reauth, /currentPassword: password/);
 });
 
