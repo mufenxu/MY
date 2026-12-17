@@ -1,40 +1,55 @@
 package cn.pxyb.mycontrol.ui.feature.tools
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import cn.pxyb.mycontrol.data.PumpAccess
 import cn.pxyb.mycontrol.data.PumpCommand
 import cn.pxyb.mycontrol.data.PumpStatus
 import cn.pxyb.mycontrol.ui.components.button.AppButton
+import cn.pxyb.mycontrol.ui.components.button.AppSecondaryButton
 import cn.pxyb.mycontrol.ui.components.dialog.AppConfirmDialog
-import cn.pxyb.mycontrol.ui.components.dialog.AppDialog
 import cn.pxyb.mycontrol.ui.components.display.*
 import cn.pxyb.mycontrol.ui.components.feedback.*
 import cn.pxyb.mycontrol.ui.components.filter.AppSegmentedControl
 import cn.pxyb.mycontrol.ui.components.input.AppSwitch
 import cn.pxyb.mycontrol.ui.components.layout.*
 import cn.pxyb.mycontrol.ui.theme.ColorTokens
+import cn.pxyb.mycontrol.ui.theme.Ink
+import cn.pxyb.mycontrol.ui.theme.Surface
+import cn.pxyb.mycontrol.ui.theme.InkMuted
+import cn.pxyb.mycontrol.ui.theme.Border
 import java.util.Locale
-import kotlin.math.cos
-import kotlin.math.sin
+import kotlin.math.roundToInt
 
 internal fun Double?.reading(unit: String, decimals: Int = 1): String =
     this?.let { String.format(Locale.ROOT, "%.${decimals}f", it) + unit } ?: "—"
 
-private fun Double?.powerLabel() = if (this != null && this >= 1000) (this / 1000).reading(" kW", 2) else reading(" W", 0)
+internal fun Double?.powerLabel() = if (this != null && this >= 1000) (this / 1000).reading(" kW", 2) else reading(" W", 0)
 private fun Int?.degrees() = this?.let { "$it℃" } ?: "—"
 
 private val HeatPumpState.label: String get() = when {
@@ -83,17 +98,27 @@ internal fun HeatPumpTile(state: HeatPumpState, onOpen: () -> Unit, onControl: (
 }
 
 @Composable
-private fun PumpPower(state: HeatPumpState, onControl: (PumpCommand) -> Unit) {
+private fun PumpPower(state: HeatPumpState, onControl: (PumpCommand) -> Unit, compact: Boolean = true) {
     val on = state.status?.power
     var confirm by remember(on, state.status?.online, state.access, state.error) { mutableStateOf(false) }
     if (on == null || !state.status.online || state.error != null || state.access != PumpAccess.Manage) {
         if (state.access == PumpAccess.View) AppStatusBadge("只读", AppStatusSemantic.Neutral)
         return
     }
-    AppSwitch(
-        checked = on, onCheckedChange = { confirm = true }, enabled = state.canControl,
-        modifier = Modifier.semantics { contentDescription = "空气能电源" },
-    )
+    if (compact) {
+        AppSwitch(
+            checked = on, onCheckedChange = { confirm = true }, enabled = state.canControl,
+            modifier = Modifier.semantics { contentDescription = "空气能电源" },
+        )
+    } else {
+        val colors = MaterialTheme.colorScheme
+        AppHeaderIconButton(
+            Icons.Outlined.PowerSettingsNew, if (on) "关闭空气能" else "开启空气能", { confirm = true },
+            size = 44.dp, enabled = state.canControl, loading = state.pending,
+            iconTint = if (on) colors.onPrimary else colors.primary,
+            containerColor = if (on) colors.primary else colors.surface,
+        )
+    }
     if (confirm && state.canControl) {
         val action = if (on) "关闭" else "开启"
         AppConfirmDialog(
@@ -140,25 +165,14 @@ internal fun HeatPumpScreen(
             AppSectionColumns(
                 leading = {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        PumpOverview(state, status, onControl)
                         PumpControls(state, status, onControl)
-                        AppPanel {
-                            AppActionRow(
-                                title = "智能设置", icon = Icons.Outlined.Schedule,
-                                subtitle = when {
-                                    state.schedule?.timed == true -> "分时温控 · 默认 ${state.schedule.baseline}℃"
-                                    state.schedule?.smart == true -> "谷电 ${state.schedule.valley}℃ · 峰电 ${state.schedule.peak}℃"
-                                    state.schedule != null -> "谷电定时与分时温控均已关闭"
-                                    else -> "谷电定时与分时温控"
-                                },
-                                onClick = onSettings, enabled = !state.pending && state.access != null,
-                            )
-                        }
                     }
                 },
                 trailing = {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         PumpEnergyPanel(state, onLoadWeek)
-                        PumpDiagnostics(state, status)
+                        PumpShortcuts(state, status, onSettings)
                     }
                 },
             )
@@ -167,58 +181,83 @@ internal fun HeatPumpScreen(
 }
 
 @Composable
-private fun PumpControls(state: HeatPumpState, status: PumpStatus, onControl: (PumpCommand) -> Unit) {
-    val active = state.canControl && status.power == true
-    var editingTank by remember(status.mode, status.power, status.online) { mutableStateOf<Boolean?>(null) }
-    var mode by remember(status.mode, status.power) { mutableStateOf<String?>(null) }
-    AppPanel {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                val semantic = when {
-                    state.error != null || (status.fault ?: 0) > 0 -> AppStatusSemantic.Error
-                    !status.online -> AppStatusSemantic.Neutral
-                    state.pending || status.defrost -> AppStatusSemantic.Info
-                    else -> AppStatusSemantic.Success
+private fun PumpOverview(state: HeatPumpState, status: PumpStatus, onControl: (PumpCommand) -> Unit) {
+    val blue = ColorTokens.Blue
+    val dot = when {
+        state.error != null || (status.fault ?: 0) > 0 -> MaterialTheme.colorScheme.error
+        !status.online -> MaterialTheme.colorScheme.onSurfaceVariant
+        state.pending || status.defrost -> blue.foreground
+        else -> ColorTokens.Green.foreground
+    }
+    AppPanel(containerColor = blue.container) {
+        Row(
+            Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(blue.container, blue.border)))
+                .padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            Column(Modifier.weight(1.12f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(Modifier.heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.size(8.dp).background(dot, CircleShape))
+                    Text(state.label, style = MaterialTheme.typography.labelLarge)
                 }
-                AppStatusBadge(state.label, semantic)
-                PumpPower(state, onControl)
+                Text(status.water.reading("℃"), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.SemiBold)
+                Text("回水温度", style = MaterialTheme.typography.bodyMedium)
+                Text("出水 ${status.outlet.reading("℃")}  ·  室外 ${status.outdoor.reading("℃")}",
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            TemperatureDial(status)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AppMetricCell("室外温度", status.outdoor.reading("℃"), Modifier.weight(1f), centered = true)
-                AppMetricCell("出水温度", status.outlet.reading("℃"), Modifier.weight(1f), centered = true)
-                AppMetricCell("估算功率", status.watts.powerLabel(), Modifier.weight(1f), centered = true)
-            }
-            if (!status.online || state.error != null) {
-                Text("以上为上次同步的读数，设备状态恢复后可操作。", style = MaterialTheme.typography.bodySmall)
-            }
-            AppSegmentedControl(
-                options = listOf("heating", "cold"), selected = status.mode, onSelect = { mode = it },
-                label = { if (it == "heating") "制热" else "制冷" }, enabled = active, modifier = Modifier.fillMaxWidth(),
-            )
-            AppInsetPanel {
-                Column {
-                    listOf(false, true).forEach { tank ->
-                        val degrees = if (tank) status.tankTarget else status.target
-                        AppActionRow(
-                            title = if (tank) "水箱设温" else "目标水温",
-                            subtitle = if (tank) "20–60℃" else "15–60℃",
-                            enabled = active && degrees != null, onClick = { editingTank = tank },
-                            trailingContent = {
-                                Text(degrees?.let { "$it℃  ›" } ?: "未同步", style = MaterialTheme.typography.titleMedium,
-                                    color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-                            },
-                        )
-                    }
-                }
-            }
-            if (state.schedule?.let { it.smart || it.timed } == true) {
-                Text("自动调温已开启，手动设温可能被下一次定时任务调整。", style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+                PumpPower(state, onControl, compact = false)
+                HeatPumpIllustration(status.online && status.power == true)
             }
         }
     }
-    if (!active) return
+    if (!status.online || state.error != null) {
+        Text("当前显示上次同步的读数，恢复连接后可操作。", style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+private fun PumpControls(state: HeatPumpState, status: PumpStatus, onControl: (PumpCommand) -> Unit) {
+    val active = state.canControl && status.power == true
+    var mode by remember(status.mode, active) { mutableStateOf<String?>(null) }
+    // 只在设备设定值或可控状态改变时清除草稿，常规遥测刷新不打断调温。
+    var water by remember(status.target, status.mode, status.online, status.power, state.access, state.error) {
+        mutableStateOf<Int?>(null)
+    }
+    var tank by remember(status.tankTarget, status.mode, status.online, status.power, state.access, state.error) {
+        mutableStateOf<Int?>(null)
+    }
+    val dirty = water != null || tank != null
+    AppPanel {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("温度控制", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                AppSegmentedControl(
+                    options = listOf("heating", "cold"), selected = status.mode, onSelect = { mode = it },
+                    label = { if (it == "heating") "制热" else "制冷" }, enabled = active && !dirty,
+                    modifier = Modifier.width(144.dp),
+                )
+            }
+            TemperatureSlider("目标水温", water ?: status.target, 15, active) { water = it.takeUnless { it == status.target } }
+            TemperatureSlider("水箱温度", tank ?: status.tankTarget, 20, active) { tank = it.takeUnless { it == status.tankTarget } }
+            if (dirty) {
+                if (state.schedule?.let { it.smart || it.timed } == true) {
+                    Text("自动调温已开启，下次定时任务可能调整水温。", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AppSecondaryButton("撤销", { water = null; tank = null }, compact = true)
+                    val summary = listOfNotNull(water?.let { "水温 $it°" }, tank?.let { "水箱 $it°" }).joinToString(" · ")
+                    AppButton("确认$summary", {
+                        onControl(PumpCommand.Targets(water, tank))
+                        water = null
+                        tank = null
+                    }, Modifier.weight(1f), enabled = active, compact = true)
+                }
+            }
+        }
+    }
     mode?.let { selected ->
         val label = if (selected == "heating") "制热" else "制冷"
         AppConfirmDialog(
@@ -227,22 +266,39 @@ private fun PumpControls(state: HeatPumpState, status: PumpStatus, onControl: (P
             onConfirm = { mode = null; onControl(PumpCommand.Mode(selected == "heating")) },
         )
     }
-    editingTank?.let { tank ->
-        val initial = (if (tank) status.tankTarget else status.target) ?: return@let
-        val min = if (tank) 20 else 15
-        val title = if (tank) "水箱设温" else "目标水温"
-        var selected by remember(initial) { mutableIntStateOf(initial.coerceIn(min, 60)) }
-        AppDialog(
-            title = title, subtitle = "当前设定 $initial℃ · 可调 $min–60℃", onDismissRequest = { editingTank = null },
-            footer = {
-                AppButton("设为 $selected℃", {
-                    editingTank = null
-                    onControl(PumpCommand.Target(selected, tank))
-                }, Modifier.fillMaxWidth(), enabled = selected != initial)
-            },
-        ) {
-            TemperatureStepper(title, selected, min, onChange = { selected = it })
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TemperatureSlider(label: String, value: Int?, min: Int, enabled: Boolean, onChange: (Int) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val accent = if (enabled) colors.primary else colors.outline
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(label, style = MaterialTheme.typography.bodyMedium)
+        if (value == null) {
+            Spacer(Modifier.weight(1f))
+            Text("未同步", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            return@Row
         }
+        val fraction = ((value - min).toFloat() / (60 - min)).coerceIn(0f, 1f)
+        Slider(
+            value = value.toFloat(), onValueChange = { onChange(it.roundToInt()) },
+            valueRange = min.toFloat()..60f, steps = 60 - min - 1, enabled = enabled,
+            modifier = Modifier.weight(1f).semantics {
+                contentDescription = label
+                stateDescription = "$value 摄氏度"
+            },
+            thumb = {
+                Box(Modifier.size(20.dp).background(colors.surface, CircleShape).border(4.dp, accent, CircleShape))
+            },
+            track = {
+                Box(Modifier.fillMaxWidth().height(7.dp).background(colors.surfaceContainerHigh, CircleShape)) {
+                    Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(accent, CircleShape))
+                }
+            },
+        )
+        Text(value.degrees(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -258,33 +314,48 @@ internal fun TemperatureStepper(label: String, value: Int, min: Int = 15, enable
 }
 
 @Composable
-private fun TemperatureDial(status: PumpStatus) {
-    val color = when {
-        !status.online || status.power != true -> MaterialTheme.colorScheme.onSurfaceVariant
-        status.mode == "cold" -> ColorTokens.Cyan.foreground
-        else -> ColorTokens.Orange.foreground
-    }
-    val track = MaterialTheme.colorScheme.surfaceContainerHighest
-    val marker = MaterialTheme.colorScheme.primary
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.widthIn(max = 240.dp).fillMaxWidth().aspectRatio(1.24f)) {
-            val radius = size.width * .45f
-            val origin = Offset(center.x, radius + 6.dp.toPx())
-            fun point(index: Float, distance: Float): Offset {
-                val angle = Math.toRadians(144.0 + index * 252.0 / 60)
-                return origin + Offset(cos(angle).toFloat(), sin(angle).toFloat()) * distance
+private fun HeatPumpIllustration(running: Boolean) {
+    Canvas(Modifier.widthIn(max = 174.dp).fillMaxWidth().aspectRatio(1.58f).alpha(if (running) 1f else .66f)) {
+        // 固定透视坐标，机身和风扇随可用宽度等比缩放。
+        scale(size.width / 190f, pivot = Offset.Zero) {
+            drawOval(Ink.copy(alpha = .12f), Offset(7f, 98f), androidx.compose.ui.geometry.Size(176f, 21f))
+            drawLine(InkMuted, Offset(20f, 99f), Offset(42f, 101f), 11f)
+            drawLine(InkMuted, Offset(116f, 106f), Offset(137f, 108f), 11f)
+            val top = Path().apply {
+                moveTo(5f, 17f); lineTo(48f, 4f); lineTo(184f, 13f); lineTo(143f, 27f); close()
             }
-            for (i in 0..60) {
-                val length = if (i % 5 == 0) 14.dp.toPx() else 8.dp.toPx()
-                drawLine(if (i <= (status.water ?: -1.0)) color else track,
-                    point(i.toFloat(), radius - length), point(i.toFloat(), radius), 3.dp.toPx(), StrokeCap.Round)
+            drawPath(top, lerp(Surface, Border, .45f))
+            val side = Path().apply {
+                moveTo(143f, 27f); lineTo(184f, 13f); lineTo(184f, 94f); lineTo(143f, 111f); close()
             }
-            status.target?.let { drawCircle(marker, 5.dp.toPx(), point(it.toFloat(), radius - 5.dp.toPx())) }
-        }
-        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(top = 24.dp)) {
-            Text("回水温度", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(status.water.reading("℃"), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
-            Text("目标 ${status.target.degrees()}", color = marker, style = MaterialTheme.typography.labelLarge)
+            drawPath(side, Brush.horizontalGradient(listOf(lerp(Border, InkMuted, .25f), InkMuted), 143f, 200f))
+            repeat(12) { i ->
+                drawLine(Ink.copy(alpha = .5f), Offset(150f, 31f + i * 6), Offset(178f, 21f + i * 6), 1.8f)
+            }
+            val front = Path().apply {
+                moveTo(5f, 17f); lineTo(143f, 27f); lineTo(143f, 111f); lineTo(5f, 101f); close()
+            }
+            drawPath(front, Brush.verticalGradient(listOf(Surface, lerp(Border, InkMuted, .12f)), 20f, 110f))
+            drawLine(Border, Offset(98f, 25f), Offset(98f, 107f))
+            drawLine(Ink, Offset(105f, 40f), Offset(136f, 42f), 8f)
+            drawCircle(if (running) ColorTokens.GreenDark.foreground else InkMuted, 1.8f, Offset(130f, 41f))
+            repeat(5) { i ->
+                drawLine(InkMuted.copy(alpha = .7f), Offset(110f, 77f + i * 4), Offset(133f, 79f + i * 4), 1.5f)
+            }
+            val hub = Offset(51f, 62f)
+            drawCircle(InkMuted, 39f, hub)
+            drawCircle(Ink, 37f, hub)
+            val blade = Path().apply {
+                moveTo(51f, 62f)
+                cubicTo(20f, 60f, 12f, 38f, 46f, 28f)
+                quadraticTo(38f, 45f, 51f, 62f)
+            }
+            repeat(5) { rotate(it * 72f, hub) { drawPath(blade, InkMuted) } }
+            val grille = Border.copy(alpha = .62f)
+            repeat(10) { drawCircle(grille, 8f + 3.2f * it, hub, style = Stroke(.7f)) }
+            repeat(12) { rotate(it * 30f, hub) { drawLine(grille, hub, Offset(51f, 25f), .8f) } }
+            drawCircle(Ink, 8f, hub)
+            drawCircle(InkMuted, 4f, hub)
         }
     }
 }

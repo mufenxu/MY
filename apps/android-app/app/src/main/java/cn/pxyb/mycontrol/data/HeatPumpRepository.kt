@@ -51,11 +51,15 @@ internal data class PumpSchedule(
     val periods: List<PumpPeriod> = emptyList(),
 )
 
-internal sealed class PumpCommand(val code: String, val value: Any) {
-    class Power(on: Boolean) : PumpCommand("switch", on)
-    class Mode(heat: Boolean) : PumpCommand("mode", if (heat) "heating" else "cold")
-    class Target(degrees: Int, tank: Boolean) : PumpCommand(if (tank) "SET_TANK_TEMP" else "temp_set", degrees) {
-        init { require(degrees in (if (tank) 20 else 15)..60) }
+internal sealed class PumpCommand {
+    class Power(val on: Boolean) : PumpCommand()
+    class Mode(val heat: Boolean) : PumpCommand()
+    class Targets(val water: Int?, val tank: Int?) : PumpCommand() {
+        init {
+            require(water != null || tank != null)
+            require(water == null || water in 15..60)
+            require(tank == null || tank in 20..60)
+        }
     }
 }
 
@@ -122,8 +126,19 @@ internal class HeatPumpRepository(private val http: PlatformHttpClient) {
     }
 
     suspend fun control(command: PumpCommand): String {
-        val item = JSONObject().put("code", command.code).put("value", command.value)
-        return request("control", JSONObject().put("commands", JSONArray().put(item)))
+        val commands = JSONArray()
+        fun add(code: String, value: Any) {
+            commands.put(JSONObject().put("code", code).put("value", value))
+        }
+        when (command) {
+            is PumpCommand.Power -> add("switch", command.on)
+            is PumpCommand.Mode -> add("mode", if (command.heat) "heating" else "cold")
+            is PumpCommand.Targets -> {
+                command.water?.let { add("temp_set", it) }
+                command.tank?.let { add("SET_TANK_TEMP", it) }
+            }
+        }
+        return request("control", JSONObject().put("commands", commands))
             .getString("commandId").also { check(it.isNotBlank()) }
     }
 

@@ -9,7 +9,10 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import cn.pxyb.mycontrol.data.PumpStatus
@@ -19,74 +22,48 @@ import cn.pxyb.mycontrol.ui.components.display.*
 import cn.pxyb.mycontrol.ui.components.feedback.AppFeedbackBanner
 import cn.pxyb.mycontrol.ui.components.feedback.AppLoadingState
 import cn.pxyb.mycontrol.ui.components.filter.AppSegmentedControl
-import cn.pxyb.mycontrol.ui.components.layout.AppInsetPanel
 import cn.pxyb.mycontrol.ui.components.layout.AppPanel
 import cn.pxyb.mycontrol.ui.theme.ColorTokens
 import cn.pxyb.mycontrol.util.DateTimeUtils
 
 @Composable
 internal fun PumpEnergyPanel(state: HeatPumpState, onLoadWeek: () -> Unit) {
-    var showWeek by remember { mutableStateOf(false) }
-    var water by rememberSaveable { mutableStateOf(true) }
+    var analysis by remember { mutableStateOf(false) }
     AppPanel {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            AppSectionHeader("今日能耗", trailing = {
-                AppTextAction("近七天", { showWeek = true; onLoadWeek() }, showChevron = true)
-            })
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AppMetricCell("用电量", state.today?.kwh.reading(" kWh", 2), Modifier.weight(1.25f), ColorTokens.Blue.foreground)
-                AppMetricCell("预估电费", state.today?.cost.reading(" 元", 2), Modifier.weight(1f))
-                AppMetricCell("估算 COP", state.status?.cop.reading(""), Modifier.weight(.9f))
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("主机功率", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                AppTextAction("用电分析", { analysis = true }, color = MaterialTheme.colorScheme.primary, showChevron = true)
             }
-            AppInsetPanel {
-                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("近 24 小时", style = MaterialTheme.typography.titleSmall)
-                    AppSegmentedControl(listOf(true, false), water, { water = it },
-                        label = { if (it) "回水温度" else "主机功率" }, modifier = Modifier.fillMaxWidth())
-                    val samples = remember(state.history, water) {
-                        state.history.orEmpty().mapNotNull { item ->
-                            (if (water) item.water else item.watts)?.let { item.time to it }
-                        }
-                    }
-                    if (samples.isEmpty()) {
-                        Text(if (state.history == null && "历史趋势" !in state.failed) "正在读取趋势…" else "暂无采样记录")
-                    } else {
-                        val values = samples.map { it.second }
-                        val unit = if (water) "℃" else " W"
-                        val digits = if (water) 1 else 0
-                        val low = values.minOrNull().reading(unit, digits)
-                        val high = values.maxOrNull().reading(unit, digits)
-                        Text("最低 $low   ·   最高 $high", style = MaterialTheme.typography.labelMedium)
-                        TelemetrySmoothAreaChart(values, if (water) ColorTokens.Cyan.foreground else ColorTokens.Amber.foreground)
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(samples.first().first, style = MaterialTheme.typography.labelSmall)
-                            Text("${samples.size} 个采样点", style = MaterialTheme.typography.labelSmall)
-                            Text(samples.last().first, style = MaterialTheme.typography.labelSmall)
-                        }
-                    }
-                }
+            PumpTrend(state, water = false)
+            Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AppMetricCell("估算总功率", state.status?.watts.powerLabel(), Modifier.weight(1f), centered = true)
+                AppMetricCell("今日用电", state.today?.kwh.reading(" kWh", 2), Modifier.weight(1.18f), centered = true)
+                AppMetricCell("预估电费", state.today?.cost.reading(" 元", 2), Modifier.weight(1f), centered = true)
             }
-            Text("实时功率含开机时的循环泵估算用电。历史功率仅估算主机用电。", style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
-    if (showWeek) {
-        AppDialog(title = "近七天能耗", onDismissRequest = { showWeek = false }) {
-            val days = state.week
-            when {
-                "七日能耗" in state.failed -> AppFeedbackBanner("无法获取七日能耗", error = true, onRetry = onLoadWeek)
-                days == null -> AppLoadingState("正在读取能耗")
-                days.isEmpty() -> Text("暂无能耗记录")
-                else -> Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    val max = days.maxOf { it.kwh }.takeIf { it > 0 } ?: 1.0
-                    Text("合计 ${days.sumOf { it.kwh }.reading(" kWh", 2)}", style = MaterialTheme.typography.headlineSmall)
-                    Text("预估电费 ${days.sumOf { it.cost }.reading(" 元", 2)}", style = MaterialTheme.typography.bodyMedium)
-                    days.forEach { day ->
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            AppDetailRow(day.date, "${day.kwh.reading(" kWh", 2)} · ${day.cost.reading(" 元", 2)}")
-                            LinearProgressIndicator(progress = { (day.kwh / max).toFloat() }, modifier = Modifier.fillMaxWidth())
-                        }
-                    }
+    if (analysis) {
+        var tab by remember { mutableStateOf("主机功率") }
+        AppDialog(title = "用电分析", onDismissRequest = { analysis = false }) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                AppSegmentedControl(
+                    listOf("主机功率", "回水温度", "七日用电"), tab,
+                    onSelect = {
+                        tab = it
+                        if (it == "七日用电") onLoadWeek()
+                    }, label = { it },
+                )
+                if (tab == "七日用电") {
+                    WeeklyUsage(state, onLoadWeek)
+                } else {
+                    PumpTrend(state, water = tab == "回水温度", detailed = true)
+                    AppDetailRow("今日用电", state.today?.kwh.reading(" kWh", 2))
+                    AppDetailRow("今日预估电费", state.today?.cost.reading(" 元", 2))
+                    Text("实时总功率包含开机时的循环泵估算用电，历史曲线仅估算主机功率。",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -94,25 +71,83 @@ internal fun PumpEnergyPanel(state: HeatPumpState, onLoadWeek: () -> Unit) {
 }
 
 @Composable
-internal fun PumpDiagnostics(state: HeatPumpState, status: PumpStatus) {
-    var expanded by rememberSaveable { mutableStateOf(false) }
+private fun PumpTrend(state: HeatPumpState, water: Boolean, detailed: Boolean = false) {
+    val samples = remember(state.history, water) {
+        state.history.orEmpty().mapNotNull { item ->
+            (if (water) item.water else item.watts)?.let { item.time to it }
+        }
+    }
+    if (samples.isEmpty()) {
+        val loading = state.history == null && "历史趋势" !in state.failed
+        Text(if (loading) "正在读取趋势…" else "近 24 小时暂无采样记录",
+            Modifier.padding(vertical = 16.dp), style = MaterialTheme.typography.bodyMedium)
+        return
+    }
+    val values = samples.map { it.second }
+    if (detailed) {
+        val unit = if (water) "℃" else " W"
+        val digits = if (water) 1 else 0
+        val low = values.minOrNull().reading(unit, digits)
+        val high = values.maxOrNull().reading(unit, digits)
+        Text("最低 $low   ·   最高 $high", style = MaterialTheme.typography.labelMedium)
+    }
+    TelemetrySmoothAreaChart(values, if (water) ColorTokens.Cyan.foreground else ColorTokens.Blue.foreground)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        listOf(samples.first().first, "近 24 小时", samples.last().first).forEach {
+            Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun WeeklyUsage(state: HeatPumpState, onLoadWeek: () -> Unit) {
+    val days = state.week
+    when {
+        "七日能耗" in state.failed -> AppFeedbackBanner("无法获取七日能耗", error = true, onRetry = onLoadWeek)
+        days == null -> AppLoadingState("正在读取能耗")
+        days.isEmpty() -> Text("暂无能耗记录")
+        else -> {
+            val max = days.maxOf { it.kwh }.takeIf { it > 0 } ?: 1.0
+            Text("合计 ${days.sumOf { it.kwh }.reading(" kWh", 2)}", style = MaterialTheme.typography.headlineSmall)
+            Text("预估电费 ${days.sumOf { it.cost }.reading(" 元", 2)}", style = MaterialTheme.typography.bodyMedium)
+            days.forEach { day ->
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    AppDetailRow(day.date, "${day.kwh.reading(" kWh", 2)} · ${day.cost.reading(" 元", 2)}")
+                    LinearProgressIndicator(progress = { (day.kwh / max).toFloat() }, modifier = Modifier.fillMaxWidth())
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun PumpShortcuts(state: HeatPumpState, status: PumpStatus, onSettings: () -> Unit) {
+    var diagnostics by remember { mutableStateOf(false) }
     val fault = status.fault?.takeIf { it > 0 }
     val protections = listOf("电流过大限频", "排气过高限频", "盘管制冷限频", "模块过热限频", "系统高压限频", "电压保护", "节流后低温限频")
         .filterIndexed { index, _ -> status.protection and (1 shl index) != 0 }
-    AppPanel {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            AppSectionHeader("运行参数", icon = Icons.Outlined.MonitorHeart, trailing = {
-                AppTextAction(if (expanded) "收起" else "全部参数", { expanded = !expanded }, showChevron = !expanded)
-            })
-            if (fault != null) Text("E$fault · ${faultDescription(fault)}", color = MaterialTheme.colorScheme.error)
-            if (protections.isNotEmpty()) Text(protections.joinToString(" · "), color = ColorTokens.Amber.foreground)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AppMetricCell("运行频率", status.frequency.reading(" Hz", 0), Modifier.weight(1f))
-                AppMetricCell("目标频率", status.targetFrequency.reading(" Hz", 0), Modifier.weight(1f))
-                AppMetricCell("运行负荷", status.load.reading("%", 0), Modifier.weight(1f))
-            }
-            status.load?.let { LinearProgressIndicator(progress = { it.toFloat() / 100 }, modifier = Modifier.fillMaxWidth()) }
-            if (expanded) {
+    if (fault != null) Text("E$fault · ${faultDescription(fault)}", color = MaterialTheme.colorScheme.error)
+    if (protections.isNotEmpty()) Text(protections.joinToString(" · "), color = ColorTokens.Amber.foreground)
+    val schedule = when {
+        state.schedule?.timed == true -> "分时温控"
+        state.schedule?.smart == true -> "谷电定时"
+        state.schedule != null -> "未启用"
+        else -> "温控计划"
+    }
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        PumpShortcut("智能设置", schedule, Icons.Outlined.CalendarMonth, Modifier.weight(1f).fillMaxHeight(),
+            enabled = !state.pending && state.access != null, onClick = onSettings)
+        PumpShortcut("运行参数", "负荷 ${status.load.reading("%", 0)}", Icons.Outlined.MonitorHeart,
+            Modifier.weight(1f).fillMaxHeight(), onClick = { diagnostics = true })
+    }
+    if (diagnostics) {
+        AppDialog(title = "运行参数", onDismissRequest = { diagnostics = false }) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                AppDetailRow("运行频率", status.frequency.reading(" Hz", 0))
+                AppDetailRow("目标频率", status.targetFrequency.reading(" Hz", 0))
+                AppDetailRow("运行负荷", status.load.reading("%", 0))
+                status.load?.let { LinearProgressIndicator(progress = { it.toFloat() / 100 }, modifier = Modifier.fillMaxWidth()) }
+                AppDetailRow("估算制热能效（COP）", status.cop.reading(""))
                 AppDivider(paddingStart = 0.dp, paddingEnd = 0.dp)
                 AppDetailRow("输入电压", status.voltage.reading(" V", 0))
                 AppDetailRow("运行电流", status.current.reading(" A"))
@@ -124,15 +159,31 @@ internal fun PumpDiagnostics(state: HeatPumpState, status: PumpStatus) {
                     AppDetailRow("消息通道", if (health.connected) "已连接" else "未连接")
                     AppDetailRow("最近云端同步", DateTimeUtils.formatPlatformTime(health.cloudSync))
                 }
+                val source = when (status.source) {
+                    "realtime-push" -> "实时推送"
+                    "cache" -> "服务端缓存"
+                    "cloud-api" -> "云端同步"
+                    else -> "状态更新时间"
+                }
+                Text("$source · ${DateTimeUtils.formatPlatformTime(status.updated)}", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            val source = when (status.source) {
-                "realtime-push" -> "实时推送"
-                "cache" -> "服务端缓存"
-                "cloud-api" -> "云端同步"
-                else -> "状态更新时间"
+        }
+    }
+}
+
+@Composable
+private fun PumpShortcut(
+    title: String, detail: String, icon: ImageVector, modifier: Modifier, enabled: Boolean = true, onClick: () -> Unit,
+) {
+    AppPanel(modifier, onClick = onClick, enabled = enabled) {
+        Row(Modifier.fillMaxSize().padding(12.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AppIconTile(icon, ColorTokens.Blue.foreground, ColorTokens.Blue.container)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Text("$source · ${DateTimeUtils.formatPlatformTime(status.updated)}", style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
