@@ -20,6 +20,7 @@ package cn.pxyb.mycontrol.ui.components.layout
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloudDownload
@@ -85,6 +86,11 @@ private data class TopBarGlyph(
 )
 
 private const val SearchLens = "M3 11a8 8 0 1 0 16 0 8 8 0 1 0-16 0Z"
+private const val AppsTile = "h2.4a2.3 2.3 0 0 1 2.3 2.3v2.4a2.3 2.3 0 0 1-2.3 2.3" +
+    "h-2.4a2.3 2.3 0 0 1-2.3-2.3v-2.4a2.3 2.3 0 0 1 2.3-2.3Z"
+private const val AppsShade = "M5.3 14" + AppsTile +
+    "M16.1 2.9Q17.5 1.5 18.9 2.9L21.1 5.1Q22.5 6.5 21.1 7.9L18.9 10.1" +
+    "Q17.5 11.5 16.1 10.1L13.9 7.9Q12.5 6.5 13.9 5.1Z"
 private const val BellBody = "M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673" +
     "C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326Z"
 private const val CalendarFrame = "M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z"
@@ -100,6 +106,10 @@ private const val ScanCorners = "M3 7V5a2 2 0 0 1 2-2h2 M17 3h2a2 2 0 0 1 2 2v2 
     "M21 17v2a2 2 0 0 1-2 2h-2 M7 21H5a2 2 0 0 1-2-2v-2"
 
 private fun topBarGlyph(icon: ImageVector): TopBarGlyph? = when (icon) {
+    Icons.Outlined.Apps -> TopBarGlyph(
+        outline = "M5.3 3" + AppsTile + "M16.3 14" + AppsTile + AppsShade,
+        shade = AppsShade,
+    )
     Icons.Outlined.Search -> TopBarGlyph(SearchLens + "M21 21l-4.3-4.3", shade = SearchLens)
     Icons.Outlined.Notifications -> TopBarGlyph(BellBody + "M10.268 21a2 2 0 0 0 3.464 0", shade = BellBody)
     AppScanIcon -> TopBarGlyph(
