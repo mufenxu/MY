@@ -596,6 +596,12 @@ private class Shelf3DRenderThread(
                 EGL14.EGL_DEPTH_SIZE, 16,
                 EGL14.EGL_NONE,
             ),
+            intArrayOf(
+                EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
+                EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8,
+                EGL14.EGL_DEPTH_SIZE, 16,
+                EGL14.EGL_NONE,
+            ),
         )
         var chosenConfig: EGLConfig? = null
         val configs = arrayOfNulls<EGLConfig>(1)

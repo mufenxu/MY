@@ -134,7 +134,7 @@ internal fun PickupShelfMap(
     var cutawayEnabled by remember { mutableStateOf(true) }
     var pickerOpen by remember(parsed) { mutableStateOf(false) }
     var renderUnsupported by remember(parsed) { mutableStateOf(false) }
-    var textureViewRef by remember { mutableStateOf<PickupShelf3DTextureView?>(null) }
+    val textureViewHolder = remember(parsed) { arrayOfNulls<PickupShelf3DTextureView>(1) }
 
     LaunchedEffect(parsed, sceneData) {
         controller.updateScene(parsed, sceneData, resetCamera = false)
@@ -174,18 +174,17 @@ internal fun PickupShelfMap(
         }
     }
 
-    DisposableEffect(lifecycleOwner, textureViewRef) {
+    DisposableEffect(lifecycleOwner, textureViewHolder) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_PAUSE -> textureViewRef?.setPaused(true)
-                Lifecycle.Event.ON_RESUME -> textureViewRef?.setPaused(false)
+                Lifecycle.Event.ON_PAUSE -> textureViewHolder[0]?.setPaused(true)
+                Lifecycle.Event.ON_RESUME -> textureViewHolder[0]?.setPaused(false)
                 else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            textureViewRef?.releaseRenderer()
         }
     }
 
@@ -340,12 +339,12 @@ internal fun PickupShelfMap(
                             modifier = Modifier.fillMaxSize(),
                             factory = { ctx ->
                                 PickupShelf3DTextureView(ctx, controller).also { view ->
-                                    textureViewRef = view
+                                    textureViewHolder[0] = view
                                 }
                             },
                             onRelease = { view ->
                                 view.releaseRenderer()
-                                if (textureViewRef === view) textureViewRef = null
+                                if (textureViewHolder[0] === view) textureViewHolder[0] = null
                             },
                         )
                         // 同步投影的高清 2D 标牌叠加层（大门/出库点/前台/防重叠货架编号牌）
