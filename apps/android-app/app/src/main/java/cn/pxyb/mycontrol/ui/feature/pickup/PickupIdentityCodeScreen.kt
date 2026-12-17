@@ -51,6 +51,7 @@ import cn.pxyb.mycontrol.ui.components.display.AppStatusSemantic
 import cn.pxyb.mycontrol.ui.components.feedback.LocalAppFeedback
 import cn.pxyb.mycontrol.ui.components.layout.AppPanel
 import cn.pxyb.mycontrol.ui.components.layout.AppSubPage
+import cn.pxyb.mycontrol.ui.theme.ColorTokens
 import java.time.LocalTime
 import java.time.ZoneId
 import kotlinx.coroutines.delay
@@ -188,9 +189,15 @@ internal fun PickupIdentityCodeScreen(contentPadding: PaddingValues, onBack: () 
                             }
                         }
                         AppDivider()
+                        val stationBrandColor = when (station.id) {
+                            2 -> ColorTokens.Blue.foreground
+                            4 -> ColorTokens.Amber.foreground
+                            else -> ColorTokens.Red.foreground
+                        }
                         key(station.id) {
                             PickupShelfMap(
                                 stationName = station.name,
+                                stationBrandColor = stationBrandColor,
                                 layout = layouts?.get(station.id),
                                 loading = layouts == null,
                                 modifier = Modifier.padding(16.dp),

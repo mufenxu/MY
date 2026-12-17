@@ -89,11 +89,20 @@
   function renderEngine(canvas) {
     const layer=document.createElement('canvas');
     const ctx=layer.getContext('2d',{alpha:true,willReadFrequently:true});
-    const output=canvas.getContext('2d',{alpha:true});
+    const output=canvas.getContext('2d',{alpha:true,willReadFrequently:true});
     let width,height,focal,scale,xc,yc,sY,cY,sP,cP,depth,baseZ,baseColor,frame,pixels;
     let savedView=null, area=[0,0,0,0],heat=0;
     const distance=4300;
     const {housing,rotor,fx,fy,meter}=buildUnit();
+    for (const surface of [layer,canvas]) {
+      surface.addEventListener('contextlost', () => {
+        document.title = 'pump-lost';
+      });
+      surface.addEventListener('contextrestored', () => {
+        savedView = null;
+        schedule();
+      });
+    }
     function project(x,y,z) {
       const t=x*sY+z*cY, k=focal/(distance-y*sP-t*cP);
       return [xc+(x*cY-z*sY)*k,yc+(t*sP-y*cP)*k];
@@ -182,6 +191,11 @@
       output.imageSmoothingQuality='high';
       output.drawImage(layer,0,0,canvas.width,canvas.height);
       output.restore();
+      // 机身中心应为实色。只在首帧和画布恢复后确认像素，避免空画布替换原生底图。
+      if (full && document.title !== 'pump-ready' &&
+          output.getImageData(canvas.width >> 1,canvas.height >> 1,1,1).data[3]) {
+        document.title = 'pump-ready';
+      }
     }
     function draw(w,h,yaw,pitch,ang,mode,target,run) {
       if(w<4||h<4)return;
@@ -410,10 +424,10 @@
   const canvas = document.querySelector('canvas');
   const draw = renderEngine(canvas);
   let mode = 0, target = null, rate = 0, yaw = 26, pitch = 13, running = false;
-  let angle = .48, speed = 0, lastFrame = 0, request = 0, active = false;
+  let angle = .48, speed = 0, lastFrame = 0, request = 0, active = true;
 
   function schedule() {
-    if (active && !request) request = requestAnimationFrame(render);
+    if (!request && (active || document.title === 'pump-lost')) request = requestAnimationFrame(render);
   }
 
   function render(now) {
@@ -446,6 +460,9 @@
     schedule();
   };
   window.addEventListener('resize', schedule);
+  if (window.ResizeObserver) new ResizeObserver(schedule).observe(canvas);
+  // WebView 可能先加载页面再测量。尺寸可用时先画静止机身，无需等待设备状态。
+  schedule();
 })();
 </script>
 </body>

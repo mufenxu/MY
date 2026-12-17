@@ -2,9 +2,13 @@ package cn.pxyb.mycontrol.ui.feature.tools
 
 import android.annotation.SuppressLint
 import android.view.View
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
@@ -22,6 +26,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -31,6 +36,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
+import cn.pxyb.mycontrol.R
 import cn.pxyb.mycontrol.data.PumpStatus
 import cn.pxyb.mycontrol.ui.components.interaction.pressFeedback
 import cn.pxyb.mycontrol.ui.theme.isReduceMotionEnabled
@@ -60,7 +66,8 @@ internal fun HeatPumpModel(
     val running = powered && !status.defrost && frequency > 0
     val turns = .4 + .55 * (frequency / 90).coerceIn(0.0, 1.0)
     val target = status.target?.takeIf { it in 0..99 }
-    var loaded by remember { mutableStateOf(false) }
+    var available by remember { mutableStateOf(WebView.getCurrentWebViewPackage() != null) }
+    var frameReady by remember { mutableStateOf(false) }
     var yaw by remember { mutableFloatStateOf(26f) }
     var pitch by remember { mutableFloatStateOf(13f) }
     var size by remember { mutableStateOf(IntSize.Zero) }
@@ -72,7 +79,7 @@ internal fun HeatPumpModel(
 
     Box(modifier.fillMaxWidth().aspectRatio(1.58f).onSizeChanged { size = it }
         .pressFeedback(interaction).clip(RoundedCornerShape(12.dp))) {
-        AndroidView(
+        if (available) AndroidView(
             modifier = Modifier.matchParentSize(),
             factory = { context ->
                 WebView(context).apply {
@@ -87,8 +94,24 @@ internal fun HeatPumpModel(
                     }
                     webViewClient = object : WebViewClient() {
                         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
-                        override fun onPageFinished(view: WebView, url: String) {
-                            if (url == PumpModelUrl) loaded = true
+                        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                            if (request.isForMainFrame) available = false
+                        }
+                        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                            available = false
+                            return true
+                        }
+                    }
+                    webChromeClient = object : WebChromeClient() {
+                        override fun onReceivedTitle(view: WebView, title: String?) {
+                            if (title == "pump-lost") frameReady = false
+                            if (title != "pump-ready") return
+                            // 模型确认画布已有像素后，再等 WebView 可以显示这一帧。
+                            view.postVisualStateCallback(0L, object : WebView.VisualStateCallback() {
+                                override fun onComplete(requestId: Long) {
+                                    frameReady = view.title == "pump-ready"
+                                }
+                            })
                         }
                     }
                     loadUrl(PumpModelUrl)
@@ -96,7 +119,7 @@ internal fun HeatPumpModel(
             },
             onRelease = { it.destroy() },
             update = { view ->
-                if (loaded) {
+                if (frameReady) {
                     // 只传数字和布尔值，模型不持有设备接口或控制权限。
                     view.evaluateJavascript(
                         "window.setPump($active,$mode,$target,$running,$motion,$turns,$yaw,$pitch)", null,
@@ -104,6 +127,13 @@ internal fun HeatPumpModel(
                 }
             },
         )
+        if (!available || !frameReady) {
+            Image(
+                painter = painterResource(R.drawable.heat_pump_preview),
+                contentDescription = null,
+                modifier = Modifier.matchParentSize(),
+            )
+        }
         // 缩略图只接管横向拖动，纵向手势留给页面滚动和下拉刷新。
         val drag = if (expanded) {
             Modifier.draggable2D(rememberDraggable2DState { delta ->

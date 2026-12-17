@@ -56,7 +56,12 @@ internal fun rememberPickupShelfLayouts(): State<Map<Int, PickupShelfLayout>?> {
 
 private fun readPickupShelfLayouts(context: Context): Map<Int, PickupShelfLayout> {
     // 河地大几何地图公开货架数据 https://map.hgu.life/api/station.php?action=shelves
-    val json = context.assets.open("pickup-shelves.json").bufferedReader().use { JSONObject(it.readText()) }
+    val raw = context.assets.open("pickup-shelves.json").bufferedReader().use { it.readText() }
+    return parsePickupShelfLayoutsJson(raw)
+}
+
+internal fun parsePickupShelfLayoutsJson(rawJson: String): Map<Int, PickupShelfLayout> {
+    val json = JSONObject(rawJson)
     return json.keys().asSequence().associate { id ->
         val layout = json.getJSONObject(id)
         val walls = layout.getJSONArray("wall")
