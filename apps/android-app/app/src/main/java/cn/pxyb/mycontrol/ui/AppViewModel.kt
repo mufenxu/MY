@@ -85,6 +85,7 @@ import cn.pxyb.mycontrol.ui.feature.releases.AndroidReleaseStateHolder
 import cn.pxyb.mycontrol.ui.feature.scenes.ScenesController
 import cn.pxyb.mycontrol.ui.feature.scenes.toScenesUiState
 import cn.pxyb.mycontrol.ui.feature.tools.IotDataStateHolder
+import cn.pxyb.mycontrol.ui.feature.tools.HeatPumpStateHolder
 import cn.pxyb.mycontrol.ui.feature.search.GlobalSearchItem
 import cn.pxyb.mycontrol.ui.feature.search.SearchDestination
 import cn.pxyb.mycontrol.ui.feature.search.toGlobalSearchUiState
@@ -205,6 +206,12 @@ class AppViewModel(
         onSessionExpired = ::forceReauthentication,
     )
     val githubProjectsState = githubProjects.state
+    internal val heatPump = HeatPumpStateHolder(
+        viewModelScope, api.heatPump, { mutableState.value.canRunRequest() },
+        onMessage = { message -> mutableState.update { it.copy(message = message) } },
+        onError = { message -> mutableState.update { it.copy(error = message) } },
+        onSessionExpired = ::forceReauthentication,
+    )
     private val personal = PersonalWorkspaceStateHolder(viewModelScope, ::forceReauthentication)
     private val todoRepository = TodoRepository(application, api, sessionStore)
     internal val todos = TodoController(viewModelScope, todoRepository, mutableState, personal, ::forceReauthentication)
@@ -1007,6 +1014,7 @@ class AppViewModel(
             unicom.reset()
             mediaDownload.reset()
             githubProjects.reset()
+            heatPump.reset()
             campusData.reset()
             workspaceData.reset()
             todoRepository.reset()
@@ -1043,6 +1051,7 @@ class AppViewModel(
         appUpdates.cancelPending()
         androidReleases.cancelPending()
         githubProjects.reset()
+        heatPump.reset()
         alertNotifier.clear()
         sessionStore.withRequestSession(null) {
             personalStore.clearAccountData(preservePendingTodos = true)
@@ -1068,6 +1077,7 @@ class AppViewModel(
         accountRequestScope.coroutineContext.cancelChildren()
         qrLogin.clearPendingJob()
         githubProjects.cancelPending()
+        heatPump.cancelPending()
         waterValves.cancelPending()
         chaoxing.cancelPending()
         unicom.cancelPending()

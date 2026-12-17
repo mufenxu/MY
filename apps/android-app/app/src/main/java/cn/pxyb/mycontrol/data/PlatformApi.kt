@@ -16,6 +16,7 @@ class PlatformApi(
     val auth = PlatformAuthRepository(http, sessionStore, snapshotStore)
     val campus = CampusRepository(http)
     val iot = IotRepository(http)
+    internal val heatPump = HeatPumpRepository(http)
     val operations = OperationsRepository(http)
     val unicom = UnicomRepository(http)
     val notifications = NotificationRepository(http)

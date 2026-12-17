@@ -10,6 +10,8 @@ import cn.pxyb.mycontrol.ui.feature.auth.AppEntryUiState
 internal object AppRoute {
     const val Overview = "overview"
     const val Tools = "tools"
+    const val HeatPump = "heat-pump"
+    const val HeatPumpSettings = "heat-pump-settings"
     const val Authenticator = "authenticator"
     const val Profile = "profile"
     const val Operations = "operations"
@@ -54,6 +56,8 @@ internal object AppRoute {
 }
 
 internal fun contentMaxWidthForRoute(route: String): Dp = when (route) {
+    AppRoute.HeatPump -> AppWorkspaceContentMaxWidth
+    AppRoute.HeatPumpSettings -> AppFormContentMaxWidth
     AppRoute.DailyNews, AppRoute.EnvReference, AppRoute.PickupIdentity, AppRoute.ExpenseLedger,
     AppRoute.ExpenseCalendar, AppRoute.ExpenseMonthDetails, AppRoute.ExpenseTools,
     AppRoute.ExpenseAccounts, AppRoute.ExpenseAccountDetails, AppRoute.ExpenseReview -> AppReadingContentMaxWidth
@@ -108,7 +112,7 @@ internal fun primaryTabForRoute(route: String?): MainTab? = when (route) {
     AppRoute.ExpenseAccounts, AppRoute.ExpenseAccountDetails, AppRoute.ExpenseReview -> MainTab.Overview
     AppRoute.Operations, AppRoute.Projects, AppRoute.GitHubProjects,
     AppRoute.AndroidReleases, AppRoute.RegistryImages, AppRoute.EnvReference -> MainTab.Operations
-    AppRoute.Tools, AppRoute.Scenes -> MainTab.Tools
+    AppRoute.Tools, AppRoute.Scenes, AppRoute.HeatPump, AppRoute.HeatPumpSettings -> MainTab.Tools
     AppRoute.Profile, AppRoute.Account, AppRoute.GoogleAccounts, AppRoute.Unicom,
     AppRoute.Authenticator, AppRoute.LoginSessions, AppRoute.NotificationSettings -> MainTab.Profile
     else -> null
@@ -120,7 +124,7 @@ internal fun parentTabForSubScreen(route: String?, previousRoute: String?): Main
     AppRoute.NotificationSettings, AppRoute.Unicom -> MainTab.Profile
     AppRoute.Projects, AppRoute.GitHubProjects, AppRoute.AndroidReleases,
     AppRoute.RegistryImages, AppRoute.EnvReference -> MainTab.Operations
-    AppRoute.Scenes -> MainTab.Tools
+    AppRoute.Scenes, AppRoute.HeatPump, AppRoute.HeatPumpSettings -> MainTab.Tools
     AppRoute.Assistant, AppRoute.Notifications, AppRoute.Search,
     AppRoute.Agenda, AppRoute.Study, AppRoute.Energy, AppRoute.Grades, AppRoute.Screenshot,
     AppRoute.Today, AppRoute.Timetable, AppRoute.Campus, AppRoute.Todos,
@@ -132,6 +136,7 @@ internal fun parentTabForSubScreen(route: String?, previousRoute: String?): Main
 }
 
 internal fun parentRouteForSubScreen(route: String?, previousRoute: String?): String? = when (route) {
+    AppRoute.HeatPumpSettings -> AppRoute.HeatPump
     AppRoute.ExpenseCalendar, AppRoute.ExpenseAccounts -> AppRoute.ExpenseLedger
     AppRoute.ExpenseMonthDetails -> if (previousRoute == AppRoute.ExpenseCalendar) AppRoute.ExpenseCalendar else AppRoute.ExpenseLedger
     AppRoute.ExpenseAccountDetails -> if (previousRoute == AppRoute.ExpenseReview) AppRoute.ExpenseReview else AppRoute.ExpenseAccounts

@@ -129,6 +129,7 @@ import cn.pxyb.mycontrol.ui.feature.scenes.ScenesScreen
 import cn.pxyb.mycontrol.ui.feature.search.GlobalSearchScreen
 import cn.pxyb.mycontrol.ui.feature.search.todoSearchItem
 import cn.pxyb.mycontrol.ui.feature.tools.ToolsScreen
+import cn.pxyb.mycontrol.ui.feature.tools.PumpPage
 import cn.pxyb.mycontrol.ui.theme.ColorTokens
 import cn.pxyb.mycontrol.ui.theme.MotionTokens
 import com.kyant.backdrop.backdrops.layerBackdrop
@@ -320,6 +321,7 @@ internal fun AuthenticatedShell(
                 workspaceDestination = WorkspaceDestination.Notifications,
             )
             AppRoute.Tools -> viewModel.syncNavigationDestination(MainTab.Tools)
+            AppRoute.HeatPump, AppRoute.HeatPumpSettings -> viewModel.syncNavigationDestination(MainTab.Tools, autoRefresh = false)
             AppRoute.Profile -> viewModel.syncNavigationDestination(MainTab.Profile)
             AppRoute.Operations -> viewModel.syncNavigationDestination(MainTab.Operations)
             AppRoute.Account -> viewModel.syncNavigationDestination(MainTab.Profile, accountManagementOpen = true)
@@ -718,7 +720,13 @@ internal fun AuthenticatedShell(
                 }
                 composable(AppRoute.Tools) {
                     val toolsState by viewModel.toolsState.collectAsStateWithLifecycle()
+                    val pump = viewModel.heatPump
+                    val pumpState by pump.state.collectAsStateWithLifecycle()
+                    PumpLifecycle(pump, PumpPage.Devices)
                     ToolsScreen(
+                        pump = pumpState,
+                        onPumpControl = pump::control,
+                        onOpenPump = { navigateToSubScreen(AppRoute.HeatPump) },
                         focusedId = searchTarget?.takeIf { currentRoute == AppRoute.Tools && it.destination == cn.pxyb.mycontrol.ui.feature.search.SearchDestination.Tools }?.focusId,
                         onFocusConsumed = viewModel::consumeSearchTarget,
                         state = toolsState,
@@ -726,7 +734,10 @@ internal fun AuthenticatedShell(
                         currentTab = state.selectedTab,
                         onRunScene = { id -> viewModel.runIotScene(id, onSensitiveActionConfirmation) },
                         onControlRelay = { deviceId, relayId, enabled -> viewModel.controlIotRelay(deviceId, relayId, enabled) },
-                        onRefresh = onRefresh,
+                        onRefresh = {
+                            onRefresh()
+                            pump.refresh(PumpPage.Devices)
+                        },
                         onOpenNotifications = { navigateToSubScreen(AppRoute.Notifications) },
                         onOpenScenes = { navigateToSubScreen(AppRoute.Scenes) },
                     )
@@ -847,6 +858,7 @@ internal fun AuthenticatedShell(
                     )
                 }
                 managementRoutes(routeContext)
+                heatPumpRoutes(routeContext)
                 composable(AppRoute.Search) {
                     val searchState by viewModel.globalSearchState.collectAsStateWithLifecycle()
                     GlobalSearchScreen(

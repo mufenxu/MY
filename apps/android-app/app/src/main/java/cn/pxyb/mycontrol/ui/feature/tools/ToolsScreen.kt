@@ -72,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import cn.pxyb.mycontrol.data.DeviceInfo
 import cn.pxyb.mycontrol.data.DeviceTelemetryInsight
 import cn.pxyb.mycontrol.data.IotScene
+import cn.pxyb.mycontrol.data.PumpCommand
 import cn.pxyb.mycontrol.data.TelemetryMetricSummary
 import cn.pxyb.mycontrol.data.TelemetrySeriesPoint
 import cn.pxyb.mycontrol.ui.components.button.AppNotificationButton
@@ -145,8 +146,11 @@ private fun relayTargets() = listOf(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ToolsScreen(
+internal fun ToolsScreen(
     state: ToolsUiState,
+    pump: HeatPumpState,
+    onPumpControl: (PumpCommand) -> Unit,
+    onOpenPump: () -> Unit,
     contentPadding: PaddingValues,
     currentTab: MainTab,
     onRunScene: (String) -> Unit,
@@ -196,14 +200,18 @@ fun ToolsScreen(
         iot?.devices?.firstOrNull { it.id == target.deviceId }?.relays?.get(target.relayId)?.equals("ON", ignoreCase = true) == true
     }
     val enabledRuleCount = iot?.rules?.count { it.enabled } ?: 0
+    val pumpKnown = pump.status != null && pump.error == null
+    val pumpOnline = pumpKnown && pump.status?.online == true
+    val activeCount = activeRelayCount + if (pumpOnline && pump.status?.power == true) 1 else 0
 
     val controls: @Composable () -> Unit = {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             AppSectionHeader(
                 title = "常用设备",
-                subtitle = if (activeRelayCount > 0) "$activeRelayCount 台运行中" else "全部待命",
+                subtitle = if (activeCount > 0) "$activeCount 台已开启" else "暂无设备开启",
                 accent = ColorTokens.Amber.foreground,
             )
+            HeatPumpTile(pump, onOpenPump, onPumpControl)
             targets.chunked(2).forEach { rowTargets ->
                 Row(
                     modifier = Modifier
@@ -314,9 +322,9 @@ fun ToolsScreen(
         }
         item(key = "connection-summary") {
             DeviceConnectionSummaryCard(
-                onlineCount = iot?.devices?.count { it.online } ?: 0,
-                totalCount = iot?.devices?.size ?: 0,
-                loaded = iot != null,
+                onlineCount = (iot?.devices?.count { it.online } ?: 0) + if (pumpOnline) 1 else 0,
+                totalCount = (iot?.devices?.size ?: 0) + if (pumpKnown) 1 else 0,
+                loaded = iot != null || pumpKnown,
                 mqttConnected = iot?.mqttConnected == true,
                 messagesReceived = iot?.messagesReceived ?: 0L,
                 enabledRuleCount = enabledRuleCount,
@@ -387,7 +395,7 @@ private fun DeviceConnectionSummaryCard(
         else -> ColorTokens.Red.foreground
     }
     val summaryTitle = if (!loaded) "正在读取设备状态" else "$onlineCount / $totalCount 台在线"
-    val summarySubtitle = if (mqttConnected) "MQTT 已连接" else "控制通道未连接"
+    val summarySubtitle = if (mqttConnected) "MQTT 已连接" else "MQTT 未连接"
     val compactMessages = formatCompactCount(messagesReceived)
 
     AppPanel(onClick = onToggleExpanded) {
@@ -1022,7 +1030,7 @@ private fun SensorMetricInsetCell(
 
 /** 平滑贝塞尔曲线 + 渐变面积填充 + 参考虚线 + 极值与当前点标记 */
 @Composable
-private fun TelemetrySmoothAreaChart(
+internal fun TelemetrySmoothAreaChart(
     values: List<Double>,
     color: Color,
 ) {
