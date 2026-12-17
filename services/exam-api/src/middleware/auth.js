@@ -49,7 +49,7 @@ async function authenticateAdmin(req, res, next) {
             || !decoded.username
             || typeof decoded.tokenVersion !== 'number'
         ) {
-            throw new ForbiddenError('管理员 Token 无效');
+            throw new AuthError('管理员 Token 无效');
         }
 
         const admin = await Admin.findById(decoded.id).select('tokenVersion').lean();
@@ -64,12 +64,10 @@ async function authenticateAdmin(req, res, next) {
             throw new AuthError('Token 已过期，请重新登录');
         }
         if (err.name === 'JsonWebTokenError') {
-            throw new ForbiddenError('Token 无效');
+            throw new AuthError('Token 无效');
         }
-        if (err instanceof AuthError || err instanceof ForbiddenError) {
-            throw err;
-        }
-        throw new ForbiddenError('Token 验证失败');
+        if (err.name === 'NotBeforeError') throw new AuthError('登录凭据尚未生效');
+        throw err;
     }
 }
 

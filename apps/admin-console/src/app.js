@@ -419,8 +419,11 @@ export function createApp({
 
   async function readSession(req) {
     const token = readSessionToken(req);
-    const session = await app.locals.verifyConsoleSession(token);
-    return app.locals.verifyConsoleRequest(req, session, token);
+    const principal = await verifyPrincipal(token);
+    if (!principal) return null;
+    const session = await app.locals.verifyConsoleRequest(req, principal.session, token);
+    if (session) req.consoleAccount = principal.account;
+    return session;
   }
 
   async function readExternalPrincipal(req) {
@@ -431,7 +434,7 @@ export function createApp({
       };
     }
     const session = await readSession(req);
-    const account = session ? await accounts.findAccount(session.sub) : null;
+    const account = req.consoleAccount;
     if (!session || !account?.active || (config.requireMfa && !strongFactorEnabled(account))) return null;
     return { session, account };
   }
@@ -605,7 +608,10 @@ export function createApp({
     const nativeSecurity = sessionKind === 'native_app' && (config.androidRequireDeviceProof || req.headers.dpop)
       ? await deviceSecurity.register(await deviceSecurity.proof(req), req.body?.deviceRegistration)
       : null;
+    const replaceExisting = options.replaceExisting ?? (sessionKind === 'native_app' && Boolean(deviceId));
     const issued = await sessions.issue({
+      authenticationMethod,
+      onEvict: app.locals.onConsoleSessionsChanged,
       username: account.username,
       accountId: account.id,
       authVersion: account.authVersion || 0,
@@ -618,13 +624,13 @@ export function createApp({
       parentSessionNonce: options.parentSessionNonce || '',
       deviceId,
       deviceName,
-      replaceExisting: options.replaceExisting ?? (sessionKind === 'native_app' && Boolean(deviceId)),
+      replaceExisting,
       nativeSecurity,
       accessTtlSeconds: config.androidAccessTtlSeconds,
       now,
     });
     const token = typeof issued === 'string' ? issued : issued.token;
-    await app.locals.onConsoleSessionsChanged();
+    if (replaceExisting) await app.locals.onConsoleSessionsChanged({ subject: account.username });
     res.cookie(sessionCookieName(config.isProduction), token, sessionCookieOptions(config,
       nativeSecurity ? config.androidAccessTtlSeconds / 3600 : policy.ttlHours));
     if (config.isProduction) {
@@ -703,7 +709,23 @@ export function createApp({
       session.nativeAttestedAt > now - config.androidAttestationMaxAgeHours * 3600_000
     );
   }
-  app.locals.verifyConsoleSession = async (token, now) => {
+  app.locals.recordSessionLookup = metrics.recordSessionLookup;
+  app.locals.authSummary = metrics.authSummary;
+  app.locals.externalAuth = metrics.externalAuth;
+  app.locals.recordAuthDuration = metrics.recordAuthDuration;
+  async function verifyPrincipal(token, now) {
+    if (!token) return null;
+    const started = process.hrtime.bigint();
+    let outcome = 'error';
+    try {
+      const principal = await loadPrincipal(token, now);
+      outcome = principal ? 'success' : 'invalid';
+      return principal;
+    } finally {
+      metrics.recordAuthDuration('session', outcome, Number(process.hrtime.bigint() - started) / 1e9);
+    }
+  }
+  async function loadPrincipal(token, now) {
     const session = await sessions.verify(token, now);
     if (!session) return null;
     const account = await accounts.findAccount(session.sub);
@@ -712,8 +734,10 @@ export function createApp({
     if (session.sessionKind === 'native_app' && (
       (config.androidRequireDeviceProof && !session.nativeKeyThumbprint) || !nativeIntegrityAllowed(session, now)
     )) return null;
-    return { ...session, role: account.role, accountId: account.id, serviceBindings: account.serviceBindings };
-  };
+    return { account, session: { ...session, role: account.role, accountId: account.id, serviceBindings: account.serviceBindings } };
+  }
+  // Only the session projection may cross the gateway cache boundary.
+  app.locals.verifyConsoleSession = async (token, now) => (await verifyPrincipal(token, now))?.session ?? null;
   app.locals.verifyConsoleRequest = async (req, session, token) => {
     if (!session) return null;
     if (session.nativeKeyThumbprint || session.cnf?.jkt) {
@@ -733,8 +757,8 @@ export function createApp({
     const revoked = nonce
       ? await sessions.revokeByNonce(nonce, { subject })
       : await sessions.revokeBySubject(subject, { exceptNonce });
+    await app.locals.onConsoleSessionsChanged({ subject, nonce });
     await webLoginTickets.revokeForSessions({ subject, nonce, exceptNonce });
-    await app.locals.onConsoleSessionsChanged();
     return revoked;
   };
   app.locals.recordProxyMetric = (metric) => {
@@ -1168,7 +1192,7 @@ export function createApp({
     }
     const session = await readSession(req);
     if (!session) return res.status(401).json({ error: '请先登录。', code: 'UNAUTHORIZED' });
-    const account = await accounts.findAccount(session.sub);
+    const account = req.consoleAccount;
     if (!account?.active) {
       await sessions.revoke(readSessionToken(req));
       clearSessionCookies(res, config);
@@ -1181,7 +1205,6 @@ export function createApp({
     }
     req.consoleSession = session;
     req.consoleUser = { username: account.username, role: account.role };
-    req.consoleAccount = account;
     return next();
   });
 

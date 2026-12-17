@@ -56,6 +56,10 @@ export async function requestJson(url, options = {}) {
         code: data?.code || 'HTTP_ERROR',
       });
       error.details = data?.details;
+      if (response.status === 401 && ['UNAUTHORIZED', 'ACCOUNT_DISABLED', 'PLATFORM_SESSION_REQUIRED'].includes(error.code)
+          && !String(url).startsWith('/api/auth/login') && !callerSignal?.aborted && typeof window !== 'undefined') {
+        window.dispatchEvent(new Event('platform-session-ended'));
+      }
       throw error;
     }
     return data;

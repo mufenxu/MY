@@ -8,7 +8,7 @@ import { session } from '@/utils/session';
 import { ElMessage } from 'element-plus';
 import router from '@/router';
 import { notifyAuthExpiredOnce, resetAuthExpiredNotice } from '@/utils/authFailure';
-import { IS_PLATFORM_SSO, redirectToPlatformLogin, stripAppBase } from '@/utils/runtime';
+import { IS_PLATFORM_SSO, isSessionFailure, redirectToPlatformLogin, stripAppBase } from '@/utils/runtime';
 
 let initialized = false;
 let authRedirecting = false;
@@ -29,13 +29,6 @@ function getRequestPath(config = {}) {
 
 function isAuthRequest(config = {}) {
     return AUTH_REQUEST_PATHS.has(getRequestPath(config));
-}
-
-function shouldHandleAsAuthFailure(status, message, config) {
-    if (isAuthRequest(config)) return false;
-    if (status === 401) return true;
-
-    return status === 403 && /(token|登录|认证|禁用)/i.test(String(message || ''));
 }
 
 function redirectToLogin() {
@@ -84,7 +77,7 @@ export function setupHttpInterceptors() {
                 const message = error.response.data?.message || '服务器内部错误';
                 const requestConfig = error.config || error.response.config || {};
 
-                if (shouldHandleAsAuthFailure(status, message, requestConfig)) {
+                if (!isAuthRequest(requestConfig) && isSessionFailure(status, error.response.data?.code)) {
                     if (IS_PLATFORM_SSO) {
                         redirectToPlatformLogin();
                         return Promise.reject(error);

@@ -116,7 +116,20 @@ fun LoginSessionsScreen(
         ) {
             val sessions = visibleSessions.orEmpty()
             items(sessions, key = SecuritySession::nonce) { session ->
-                AppPanel { SessionRow(session, state.busyAction == "session") { revokeTarget = session } }
+                AppPanel {
+                    SessionRow(session, state.busyAction == "session") { revokeTarget = session }
+                    val linked = security?.sessions.orEmpty().count { it.parentSessionNonce == session.nonce }
+                    val details = listOfNotNull(
+                        session.loginMethod.takeIf { it.isNotBlank() },
+                        session.expiresAt?.let { "预计到期 " + formatPlatformTime(it) },
+                        if (linked > 0) "关联 $linked 个网页会话" else null,
+                    )
+                    if (details.isNotEmpty()) Text(
+                        details.joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
         if (otherSessions > 0) {

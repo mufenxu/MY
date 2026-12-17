@@ -124,7 +124,9 @@ const refreshAccessToken = async (refreshToken) => {
 
     if (user.status && user.status !== 'active') {
         await revokeAllRefreshTokens(user._id);
-        throw new AppError('账号已被禁用', 403);
+        const error = new AppError('账号已被禁用', 403);
+        error.code = 'AUTH_ACCOUNT_DISABLED';
+        throw error;
     }
 
     if (normalizeTokenVersion(tokenDoc.tokenVersion) !== normalizeTokenVersion(user.tokenVersion)) {

@@ -365,6 +365,14 @@ export default function ExternalApplicationsView({ session }) {
                     {application.autoLogin && <div><dt>登录方式</dt><dd>{application.autoLogin.allowInsecure ? '自动登录（HTTP 明文）' : '自动登录'}</dd></div>}
                     <div><dt>响应时间</dt><dd className="cell-mono">{application.health?.latencyMs == null ? '--' : `${application.health.latencyMs} ms`}</dd></div>
                     <div><dt>打开方式</dt><dd>{application.openMode === 'browser' ? '系统浏览器' : 'App 内网页'}</dd></div>
+                    {superAdmin && application.kind !== 'direct' && (
+                      <div className="external-app-wide">
+                        <dt>最近授权码兑换</dt>
+                        <dd>{application.lastTokenExchange
+                          ? [application.lastTokenExchange.success ? '成功' : '失败', new Date(application.lastTokenExchange.occurredAt).toLocaleString('zh-CN')].join(' · ')
+                          : '本次服务启动后暂无记录'}</dd>
+                      </div>
+                    )}
                     {superAdmin && application.kind !== 'direct' && <div className="external-app-wide"><dt>Client ID</dt><dd className="cell-mono" title={application.clientId}>{application.clientId}</dd></div>}
                   </dl>
                   <footer className="external-app-foot">

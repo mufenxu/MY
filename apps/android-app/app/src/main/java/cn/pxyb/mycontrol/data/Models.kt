@@ -438,6 +438,7 @@ data class SecuritySession(
     val parentSessionNonce: String?,
     val deviceId: String?,
     val current: Boolean,
+    val loginMethod: String = "",
 )
 
 @Immutable

@@ -156,6 +156,7 @@ export function registerOAuthRoutes(app, {
         res.setHeader('WWW-Authenticate', 'Basic realm="MY External Identity"');
         return res.status(401).json(oauthError('invalid_client', '客户端认证失败。'));
       }
+      res.locals.externalApplicationId = application.id;
       if (req.body?.grant_type !== 'authorization_code') {
         return res.status(400).json(oauthError('unsupported_grant_type', '仅支持 authorization_code。'));
       }

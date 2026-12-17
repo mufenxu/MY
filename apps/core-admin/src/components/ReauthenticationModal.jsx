@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { Form, Input, Modal } from 'antd';
+import { Button, Form, Input, Modal } from 'antd';
 import { IS_PLATFORM_SSO } from '../utils/runtime';
 
 const ReauthenticationModal = ({
@@ -17,6 +17,7 @@ const ReauthenticationModal = ({
     }, [form, open]);
 
     const handleConfirm = async () => {
+        if (confirmLoading) return;
         let values;
         try {
             values = await form.validateFields();
@@ -32,12 +33,21 @@ const ReauthenticationModal = ({
             title={title}
             open={open}
             onOk={handleConfirm}
-            onCancel={onCancel}
+            onCancel={confirmLoading ? undefined : onCancel}
+            closable={!confirmLoading}
+            cancelButtonProps={{ disabled: confirmLoading }}
             confirmLoading={confirmLoading}
             okText="验证并继续"
             okButtonProps={{ danger }}
             destroyOnHidden
         >
+            {IS_PLATFORM_SSO && window.PublicKeyCredential?.parseRequestOptionsFromJSON && window.PublicKeyCredential.prototype.toJSON && (
+                <Form.Item>
+                    <Button block disabled={confirmLoading} onClick={() => onConfirm({ passkey: true })}>
+                        使用 Passkey 验证并继续
+                    </Button>
+                </Form.Item>
+            )}
             <Form form={form} layout="vertical" preserve={false}>
                 <Form.Item
                     name="password"

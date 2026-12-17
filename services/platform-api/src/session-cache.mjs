@@ -8,6 +8,7 @@ function boundedInteger(value, fallback, minimum, maximum) {
 
 export function createSessionVerifierCache({
   verify,
+  onLookup = () => {},
   ttlMs = 5_000,
   negativeTtlMs = 1_000,
   maxEntries = 2_048,
@@ -38,7 +39,10 @@ export function createSessionVerifierCache({
 
   function valueExpiresAt(value, timestamp) {
     const sessionExpiry = Number(value?.exp) * 1_000;
-    const cacheExpiry = timestamp + positiveTtl;
+    const idleExpiry = Number(value?.idleExpiresAt) * 1_000;
+    const cacheExpiry = Number.isFinite(idleExpiry)
+      ? Math.min(timestamp + positiveTtl, idleExpiry)
+      : timestamp + positiveTtl;
     return Number.isFinite(sessionExpiry)
       ? Math.min(cacheExpiry, sessionExpiry)
       : cacheExpiry;
@@ -51,9 +55,11 @@ export function createSessionVerifierCache({
     const timestamp = now();
     const existing = entries.get(key);
     if (existing && (existing.pending || existing.expiresAt > timestamp)) {
+      onLookup(existing.pending ? 'pending' : existing.value ? 'hit' : 'negative');
       touch(key, existing);
       return existing.pending || existing.value;
     }
+    onLookup('miss');
     if (existing) entries.delete(key);
 
     const entry = { expiresAt: timestamp + positiveTtl, pending: null, value: null };
@@ -81,6 +87,15 @@ export function createSessionVerifierCache({
 
   return {
     clear: () => entries.clear(),
+    invalidateSessions({ subject, nonce } = {}) {
+      if (!subject && !nonce) return entries.clear();
+      for (const [key, { pending, value }] of entries) {
+        // 未完成的查询尚无主体信息，移出缓存，避免撤销前的查询在撤销后回填。
+        if (pending || (nonce
+          ? value?.nonce === nonce || value?.parentSessionNonce === nonce
+          : value?.sub === subject)) entries.delete(key);
+      }
+    },
     invalidate: (token) => token ? entries.delete(cacheKey(token)) : false,
     prune,
     size: () => entries.size,

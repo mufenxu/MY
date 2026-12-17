@@ -88,16 +88,9 @@ function getPayloadMessage(payload: any) {
     return payload.message || payload.errMsg || '';
 }
 
-function shouldClearSession(statusCode: number, message: string) {
-    if (statusCode === 401) {
-        return true;
-    }
-
-    if (statusCode !== 403) {
-        return false;
-    }
-
-    return /token|登录|未登录|认证/i.test(message || '');
+function shouldClearSession(statusCode: number, code?: string) {
+    return statusCode === 401 && (!code || code === 'UNAUTHORIZED' || code === 'AUTH_TOKEN_EXPIRED'
+        || code === 'AUTH_TOKEN_INVALID' || code === 'AUTH_TOKEN_REVOKED');
 }
 
 function getStatusFallbackMessage(statusCode: number) {
@@ -166,7 +159,7 @@ export const request = <T = any>(options: RequestOptions): Promise<T> => {
                 }
 
                 const payloadMessage = getPayloadMessage(res.data);
-                if (shouldClearSession(res.statusCode, payloadMessage)) {
+                if (token && token === wx.getStorageSync('token') && shouldClearSession(res.statusCode, res.data && res.data.code)) {
                     clearLocalAuth();
                 }
 

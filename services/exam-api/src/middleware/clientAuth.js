@@ -6,7 +6,7 @@ const jwt = require('jsonwebtoken');
 const config = require('../config');
 const User = require('../models/User');
 const { isAuthTokenRevoked } = require('../utils/authCookies');
-const { AuthError, ForbiddenError } = require('../utils/errors');
+const { AuthError } = require('../utils/errors');
 
 async function authenticateUser(req, res, next) {
     const authHeader = req.headers.authorization;
@@ -24,16 +24,14 @@ async function authenticateUser(req, res, next) {
             throw new AuthError('Token已过期，请重新登录');
         }
         if (err.name === 'JsonWebTokenError') {
-            throw new ForbiddenError('Token无效');
+            throw new AuthError('Token无效');
         }
-        if (err instanceof AuthError || err instanceof ForbiddenError) {
-            throw err;
-        }
-        throw new ForbiddenError('Token验证失败');
+        if (err.name === 'NotBeforeError') throw new AuthError('登录凭据尚未生效');
+        throw err;
     }
 
     if (decoded.role !== 'user' || !decoded.openid || !decoded.accountId || !Number.isSafeInteger(decoded.tokenVersion)) {
-        throw new ForbiddenError('用户Token无效');
+        throw new AuthError('用户Token无效');
     }
 
     const [user, revoked] = await Promise.all([

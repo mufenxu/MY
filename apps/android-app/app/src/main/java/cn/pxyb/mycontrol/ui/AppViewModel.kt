@@ -1114,7 +1114,7 @@ class AppViewModel(
         viewModelScope.launch {
             stopOperationalPolling()
             cancelRefreshes()
-            api.auth.logout {
+            val revoked = api.auth.logout {
                 alertsSeeded = false
                 initialIncidentsLoaded = false
                 initialTasksLoaded = false
@@ -1132,6 +1132,10 @@ class AppViewModel(
                     )
                 }
                 clearAllWidgets()
+            }
+            if (!revoked) mutableState.update {
+                if (it.user != null || it.busyAction != null) it
+                else it.copy(error = "已退出本机，服务器未确认撤销。可在其他已登录设备的登录管理中检查。")
             }
         }
     }

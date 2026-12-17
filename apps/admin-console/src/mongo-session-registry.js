@@ -50,6 +50,8 @@ export async function createMongoSessionRegistry({
       deviceId = '',
       deviceName = '',
       sessionKind = 'browser',
+      authenticationMethod = '',
+      onEvict,
       parentSessionNonce = '',
       replaceExisting = false,
       nativeSecurity = null,
@@ -65,7 +67,10 @@ export async function createMongoSessionRegistry({
           .sort({ createdAt: 1 })
           .limit(userOverflow)
           .toArray();
-        if (oldestForUser.length > 0) await sessions.deleteMany({ _id: { $in: oldestForUser.map((row) => row._id) } });
+        if (oldestForUser.length > 0) {
+          await sessions.deleteMany({ _id: { $in: oldestForUser.map((row) => row._id) } });
+          onEvict?.({ subject: username });
+        }
       }
       const count = await sessions.estimatedDocumentCount();
       if (count >= maxSessions) {
@@ -74,7 +79,10 @@ export async function createMongoSessionRegistry({
           .sort({ createdAt: 1 })
           .limit(overflow)
           .toArray();
-        if (oldest.length > 0) await sessions.deleteMany({ _id: { $in: oldest.map((row) => row._id) } });
+        if (oldest.length > 0) {
+          await sessions.deleteMany({ _id: { $in: oldest.map((row) => row._id) } });
+          onEvict?.();
+        }
       }
       const token = issueSession({ username, accountId, authVersion, role, secret, ttlHours, now });
       const session = verifySession(token, secret, now);
@@ -96,6 +104,7 @@ export async function createMongoSessionRegistry({
         deviceId: normalizedDeviceId,
         deviceName: normalizedDeviceName,
         sessionKind: normalizedKind,
+        authenticationMethod,
         parentSessionNonce: normalizedParentNonce,
         idleTimeoutMinutes: Math.max(Number(sessionIdleTimeoutMinutes) || defaultIdleTimeoutMinutes, 1),
         expiresAt: new Date(session.exp * 1000),
@@ -147,6 +156,7 @@ export async function createMongoSessionRegistry({
         ...session,
         role: active.role || session.role || 'super_admin',
         sessionKind: active.sessionKind || (String(active.userAgent || '').startsWith('MY-Control-Android/') ? 'native_app' : 'browser'),
+        parentSessionNonce: active.parentSessionNonce || '',
         nativeKeyThumbprint: active.nativeKeyThumbprint || '',
         nativeIntegrity: active.nativeIntegrity || 'unverified',
         nativeAttestedAt: active.nativeAttestedAt || 0,

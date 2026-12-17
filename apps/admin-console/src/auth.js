@@ -145,6 +145,8 @@ export function createSessionRegistry({
     deviceId = '',
     deviceName = '',
     sessionKind = 'browser',
+    authenticationMethod = '',
+    onEvict,
     parentSessionNonce = '',
     replaceExisting = false,
     nativeSecurity = null,
@@ -157,10 +159,14 @@ export function createSessionRegistry({
       if (active.sub === username) userNonces.push(nonce);
     }
     while (userNonces.length >= perUserLimit) {
-      activeSessions.delete(userNonces.shift());
+      const nonce = userNonces.shift();
+      activeSessions.delete(nonce);
+      onEvict?.({ nonce });
     }
     while (activeSessions.size >= maxSessions) {
-      activeSessions.delete(activeSessions.keys().next().value);
+      const nonce = activeSessions.keys().next().value;
+      activeSessions.delete(nonce);
+      onEvict?.({ nonce });
     }
     const token = issueSession({ username, accountId, authVersion, role, secret, ttlHours, now });
     const session = verifySession(token, secret, now);
@@ -189,6 +195,7 @@ export function createSessionRegistry({
       deviceId: normalizedDeviceId,
       deviceName: normalizedDeviceName,
       sessionKind: normalizedKind,
+      authenticationMethod,
       parentSessionNonce: normalizedParentNonce,
       idleTimeoutMinutes: Math.max(Number(sessionIdleTimeoutMinutes) || defaultIdleTimeoutMinutes, 1),
       createdAt: new Date(now).toISOString(),
@@ -228,6 +235,7 @@ export function createSessionRegistry({
       ...session,
       role: active.role || session.role || 'super_admin',
       sessionKind: legacySessionKind(active),
+      parentSessionNonce: active.parentSessionNonce || '',
       nativeKeyThumbprint: active.nativeKeyThumbprint || '',
       nativeIntegrity: active.nativeIntegrity || 'unverified',
       nativeAttestedAt: active.nativeAttestedAt || 0,
@@ -319,6 +327,7 @@ export function createSessionRegistry({
         ip: session.ip,
         userAgent: session.userAgent,
         sessionKind: legacySessionKind(session),
+        authenticationMethod: session.authenticationMethod || '',
         parentSessionNonce: session.parentSessionNonce || '',
         deviceId: session.deviceId || '',
         deviceName: session.deviceName || '',

@@ -16,21 +16,6 @@
     "APP_NOTIFICATION_NOT_FOUND": [
       "services/notification-service/src/app.js"
     ],
-    "AUTH_ACCOUNT_DISABLED": [
-      "services/core-api/middleware/auth.js"
-    ],
-    "AUTH_TOKEN_INVALID": [
-      "services/core-api/middleware/auth.js"
-    ],
-    "AUTH_TOKEN_MISSING": [
-      "services/core-api/middleware/auth.js"
-    ],
-    "AUTH_TOKEN_REVOKED": [
-      "services/core-api/middleware/auth.js"
-    ],
-    "AUTH_USER_NOT_FOUND": [
-      "services/core-api/middleware/auth.js"
-    ],
     "AUTO_RESERVATION_NOT_FOUND": [
       "services/campus-service/src/routes/libroom-routes.js"
     ],

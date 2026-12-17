@@ -64,6 +64,7 @@ export function registerExternalAppRoutes(app, {
           includeClient: req.consoleUser.role === 'super_admin',
         }),
         health: await cachedHealthCheck(application),
+        lastTokenExchange: req.consoleUser.role === 'super_admin' ? app.locals.externalAuth.get(application.id) : undefined,
       })));
       return res.json({ applications: rows });
     } catch (error) {
@@ -136,6 +137,7 @@ export function registerExternalAppRoutes(app, {
       const deleted = await externalApplications.deleteApplication(req.params.id);
       if (!deleted) return res.status(404).json({ error: '外部应用不存在。', code: 'EXTERNAL_APPLICATION_NOT_FOUND' });
       invalidateHealthCache(req.params.id);
+      app.locals.externalAuth.delete(req.params.id);
       await recordAudit(req, {
         action: 'external_application.deleted',
         targetType: 'external_application',

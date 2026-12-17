@@ -239,6 +239,14 @@ export function createPlatformBrowserRuntime({ appName, clearLocalSession, resol
     APP_BASE_PATH: appBasePath,
     API_BASE_PATH: appBasePath ? `${appBasePath}/api` : '/api',
     IS_PLATFORM_SSO: Boolean(appBasePath),
+    isSessionFailure(status, code) {
+      if (appBasePath) return status === 401 && code === 'PLATFORM_SESSION_REQUIRED';
+      if (status === 403) return code === 'AUTH_ACCOUNT_DISABLED';
+      return status === 401 && (!code || [
+        'UNAUTHORIZED', 'AUTH_TOKEN_INVALID', 'AUTH_TOKEN_EXPIRED', 'AUTH_TOKEN_MISSING',
+        'AUTH_TOKEN_REVOKED', 'AUTH_USER_NOT_FOUND', 'ACCOUNT_DISABLED',
+      ].includes(code));
+    },
     fetchWithTimeout,
     installExperienceMonitoring,
     logoutPlatformSession,

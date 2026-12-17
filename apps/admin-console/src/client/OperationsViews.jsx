@@ -806,20 +806,14 @@ export function SecurityAuditView({ session, onLogout }) {
   useEffect(() => { load(); }, [load]);
 
   async function revoke(nonce) {
-    setError('');
-    setMessage('');
-    try {
-      const result = await requestJson(`/api/security/sessions/${encodeURIComponent(nonce)}`, { method: 'DELETE' });
+    await runSensitive(async () => {
+      const result = await requestJson(`/api/security/sessions/${encodeURIComponent(nonce)}`, { method: 'DELETE', body: sensitiveBody() });
       if (result.current) {
         onLogout();
-        return;
+        return false;
       }
       setMessage('会话已撤销');
-      await load();
-    } catch (requestError) {
-      if (requestError.code === 'REAUTHENTICATION_FAILED') setReauthenticatedUntil(0);
-      setError(requestError.message);
-    }
+    });
   }
 
   function sensitiveBody(extra = {}) {
@@ -835,7 +829,10 @@ export function SecurityAuditView({ session, onLogout }) {
       setCredentials({ password: '', totp: '' });
       if (shouldReload !== false) await load();
     } catch (requestError) {
-      if (requestError.code === 'REAUTHENTICATION_FAILED') setReauthenticatedUntil(0);
+      if (requestError.code === 'REAUTHENTICATION_FAILED') {
+        setReauthenticatedUntil(0);
+        setCredentials({ password: '', totp: '' });
+      }
       setError(requestError.message);
     } finally {
       setSubmitting(false);
@@ -957,9 +954,10 @@ export function SecurityAuditView({ session, onLogout }) {
   }
 
   const totpEnabled = Boolean(sessionData?.security?.totpEnabled);
-  const sensitiveReady = Boolean(reauthenticatedUntil) || Boolean(credentials.password && (!totpEnabled || credentials.totp.length === 6));
+  const sensitiveReady = session.authDisabled || Boolean(reauthenticatedUntil) || Boolean(credentials.password && (!totpEnabled || credentials.totp.length === 6));
   const failures = events.filter((event) => event.outcome === 'failure').length;
   const sessions = sessionData?.sessions || [];
+  const summary = sessionData?.authSummary;
   const canRevokeSession = (item) => canManageAccounts || item.subject === session.user?.username;
   return (
     <section className="page-view view-stack" aria-label="账号与安全">
@@ -970,11 +968,11 @@ export function SecurityAuditView({ session, onLogout }) {
         </div>
       </div>
       <Feedback error={error} message={message} />
-      {(tab === 'authenticators' || tab === 'accounts') && passkeys.length > 0 && (
+      {tab !== 'audit' && passkeys.length > 0 && (
         <div className="alert is-info">
           <Fingerprint size={15} />
           <span>{reauthenticatedUntil > 0 ? '身份已确认，五分钟内可执行账号安全操作，当前密码和动态验证码可留空。' : `已添加 ${passkeys.length} 个设备快捷登录，可用 Passkey 代替密码与动态验证码确认身份。`}</span>
-          <button className="btn btn-secondary btn-sm" type="button" disabled={submitting} onClick={reauthenticateWithPasskey}><Fingerprint size={14} />用 Passkey 确认身份</button>
+          <button className="btn btn-secondary btn-sm" type="button" disabled={submitting || Boolean(reauthenticatedUntil)} onClick={reauthenticateWithPasskey}><Fingerprint size={14} />用 Passkey 确认身份</button>
         </div>
       )}
       <div className="stat-strip">
@@ -984,6 +982,11 @@ export function SecurityAuditView({ session, onLogout }) {
         <div className="stat-card"><span className="stat-icon tone-warn"><XCircle size={17} /></span><div><span className="panel-meta">失败操作</span><strong className="stat-figure">{failures}</strong><small className="panel-meta">最近 200 条记录</small></div></div>
       </div>
       <div id="security-view-panel" role="tabpanel" aria-labelledby={`security-view-tab-${tab}`} aria-busy={loading}>
+      {tab === 'sessions' && summary && (
+        <p className="panel-meta">
+          服务启动以来 · 登录成功 {summary.successes}/{summary.attempts} 次 · 续期失败 {summary.refreshFailures}/{summary.refreshes} 次 · 会话缓存命中 {summary.hits}/{summary.lookups} 次
+        </p>
+      )}
       {loading && !sessionData ? <LoadingBlock /> : tab === 'audit' ? (
         <section className="panel panel-flush">
           <div className="panel-head">
@@ -1011,21 +1014,27 @@ export function SecurityAuditView({ session, onLogout }) {
             <div className="panel-title"><UserRoundCheck size={15} />登录设备</div>
             <div className="panel-tools">
               <span className="panel-meta">{sessions.length} 个活跃会话</span>
-              <button className="btn btn-secondary btn-sm" type="button" disabled={submitting} onClick={() => runSensitive(async () => { await requestJson('/api/security/sessions', { method: 'DELETE' }); setMessage('其他设备已退出。'); })}>退出我的其他设备</button>
+              <button className="btn btn-secondary btn-sm" type="button" disabled={submitting || !sensitiveReady} onClick={() => runSensitive(async () => { await requestJson('/api/security/sessions', { method: 'DELETE', body: sensitiveBody() }); setMessage('其他设备已退出。'); })}>退出我的其他设备</button>
             </div>
           </div>
           <div className="data-list">
-            <div className="data-head col-session"><span>会话主体</span><span>来源</span><span>创建时间</span><span>空闲到期</span><span>状态</span><span /></div>
+            {!session.authDisabled && !reauthenticatedUntil && (
+              <div className="reauth-row">
+                <label className="config-field">撤销前请确认身份<input type="password" autoComplete="current-password" placeholder="当前密码" value={credentials.password} onChange={(event) => setCredentials({ ...credentials, password: event.target.value })} /></label>
+                {totpEnabled && <label className="config-field">动态验证码<input inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={credentials.totp} onChange={(event) => setCredentials({ ...credentials, totp: event.target.value.replace(/\D/g, '') })} /></label>}
+              </div>
+            )}
+            <div className="data-head col-session"><span>会话主体</span><span>来源</span><span>最近活跃</span><span>预计到期</span><span>状态</span><span /></div>
             {sessions.map((item) => {
               const isCurrent = item.nonce === sessionData.currentNonce;
               return (
                 <div className="data-row col-session" key={item.nonce}>
                   <span className="cell-stack"><strong>{item.subject}</strong><small>{ROLE_LABELS[item.role] || item.role}</small></span>
-                  <span className="cell-stack"><strong>{item.ip || '未知 IP'}</strong><small>{item.userAgent || '未知客户端'}</small></span>
-                  <span className="cell-mono">{formatRelative(item.createdAt)}</span>
+                  <span className="cell-stack"><strong>{item.deviceName || item.ip || '未知设备'}</strong><small>{[item.loginMethod, item.deviceName && item.ip, item.userAgent].filter(Boolean).join(' · ') || '未知客户端'}</small></span>
+                  <span className="cell-mono" title={`登录于 ${formatDateTime(item.createdAt)}`}>{formatRelative(item.lastSeenAt || item.createdAt)}</span>
                   <span className="cell-mono">{formatDateTime(item.idleExpiresAt || item.expiresAt)}</span>
-                  <span>{isCurrent ? <span className="tag tone-ok">当前会话</span> : <span className="tag">活跃</span>}</span>
-                  <span className="row-actions">{canRevokeSession(item) && <button className="btn btn-text is-danger" type="button" disabled={submitting} onClick={() => revoke(item.nonce)}>下线</button>}</span>
+                  <span>{isCurrent ? <span className="tag tone-ok">当前会话</span> : <span className="tag">{item.parentSessionNonce ? '关联网页' : '活跃'}</span>}</span>
+                  <span className="row-actions">{canRevokeSession(item) && <button className="btn btn-text is-danger" type="button" disabled={submitting || !sensitiveReady} onClick={() => revoke(item.nonce)}>下线</button>}</span>
                 </div>
               );
             })}

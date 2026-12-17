@@ -1,6 +1,19 @@
 import { issueAccountRecovery } from "../account-recovery.js";
 import { createPasswordHash, verifyPassword } from "../auth.js";
 
+function loginMethod(method) {
+  if (method?.startsWith('qr_')) return '扫码登录';
+  switch (method) {
+    case 'password': return '密码';
+    case 'password_totp':
+    case 'password_totp_enrollment': return '密码和动态验证码';
+    case 'password_recovery_code': return '密码和恢复码';
+    case 'passkey': return 'Passkey';
+    case 'android_web_ticket': return 'App 关联登录';
+    default: return '';
+  }
+}
+
 export function registerSecurityRoutes(app, {
   accounts,
   clearSessionCookies,
@@ -20,7 +33,8 @@ export function registerSecurityRoutes(app, {
       const policy = sessionPolicyForRequest(req, config);
       res.json({
         currentNonce: req.consoleSession?.nonce || null,
-        sessions: list,
+        authSummary: req.consoleUser.role === 'super_admin' ? app.locals.authSummary() : undefined,
+        sessions: list.map((item) => ({ ...item, loginMethod: loginMethod(item.authenticationMethod) })),
         security: {
           role: req.consoleUser.role,
           totpEnabled: Boolean(req.consoleAccount?.totpEnabled),

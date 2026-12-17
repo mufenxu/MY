@@ -122,13 +122,14 @@ const portalApp = createPortalApp({
 });
 const sessionVerifierCache = createSessionVerifierCache({
   verify: (token) => portalApp.locals.verifyConsoleSession(token),
+  onLookup: portalApp.locals.recordSessionLookup,
   ttlMs: process.env.PLATFORM_SESSION_CACHE_TTL_MS || 5_000,
   negativeTtlMs: process.env.PLATFORM_SESSION_NEGATIVE_CACHE_TTL_MS || 1_000,
   maxEntries: process.env.PLATFORM_SESSION_CACHE_MAX_ENTRIES || 2_048,
 });
 portalApp.locals.onConsoleSessionRevoked = (token) => sessionVerifierCache.invalidate(token);
 portalApp.locals.onConsoleSessionChanged = (token) => sessionVerifierCache.invalidate(token);
-portalApp.locals.onConsoleSessionsChanged = () => sessionVerifierCache.clear();
+portalApp.locals.onConsoleSessionsChanged = (scope) => sessionVerifierCache.invalidateSessions(scope);
 const getPlatformSession = async (req) => {
   if (portalConfig.authDisabled) {
     return { sub: 'local-admin', role: 'super_admin', nonce: 'local-development-session' };

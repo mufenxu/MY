@@ -93,9 +93,17 @@ export function NativeChallengeScreen() {
   </section></main>;
 }
 
+function rememberLoginMethod(method) {
+  try { window.localStorage.setItem('my.loginMethod', method); } catch { /* 隐私模式下不记录偏好 */ }
+}
+
 export function LoginScreen({ onAuthenticated, externalAuth = false }) {
   const [recoveryToken, setRecoveryToken] = useState(() => new URLSearchParams(window.location.hash.slice(1)).get('recover') || '');
-  const [loginMode, setLoginMode] = useState(recoveryToken ? 'recovery' : 'credentials');
+  const [lastMethod] = useState(() => {
+    try { return window.localStorage.getItem('my.loginMethod'); } catch { return null; }
+  });
+  const supportsPasskey = Boolean(window.PublicKeyCredential && navigator.credentials?.get);
+  const [loginMode, setLoginMode] = useState(recoveryToken ? 'recovery' : lastMethod === 'qr' ? 'qr' : 'credentials');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -133,28 +141,56 @@ export function LoginScreen({ onAuthenticated, externalAuth = false }) {
     let pollTimer = 0;
     let active = true;
 
-    async function poll(requestId) {
+    let requestId = '';
+    let failures = 0;
+    let consuming = false;
+
+    function schedule(delay) {
+      window.clearTimeout(pollTimer);
+      pollTimer = window.setTimeout(poll, document.hidden ? Math.max(5000, delay) : delay);
+    }
+
+    function resume() {
+      if (!document.hidden && pollTimer && !failures) schedule(0);
+    }
+
+    async function poll() {
+      pollTimer = 0;
       try {
         const current = await requestJson(`/api/auth/qr/requests/${requestId}`, { signal: controller.signal });
         if (!active) return;
+        failures = 0;
         setQrLogin((previous) => ({ ...previous, ...current }));
         if (current.status === 'approved') {
+          consuming = true;
           setQrBusy(true);
           const session = await requestJson(`/api/auth/qr/requests/${requestId}/consume`, {
             method: 'POST',
             body: '{}',
             signal: controller.signal,
           });
-          if (active) onAuthenticated(session);
+          if (active) {
+            rememberLoginMethod('qr');
+            onAuthenticated(session);
+          }
+          return;
+        }
+        if (current.status === 'expired' || current.status === 'consumed') {
+          setQrError('二维码已失效，请刷新后重试。');
           return;
         }
         if (current.status === 'rejected') {
           setQrError('本次登录已在 App 中拒绝。');
           return;
         }
-        pollTimer = window.setTimeout(() => poll(requestId), 1500);
+        schedule(current.status === 'scanned' ? 650 : 1500);
       } catch (pollError) {
         if (!active || pollError.code === 'REQUEST_ABORTED') return;
+        const transient = ['NETWORK_ERROR', 'REQUEST_TIMEOUT'].includes(pollError.code) || pollError.status >= 500;
+        if (!consuming && transient && failures < 3) {
+          schedule(1000 * 2 ** failures++);
+          return;
+        }
         setQrError(pollError.code === 'QR_LOGIN_EXPIRED' ? '二维码已过期，请刷新后重试。' : pollError.message);
       } finally {
         if (active) setQrBusy(false);
@@ -174,7 +210,8 @@ export function LoginScreen({ onAuthenticated, externalAuth = false }) {
         if (!active) return;
         setQrLogin(created);
         setQrNow(Date.now());
-        pollTimer = window.setTimeout(() => poll(created.requestId), 900);
+        requestId = created.requestId;
+        schedule(900);
       } catch (createError) {
         if (active && createError.code !== 'REQUEST_ABORTED') setQrError(createError.message);
       } finally {
@@ -182,8 +219,10 @@ export function LoginScreen({ onAuthenticated, externalAuth = false }) {
       }
     }
 
+    document.addEventListener('visibilitychange', resume);
     createRequest();
     return () => {
+      document.removeEventListener('visibilitychange', resume);
       active = false;
       controller.abort();
       window.clearTimeout(pollTimer);
@@ -344,6 +383,7 @@ export function LoginScreen({ onAuthenticated, externalAuth = false }) {
         setNotice('');
         return;
       }
+      rememberLoginMethod('password');
       if (session.recoveryCodes?.length) {
         setPendingSession(session);
         setRecoveryCodes(session.recoveryCodes);
@@ -380,6 +420,7 @@ export function LoginScreen({ onAuthenticated, externalAuth = false }) {
         method: 'POST',
         body: JSON.stringify({ ...(passkeyUsername ? { username: passkeyUsername } : {}), challengeId: generated.challengeId, response }),
       });
+      rememberLoginMethod('passkey');
       onAuthenticated(session);
     } catch (passkeyError) {
       if (passkeyError.code === 'BOT_CHALLENGE_REQUIRED' || passkeyError.details?.challengeRequired) {
@@ -447,6 +488,7 @@ export function LoginScreen({ onAuthenticated, externalAuth = false }) {
             <button
               type="button"
               role="tab"
+              disabled={submitting || qrBusy}
               aria-selected={loginMode === 'credentials'}
               className={loginMode === 'credentials' ? 'active' : ''}
               onClick={() => { setLoginMode('credentials'); setError(''); }}
@@ -457,6 +499,7 @@ export function LoginScreen({ onAuthenticated, externalAuth = false }) {
             <button
               type="button"
               role="tab"
+              disabled={submitting || qrBusy}
               aria-selected={loginMode === 'qr'}
               className={loginMode === 'qr' ? 'active' : ''}
               onClick={() => { setLoginMode('qr'); setError(''); }}
@@ -531,6 +574,17 @@ export function LoginScreen({ onAuthenticated, externalAuth = false }) {
               {/* 第一步：仅在未开启 2FA 时显示账号和密码 */}
               {!secondFactorRequired && (
                 <>
+                  {supportsPasskey && (
+                    <button
+                      className={lastMethod === 'password' ? 'btn btn-secondary login-passkey-button' : 'btn btn-primary login-passkey-button'}
+                      disabled={submitting || (Boolean(challenge?.siteKey) && !challengeToken)}
+                      type="button"
+                      onClick={handlePasskeyLogin}
+                    >
+                      <Fingerprint size={18} />
+                      {lastMethod === 'passkey' ? '继续使用 Passkey 登录' : '使用 Passkey 快速登录'}
+                    </button>
+                  )}
                   <label className="input-group">
                     <span>平台账号</span>
                     <div className="input-wrapper">
@@ -700,15 +754,7 @@ export function LoginScreen({ onAuthenticated, externalAuth = false }) {
               </button>
 
               {!secondFactorRequired && (
-                <><button
-                  className="btn btn-secondary login-passkey-button"
-                  disabled={submitting || (Boolean(challenge?.siteKey) && !challengeToken)}
-                  type="button"
-                  onClick={handlePasskeyLogin}
-                >
-                  <Fingerprint size={18} />
-                  使用 Passkey 快速登录
-                </button><button className="login-mode-link" type="button" disabled={submitting} onClick={() => { handleResetStep(); setNotice(''); setLoginMode('recovery'); }}>无法登录？使用账号恢复凭据</button></>
+                <button className="login-mode-link" type="button" disabled={submitting} onClick={() => { handleResetStep(); setNotice(''); setLoginMode('recovery'); }}>无法登录？使用账号恢复凭据</button>
               )}
             </>
           )}

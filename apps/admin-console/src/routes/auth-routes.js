@@ -32,7 +32,7 @@ export function registerAuthRoutes(app, {
       return res.json({ authenticated: true, authDisabled: true, totpRequired: false, user: { username: 'local-admin', role: 'super_admin', totpEnabled: false } });
     }
     const session = await readSession(req);
-    const account = session ? await accounts.findAccount(session.sub) : null;
+    const account = req.consoleAccount;
     const mfaCompliant = !config.requireMfa || strongFactorEnabled(account);
     return res.json({
       authenticated: Boolean(session && account?.active && mfaCompliant),
@@ -97,7 +97,7 @@ export function registerAuthRoutes(app, {
     const refreshed = await sessions.refreshNative(refreshToken, {
       thumbprint: proof.thumbprint, accessTtlSeconds: config.androidAccessTtlSeconds,
     });
-    await app.locals.onConsoleSessionsChanged();
+    await app.locals.onConsoleSessionsChanged({ nonce: refreshToken.split('.')[0] });
     const account = refreshed ? await accounts.findAccount(refreshed.sub) : null;
     if (!refreshed || !account?.active || (config.requireMfa && !strongFactorEnabled(account)) ||
         refreshed.accountId !== account.id || (refreshed.authVersion || 0) !== (account.authVersion || 0) ||
@@ -267,17 +267,13 @@ export function registerAuthRoutes(app, {
     const requestedUsername = String(req.body?.username || '').trim();
     const riskState = await risk.assess({ username: requestedUsername, ip: req.ip });
     if (riskState.blocked) return sendRiskResponse(res, riskState);
-    try {
-      const verification = await passkeys.verifyAuthentication(requestedUsername, req.body, { binding: deviceProof?.thumbprint || '' });
-      const username = verification.username || requestedUsername;
-      const account = verification.verified ? await accounts.findAccount(username) : null;
-      if (!verification.verified || !account?.active || verification.accountId !== account.id || verification.authVersion !== (account.authVersion || 0)) {
-        return sendRiskResponse(res, await recordLoginFailure(req, username, 'invalid_passkey'));
-      }
-      return issueAuthenticatedSession(req, res, account, 'passkey');
-    } catch {
-      return sendRiskResponse(res, await recordLoginFailure(req, requestedUsername, 'invalid_passkey'));
+    const verification = await passkeys.verifyAuthentication(requestedUsername, req.body, { binding: deviceProof?.thumbprint || '' });
+    const username = verification.username || requestedUsername;
+    const account = verification.verified ? await accounts.findAccount(username) : null;
+    if (!verification.verified || !account?.active || verification.accountId !== account.id || verification.authVersion !== (account.authVersion || 0)) {
+      return sendRiskResponse(res, await recordLoginFailure(req, username, 'invalid_passkey'));
     }
+    return issueAuthenticatedSession(req, res, account, 'passkey');
   });
 
   return { loginLimiter, qrCreateLimiter, webLoginLimiter, qrApprovalLimiter };
@@ -294,7 +290,7 @@ export function registerLogoutRoute(app, {
   app.post('/api/auth/logout', requireConsoleRequest, async (req, res) => {
     const token = readSessionToken(req);
     const session = await readSession(req);
-    if (session) await app.locals.revokeConsoleSessions({ subject: session.sub, nonce: session.nonce });
+    const revoked = session ? await app.locals.revokeConsoleSessions({ subject: session.sub, nonce: session.nonce }) : false;
     await app.locals.onConsoleSessionRevoked(token);
     clearSessionCookies(res, config);
     await recordAudit(req, {
@@ -303,7 +299,8 @@ export function registerLogoutRoute(app, {
       targetType: 'session',
       targetId: session?.nonce || '',
     });
-    res.json({ authenticated: false });
+    res.locals.revoked = Boolean(revoked);
+    res.json({ authenticated: false, revoked: res.locals.revoked });
   });
 }
 
@@ -323,17 +320,13 @@ export function registerReauthenticationRoutes(app, {
   });
 
   app.post('/api/auth/reauth/passkey/verify', loginLimiter, requireConsoleRequest, async (req, res) => {
-    try {
-      const result = await passkeys.verifyAuthentication(req.consoleUser.username, req.body, { purpose: 'reauthentication', sessionNonce: req.consoleSession.nonce });
-      if (!result.verified) return res.status(403).json({ error: 'Passkey 二次验证失败。', code: 'REAUTHENTICATION_FAILED' });
-      const expiresAt = await sessions.markReauthenticated(readSessionToken(req));
-      if (!expiresAt) return res.status(401).json({ error: '登录会话已失效。', code: 'UNAUTHORIZED' });
-      await app.locals.onConsoleSessionChanged(readSessionToken(req));
-      await recordAudit(req, { action: 'auth.reauthenticate', targetType: 'account', targetId: req.consoleUser.username, details: { method: 'passkey' } });
-      return res.json({ reauthenticated: true, expiresAt: new Date(expiresAt * 1000).toISOString() });
-    } catch {
-      return res.status(403).json({ error: 'Passkey 二次验证失败。', code: 'REAUTHENTICATION_FAILED' });
-    }
+    const result = await passkeys.verifyAuthentication(req.consoleUser.username, req.body, { purpose: 'reauthentication', sessionNonce: req.consoleSession.nonce });
+    if (!result.verified) return res.status(403).json({ error: 'Passkey 二次验证失败。', code: 'REAUTHENTICATION_FAILED' });
+    const expiresAt = await sessions.markReauthenticated(readSessionToken(req));
+    if (!expiresAt) return res.status(401).json({ error: '登录会话已失效。', code: 'UNAUTHORIZED' });
+    await app.locals.onConsoleSessionChanged(readSessionToken(req));
+    await recordAudit(req, { action: 'auth.reauthenticate', targetType: 'account', targetId: req.consoleUser.username, details: { method: 'passkey' } });
+    return res.json({ reauthenticated: true, expiresAt: new Date(expiresAt * 1000).toISOString() });
   });
 
   app.post('/api/auth/reauth', loginLimiter, requireConsoleRequest, async (req, res) => {

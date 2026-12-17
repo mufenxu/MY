@@ -71,6 +71,15 @@ function AuthenticatedApp() {
     checkSession();
   }, [checkSession]);
 
+  useEffect(() => {
+    if (!session?.authenticated) return undefined;
+    function handleSessionEnded() {
+      setSession({ authenticated: false, authDisabled: false, user: null });
+    }
+    window.addEventListener('platform-session-ended', handleSessionEnded);
+    return () => window.removeEventListener('platform-session-ended', handleSessionEnded);
+  }, [session?.authenticated]);
+
   if (checkingSession) return <LoadingScreen />;
   if (sessionError) return <SessionUnavailableScreen error={sessionError} onRetry={checkSession} retrying={checkingSession} />;
   if (!session?.authenticated) {

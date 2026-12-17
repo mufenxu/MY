@@ -111,7 +111,7 @@
           error.status = response.status;
           error.code = data.code;
           error.requestId = responseRequestId;
-          if (response.status === 401) {
+          if (response.status === 401 && (!APP_BASE_PATH || data.code === 'PLATFORM_SESSION_REQUIRED')) {
             onUnauthorized(error);
           }
           throw error;

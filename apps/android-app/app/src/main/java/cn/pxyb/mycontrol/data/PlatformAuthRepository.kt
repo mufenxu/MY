@@ -239,7 +239,7 @@ class PlatformAuthRepository internal constructor(private val http: PlatformHttp
                 }
             }
         } catch (error: ApiException) {
-            if (error.status == 401 || error.status == 403) {
+            if (shouldInvalidatePlatformSession(error.status, error.code)) {
                 null
             } else {
                 throw error
@@ -247,7 +247,7 @@ class PlatformAuthRepository internal constructor(private val http: PlatformHttp
         }
     }
 
-    suspend fun logout(onLocalSessionCleared: () -> Unit) {
+    suspend fun logout(onLocalSessionCleared: () -> Unit): Boolean {
         val session = withContext(Dispatchers.IO) {
             http.currentSession().also { session ->
                 sessionStore.withRequestSession(session) {
@@ -262,12 +262,12 @@ class PlatformAuthRepository internal constructor(private val http: PlatformHttp
         // 等它真正落盘，避免紧接着登录另一个账号时仍带着上一个账号的站点登录态。
         WebSessionStore.awaitCleared()
         onLocalSessionCleared()
-        withContext(Dispatchers.IO) {
+        return withContext(Dispatchers.IO) {
             runCatching {
                 http.execute("/api/auth/logout", "POST", JSONObject(), authenticated = false,
-                    cookieOverride = session.cookie, deviceKeyAlias = session.credentials?.deviceKeyAlias, timeoutSeconds = 5)
+                    cookieOverride = session.cookie, deviceKeyAlias = session.credentials?.deviceKeyAlias, timeoutSeconds = 5).json.optBoolean("revoked")
             }.also { DeviceProof.delete(session.credentials?.deviceKeyAlias) }
-                .onFailure { if (it is CancellationException) throw it }
+                .getOrElse { if (it is CancellationException) throw it else false }
         }
     }
 
@@ -286,7 +286,8 @@ class PlatformAuthRepository internal constructor(private val http: PlatformHttp
                     deviceName = item.optString("deviceName"),
                     createdAt = item.nullableString("createdAt"),
                     lastSeenAt = item.nullableString("lastSeenAt"),
-                    expiresAt = item.nullableString("expiresAt"),
+                    expiresAt = item.nullableString("idleExpiresAt") ?: item.nullableString("expiresAt"),
+                    loginMethod = item.optString("loginMethod"),
                     sessionKind = item.optString("sessionKind", "browser"),
                     parentSessionNonce = item.nullableString("parentSessionNonce"),
                     deviceId = item.nullableString("deviceId"),

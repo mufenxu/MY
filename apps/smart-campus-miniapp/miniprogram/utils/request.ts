@@ -17,7 +17,7 @@ interface RequestOptions {
 }
 
 // 存储进行中的请求 Promise，用于去重
-const pendingRequests = new Map<string, Promise<any>>()
+const pendingRequests = new Map<string, { token: string, promise: Promise<any> }>()
 
 function stableStringify(value: any): string {
     if (value === null || value === undefined) return String(value)
@@ -67,13 +67,7 @@ const PLATFORM_AUTH_ERROR_CODES = new Set([
 
 function isPlatformAuthenticationFailure(data: any): boolean {
     if (!data || typeof data !== 'object') return false
-    if (data.tokenExpired === true || PLATFORM_AUTH_ERROR_CODES.has(data.code)) return true
-
-    // 兼容尚未返回结构化错误码的旧版服务端。
-    const message = getResponseMessage(data, '')
-    return message === 'Token expired.'
-        || message === 'Invalid token.'
-        || message === 'Access denied. No token provided.'
+    return data.tokenExpired === true || PLATFORM_AUTH_ERROR_CODES.has(data.code)
 }
 
 function logIfSlow(url: string, method: string, startedAt: number, requestId: string, threshold: number): void {
@@ -99,12 +93,11 @@ const request = <T = any>(url: string, method: 'GET' | 'POST' | 'PUT' | 'DELETE'
     const shouldDedup = method === 'GET' && !isRetry
     const requestKey = shouldDedup ? `${method}:${url}:${requestFingerprint}` : null
 
-    if (requestKey && pendingRequests.has(requestKey)) {
-        // console.log('[Request] Deduplication hit:', requestKey)
-        return pendingRequests.get(requestKey) as Promise<T>
-    }
+    const token = getToken()
+    const pending = requestKey ? pendingRequests.get(requestKey) : undefined
+    if (pending && pending.token === token) return pending.promise as Promise<T>
 
-    const requestPromise = new Promise<T>((resolve, reject) => {
+    const requestPromise: Promise<T> = new Promise<T>((resolve, reject) => {
         const requestId = createRequestId()
         const startedAt = Date.now()
         const requestUrl = buildRequestUrl(url)
@@ -117,7 +110,7 @@ const request = <T = any>(url: string, method: 'GET' | 'POST' | 'PUT' | 'DELETE'
             timeout: options.timeout || REQUEST_TIMEOUT,
             header: {
                 'content-type': 'application/json',
-                'Authorization': `Bearer ${getToken()}`,
+                'Authorization': `Bearer ${token}`,
                 'X-Request-Id': requestId,
                 'X-Client-Type': 'wechat-miniprogram',
             },
@@ -127,6 +120,7 @@ const request = <T = any>(url: string, method: 'GET' | 'POST' | 'PUT' | 'DELETE'
                 // 拦截 401 Token 过期
                 if (res.statusCode === 401
                     && isPlatformAuthenticationFailure(res.data)
+                    && token === getToken()
                     && !isRetry
                     && !url.includes('/auth/wechat-login')) {
                     try {
@@ -199,13 +193,14 @@ const request = <T = any>(url: string, method: 'GET' | 'POST' | 'PUT' | 'DELETE'
         });
     }).finally(() => {
         // 请求完成后（无论是成功还是失败），清理 pending 状态
-        if (requestKey) {
+        const pending = requestKey ? pendingRequests.get(requestKey) : undefined
+        if (requestKey && pending && pending.promise === requestPromise) {
             pendingRequests.delete(requestKey)
         }
     })
 
     if (requestKey) {
-        pendingRequests.set(requestKey, requestPromise)
+        pendingRequests.set(requestKey, { token, promise: requestPromise })
     }
 
     return requestPromise

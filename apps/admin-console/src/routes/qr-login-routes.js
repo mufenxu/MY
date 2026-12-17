@@ -130,6 +130,10 @@ export function registerQrLoginRoutes(app, {
       androidRequester ? requestDeviceId(req) : '',
     );
     if (!consumed) return res.status(409).json({ error: '二维码已被使用。', code: 'QR_LOGIN_ALREADY_USED' });
+    const approvedAt = Date.parse(consumed.approvedAt);
+    if (Number.isFinite(approvedAt)) {
+      app.locals.recordAuthDuration('qr_approval_to_consume', 'success', Math.max(0, Date.now() - approvedAt) / 1000);
+    }
     if (!androidRequester) clearQrBrowserVerifier(res, requestId);
     const authenticationMethod = androidRequester
       ? `qr_android_${consumed.confirmationMethod || 'biometric'}`
@@ -205,12 +209,10 @@ export function registerQrApprovalRoutes(app, {
     if ((config.androidAppCertFingerprints || []).length === 0) {
       return res.status(503).json({ error: 'Android Passkey 尚未配置应用签名证书。', code: 'QR_ANDROID_PASSKEY_UNAVAILABLE' });
     }
-    try {
-      const verification = await passkeys.verifyAuthentication(req.consoleUser.username, req.body?.passkey, {
-        purpose: 'qr_approval', sessionNonce: req.consoleSession.nonce, binding: requestId,
-      });
-      if (!verification.verified) throw new Error('Passkey verification failed.');
-    } catch {
+    const verification = await passkeys.verifyAuthentication(req.consoleUser.username, req.body?.passkey, {
+      purpose: 'qr_approval', sessionNonce: req.consoleSession.nonce, binding: requestId,
+    });
+    if (!verification.verified) {
       await recordAudit(req, {
         action: 'auth.qr_approve',
         outcome: 'failure',

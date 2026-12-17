@@ -8,6 +8,7 @@ export const {
     IS_PLATFORM_SSO,
     fetchWithTimeout,
     installExperienceMonitoring,
+    isSessionFailure,
     logoutPlatformSession,
     reportExperience,
     redirectToPlatformLogin,

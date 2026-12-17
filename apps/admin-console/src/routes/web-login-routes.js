@@ -25,7 +25,7 @@ export function registerWebLoginRoutes(app, {
     try {
       const session = await readSession(req);
       if (!session) return res.status(401).json({ error: 'Please sign in first.', code: 'UNAUTHORIZED' });
-      const account = await accounts.findAccount(session.sub);
+      const account = req.consoleAccount;
       if (!account?.active || (config.requireMfa && !strongFactorEnabled(account))) {
         return res.status(403).json({ error: 'Current account cannot create web login tickets.', code: 'WEB_LOGIN_ACCOUNT_UNAVAILABLE' });
       }

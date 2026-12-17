@@ -67,9 +67,8 @@ export function createPasskeyService({ authStore, rpName, rpID, origin } = {}) {
 
     async authenticationOptions(username, { purpose = 'authentication', sessionNonce = '', binding = '' } = {}) {
       const normalizedUsername = String(username || '').trim();
-      const passkeys = normalizedUsername
-        ? (await authStore.findAccount(normalizedUsername))?.active ? await authStore.getPasskeys(normalizedUsername) : []
-        : [];
+      const account = normalizedUsername ? await authStore.findAccount(normalizedUsername) : null;
+      const passkeys = account?.active ? await authStore.getPasskeys(normalizedUsername) : [];
       if (normalizedUsername && passkeys.length === 0) return null;
       const optionInput = {
         rpID,
@@ -79,7 +78,6 @@ export function createPasskeyService({ authStore, rpName, rpID, origin } = {}) {
         optionInput.allowCredentials = passkeys.map((passkey) => ({ id: passkey.id, transports: passkey.transports || [] }));
       }
       const options = await generateAuthenticationOptions(optionInput);
-      const account = normalizedUsername ? await authStore.findAccount(normalizedUsername) : null;
       const challengeId = await authStore.saveChallenge({
         kind: `passkey_${purpose}`, username: normalizedUsername,
         challenge: { value: options.challenge, sessionNonce, binding, accountId: account?.id, authVersion: account?.authVersion || 0 },
@@ -110,7 +108,7 @@ export function createPasskeyService({ authStore, rpName, rpID, origin } = {}) {
           transports: passkey.transports || [],
         },
         requireUserVerification: true,
-      });
+      }).catch(() => ({ verified: false }));
       if (!verification.verified) return { verified: false };
       const updated = await authStore.updatePasskeyCounter(resolved.username, passkey.id, verification.authenticationInfo.newCounter, {
         accountId: account.id, authVersion: account.authVersion || 0, previousCounter: passkey.counter,

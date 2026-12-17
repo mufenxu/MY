@@ -1,6 +1,6 @@
 import axios from 'axios';
 import { readCookie } from '@my-platform/platform-browser-runtime';
-import { API_BASE_PATH, IS_PLATFORM_SSO, redirectToPlatformLogin } from './runtime';
+import { API_BASE_PATH, IS_PLATFORM_SSO, isSessionFailure, redirectToPlatformLogin } from './runtime';
 import { storeUserSummary } from './userSummary';
 
 const CSRF_COOKIE_NAME = 'core_admin_csrf';
@@ -101,7 +101,8 @@ api.interceptors.response.use(
     async (error) => {
         const originalRequest = error.config;
 
-        if (IS_PLATFORM_SSO && error.response?.status === 401 && !originalRequest?.skipAuthRedirect) {
+        const sessionFailure = isSessionFailure(error.response?.status, error.response?.data?.code);
+        if (IS_PLATFORM_SSO && sessionFailure && !originalRequest?.skipAuthRedirect) {
             redirectToPlatformLogin();
             return Promise.reject(error);
         }
@@ -110,7 +111,7 @@ api.interceptors.response.use(
         // replay queued requests without ever exposing either token to JavaScript.
         if (
             !IS_PLATFORM_SSO &&
-            error.response?.status === 401 &&
+            sessionFailure && error.response.status === 401 &&
             !originalRequest._retry &&
             !originalRequest.skipAuthRefresh &&
             Boolean(readCookie(CSRF_COOKIE_NAME) || csrfTokenMemory) &&
@@ -167,6 +168,9 @@ api.interceptors.response.use(
                 return api(originalRequest);
             } catch (refreshError) {
                 processQueue(refreshError, null);
+                if (refreshError.response?.status !== 401 && refreshError.response?.data?.code !== 'AUTH_ACCOUNT_DISABLED') {
+                    return Promise.reject(refreshError);
+                }
                 clearLegacyCredentials();
                 csrfTokenMemory = '';
                 localStorage.removeItem('user');
@@ -181,7 +185,7 @@ api.interceptors.response.use(
         }
 
         // 其他 401 错误（token 无效、非过期），直接跳转登录
-        if (!IS_PLATFORM_SSO && error.response?.status === 401 && !isAuthenticationRequest(originalRequest?.url)) {
+        if (!IS_PLATFORM_SSO && sessionFailure && !isAuthenticationRequest(originalRequest?.url)) {
             clearLegacyCredentials();
             csrfTokenMemory = '';
             localStorage.removeItem('user');

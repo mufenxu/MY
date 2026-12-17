@@ -15,7 +15,7 @@ async function authenticateConsole(req, res, next) {
         const decoded = jwt.verify(token, config.jwtSecret);
 
         if (decoded.role !== 'console' || !decoded.openid || !decoded.consoleRole || !decoded.accountId || !Number.isSafeInteger(decoded.tokenVersion)) {
-            throw new ForbiddenError('个人题库后台 Token 无效');
+            throw new AuthError('个人题库后台 Token 无效');
         }
 
         const account = await ConsoleAccount.findOne({ openid: decoded.openid }).lean();
@@ -37,12 +37,10 @@ async function authenticateConsole(req, res, next) {
             throw new AuthError('Token 已过期，请重新登录');
         }
         if (err.name === 'JsonWebTokenError') {
-            throw new ForbiddenError('Token 无效');
+            throw new AuthError('Token 无效');
         }
-        if (err instanceof AuthError || err instanceof ForbiddenError) {
-            throw err;
-        }
-        throw new ForbiddenError('Token 验证失败');
+        if (err.name === 'NotBeforeError') throw new AuthError('登录凭据尚未生效');
+        throw err;
     }
 }
 
