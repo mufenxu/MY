@@ -1,6 +1,5 @@
 package cn.pxyb.mycontrol.ui.feature.tools
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -12,16 +11,10 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -39,10 +32,6 @@ import cn.pxyb.mycontrol.ui.components.filter.AppSegmentedControl
 import cn.pxyb.mycontrol.ui.components.input.AppSwitch
 import cn.pxyb.mycontrol.ui.components.layout.*
 import cn.pxyb.mycontrol.ui.theme.ColorTokens
-import cn.pxyb.mycontrol.ui.theme.Ink
-import cn.pxyb.mycontrol.ui.theme.Surface
-import cn.pxyb.mycontrol.ui.theme.InkMuted
-import cn.pxyb.mycontrol.ui.theme.Border
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -61,6 +50,7 @@ private val HeatPumpState.label: String get() = when {
     status.power == null -> "电源未同步"
     !status.power -> "在线 · 已关机"
     status.defrost -> "正在除霜"
+    status.frequency == 0.0 -> "在线 · 待机"
     status.mode == "heating" -> "在线 · 制热"
     status.mode == "cold" -> "在线 · 制冷"
     else -> "在线 · 已开机"
@@ -182,33 +172,62 @@ internal fun HeatPumpScreen(
 
 @Composable
 private fun PumpOverview(state: HeatPumpState, status: PumpStatus, onControl: (PumpCommand) -> Unit) {
-    val blue = ColorTokens.Blue
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val powered = state.error == null && status.online && status.power == true && (status.fault ?: 0) == 0
+    val accent = when {
+        !powered || status.defrost -> ColorTokens.Blue
+        status.mode == "heating" -> ColorTokens.Orange
+        status.mode == "cold" -> ColorTokens.Cyan
+        else -> ColorTokens.Blue
+    }
     val dot = when {
         state.error != null || (status.fault ?: 0) > 0 -> MaterialTheme.colorScheme.error
         !status.online -> MaterialTheme.colorScheme.onSurfaceVariant
-        state.pending || status.defrost -> blue.foreground
+        state.pending || status.defrost -> accent.foreground
         else -> ColorTokens.Green.foreground
     }
-    AppPanel(containerColor = blue.container) {
-        Row(
-            Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(blue.container, blue.border)))
+    AppPanel(containerColor = accent.container) {
+        Column(
+            Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(accent.container, accent.border)))
                 .padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 12.dp),
-            verticalAlignment = Alignment.Bottom,
         ) {
-            Column(Modifier.weight(1.12f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(Modifier.heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(Modifier.size(8.dp).background(dot, CircleShape))
-                    Text(state.label, style = MaterialTheme.typography.labelLarge)
-                }
-                Text(status.water.reading("℃"), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.SemiBold)
-                Text("回水温度", style = MaterialTheme.typography.bodyMedium)
-                Text("出水 ${status.outlet.reading("℃")}  ·  室外 ${status.outdoor.reading("℃")}",
-                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.size(8.dp).background(dot, CircleShape))
+                Text(state.label, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+                AppHeaderIconButton(
+                    if (expanded) Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen,
+                    if (expanded) "收起热泵模型" else "放大热泵模型", { expanded = !expanded },
+                )
                 PumpPower(state, onControl, compact = false)
-                HeatPumpIllustration(status.online && status.power == true)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (!expanded) {
+                    Column(Modifier.weight(1.12f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(status.water.reading("℃"), style = MaterialTheme.typography.displaySmall,
+                            fontWeight = FontWeight.SemiBold)
+                        Text("回水温度", style = MaterialTheme.typography.bodyMedium)
+                        Text("出水 ${status.outlet.reading("℃")}  ·  室外 ${status.outdoor.reading("℃")}",
+                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                HeatPumpModel(status, powered, expanded, { expanded = !expanded }, Modifier.weight(1f))
+            }
+            if (expanded) {
+                FlowRow(
+                    Modifier.fillMaxWidth(), maxItemsInEachRow = 3,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    AppMetricCell("回水温度", status.water.reading("℃"), Modifier.weight(1f))
+                    AppMetricCell("出水温度", status.outlet.reading("℃"), Modifier.weight(1f))
+                    AppMetricCell("室外温度", status.outdoor.reading("℃"), Modifier.weight(1f))
+                    AppMetricCell("目标水温", status.target.degrees(), Modifier.weight(1f))
+                    AppMetricCell("水箱温度", status.sensors["水箱温度"].reading("℃"), Modifier.weight(1f))
+                    AppMetricCell("水箱设温", status.tankTarget.degrees(), Modifier.weight(1f))
+                }
+                Text("拖动旋转，轻点收起。风扇动画按主机运行频率示意。",
+                    Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -310,52 +329,5 @@ internal fun TemperatureStepper(label: String, value: Int, min: Int = 15, enable
         Text("$value℃", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         AppHeaderIconButton(Icons.Outlined.Add, "升高$label", { onChange(value + 1) },
             enabled = enabled && value < 60, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
-    }
-}
-
-@Composable
-private fun HeatPumpIllustration(running: Boolean) {
-    Canvas(Modifier.widthIn(max = 174.dp).fillMaxWidth().aspectRatio(1.58f).alpha(if (running) 1f else .66f)) {
-        // 固定透视坐标，机身和风扇随可用宽度等比缩放。
-        scale(size.width / 190f, pivot = Offset.Zero) {
-            drawOval(Ink.copy(alpha = .12f), Offset(7f, 98f), androidx.compose.ui.geometry.Size(176f, 21f))
-            drawLine(InkMuted, Offset(20f, 99f), Offset(42f, 101f), 11f)
-            drawLine(InkMuted, Offset(116f, 106f), Offset(137f, 108f), 11f)
-            val top = Path().apply {
-                moveTo(5f, 17f); lineTo(48f, 4f); lineTo(184f, 13f); lineTo(143f, 27f); close()
-            }
-            drawPath(top, lerp(Surface, Border, .45f))
-            val side = Path().apply {
-                moveTo(143f, 27f); lineTo(184f, 13f); lineTo(184f, 94f); lineTo(143f, 111f); close()
-            }
-            drawPath(side, Brush.horizontalGradient(listOf(lerp(Border, InkMuted, .25f), InkMuted), 143f, 200f))
-            repeat(12) { i ->
-                drawLine(Ink.copy(alpha = .5f), Offset(150f, 31f + i * 6), Offset(178f, 21f + i * 6), 1.8f)
-            }
-            val front = Path().apply {
-                moveTo(5f, 17f); lineTo(143f, 27f); lineTo(143f, 111f); lineTo(5f, 101f); close()
-            }
-            drawPath(front, Brush.verticalGradient(listOf(Surface, lerp(Border, InkMuted, .12f)), 20f, 110f))
-            drawLine(Border, Offset(98f, 25f), Offset(98f, 107f))
-            drawLine(Ink, Offset(105f, 40f), Offset(136f, 42f), 8f)
-            drawCircle(if (running) ColorTokens.GreenDark.foreground else InkMuted, 1.8f, Offset(130f, 41f))
-            repeat(5) { i ->
-                drawLine(InkMuted.copy(alpha = .7f), Offset(110f, 77f + i * 4), Offset(133f, 79f + i * 4), 1.5f)
-            }
-            val hub = Offset(51f, 62f)
-            drawCircle(InkMuted, 39f, hub)
-            drawCircle(Ink, 37f, hub)
-            val blade = Path().apply {
-                moveTo(51f, 62f)
-                cubicTo(20f, 60f, 12f, 38f, 46f, 28f)
-                quadraticTo(38f, 45f, 51f, 62f)
-            }
-            repeat(5) { rotate(it * 72f, hub) { drawPath(blade, InkMuted) } }
-            val grille = Border.copy(alpha = .62f)
-            repeat(10) { drawCircle(grille, 8f + 3.2f * it, hub, style = Stroke(.7f)) }
-            repeat(12) { rotate(it * 30f, hub) { drawLine(grille, hub, Offset(51f, 25f), .8f) } }
-            drawCircle(Ink, 8f, hub)
-            drawCircle(InkMuted, 4f, hub)
-        }
     }
 }
