@@ -19,13 +19,16 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CenterFocusStrong
@@ -72,6 +75,7 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import cn.pxyb.mycontrol.ui.components.button.AppSecondaryButton
 import cn.pxyb.mycontrol.ui.components.filter.AppSegmentedControl
 import cn.pxyb.mycontrol.ui.components.input.AppSelectField
 import cn.pxyb.mycontrol.ui.components.input.AppSelectOption
@@ -146,7 +150,8 @@ internal fun PickupShelfMap(
     var snapshot by remember(parsed) { mutableStateOf<ShelfCameraSnapshot?>(null) }
     var selectedId by remember(parsed) { mutableStateOf<String?>(null) }
     var activeRoute by remember(parsed) { mutableStateOf<ShelfRouteResult?>(null) }
-    var cameraPreset by remember(parsed) { mutableStateOf<ShelfCameraPreset?>(ShelfCameraPreset.Isometric) }
+    var cameraPreset by remember(parsed) { mutableStateOf<ShelfCameraPreset?>(ShelfCameraPreset.Overview) }
+    var closeUp by remember(parsed) { mutableStateOf(false) }
     var cutawayEnabled by remember { mutableStateOf(true) }
     var pickerOpen by remember(parsed) { mutableStateOf(false) }
     var fullscreenOpen by remember(parsed) { mutableStateOf(false) }
@@ -165,18 +170,36 @@ internal fun PickupShelfMap(
         )
     }
 
+    val onSelectPreset: (ShelfCameraPreset?) -> Unit = { preset ->
+        if (preset != null) {
+            closeUp = false
+            cameraPreset = preset
+            controller.applyPreset(preset)
+        }
+    }
+    val onResetView = { onSelectPreset(ShelfCameraPreset.Overview) }
+    val onSelectShelf: (String) -> Unit = { id ->
+        selectedId = id
+        activeRoute = controller.selectShelf(id)
+        if (cameraPreset != ShelfCameraPreset.Overview && cameraPreset != ShelfCameraPreset.TopDown) {
+            onResetView()
+        }
+    }
+    val onClearSelection = {
+        selectedId = null
+        activeRoute = controller.selectShelf(null)
+        if (closeUp) onResetView()
+    }
+
     DisposableEffect(controller) {
         controller.onSnapshotUpdated = { snap -> snapshot = snap }
         controller.onShelfPicked = { id ->
             AppHaptics.tick(haptics)
-            selectedId = id
-            cameraPreset = null
-            activeRoute = controller.selectShelf(id, flyCamera = true)
+            onSelectShelf(id)
         }
         controller.onDoubleTapReset = {
             AppHaptics.tick(haptics)
-            cameraPreset = ShelfCameraPreset.Isometric
-            controller.applyPreset(ShelfCameraPreset.Isometric)
+            onResetView()
         }
         controller.onUserCameraGesture = {
             if (cameraPreset != null) cameraPreset = null
@@ -246,27 +269,43 @@ internal fun PickupShelfMap(
         )
     }
 
-    val onResetView = {
-        selectedId = null
-        activeRoute = controller.selectShelf(null, flyCamera = false)
-        cameraPreset = ShelfCameraPreset.Isometric
-        controller.applyPreset(ShelfCameraPreset.Isometric)
-    }
-    val onClearSelection = {
-        selectedId = null
-        activeRoute = controller.selectShelf(null, flyCamera = false)
-        cameraPreset = ShelfCameraPreset.Isometric
-        controller.applyPreset(ShelfCameraPreset.Isometric)
-    }
-    val onSelectShelf: (String) -> Unit = { id ->
-        selectedId = id
-        cameraPreset = null
-        activeRoute = controller.selectShelf(id, flyCamera = true)
-    }
-    val onSelectPreset: (ShelfCameraPreset?) -> Unit = { preset ->
-        if (preset != null) {
-            cameraPreset = preset
-            controller.applyPreset(preset)
+    val mapTools: @Composable () -> Unit = {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            if (selectedRegion != null) {
+                AppSecondaryButton(
+                    text = if (closeUp) "回到全景" else "查看近景",
+                    onClick = {
+                        if (closeUp) {
+                            onResetView()
+                        } else {
+                            cameraPreset = null
+                            closeUp = true
+                            controller.showCloseUp()
+                        }
+                    },
+                    modifier = Modifier.padding(end = 8.dp),
+                    compact = true,
+                )
+            }
+            Shelf3DFloatingToolCapsule(
+                canZoomIn = canZoomIn,
+                canZoomOut = canZoomOut,
+                cutawayEnabled = cutawayEnabled,
+                showCutawayHint = showCutawayHint,
+                onZoomIn = {
+                    cameraPreset = null
+                    controller.zoomBy(MapZoomStep)
+                },
+                onZoomOut = {
+                    cameraPreset = null
+                    controller.zoomBy(1f / MapZoomStep)
+                },
+                onToggleCutaway = { cutawayEnabled = !cutawayEnabled },
+            )
         }
     }
 
@@ -304,7 +343,7 @@ internal fun PickupShelfMap(
             )
         }
 
-        // 视角快捷切换（立体 / 俯视 / 入口）
+        // 视角快捷切换（全景 / 立体 / 俯视 / 入口）
         AppSegmentedControl<ShelfCameraPreset?>(
             options = ShelfCameraPreset.entries,
             selected = cameraPreset,
@@ -314,7 +353,7 @@ internal fun PickupShelfMap(
             singleLineLabels = true,
         )
 
-        // 3D 写实微缩沙盘视口（拉高至竖屏 4:5 沉浸比例 + 角落悬浮操作胶囊）
+        // 为地图单独保留完整视口，避免浮动按钮遮住边缘货架。
         AppInsetPanel {
             BoxWithConstraints(
                 modifier = Modifier
@@ -361,24 +400,12 @@ internal fun PickupShelfMap(
                             activeTextureView = activeTextureView,
                             modifier = Modifier.fillMaxSize(),
                         )
-
-                        // 右下角悬浮缩放与智能剖墙胶囊，不挤占顶部空间
-                        Shelf3DFloatingToolCapsule(
-                            canZoomIn = canZoomIn,
-                            canZoomOut = canZoomOut,
-                            cutawayEnabled = cutawayEnabled,
-                            showCutawayHint = showCutawayHint,
-                            onZoomIn = { controller.zoomBy(MapZoomStep) },
-                            onZoomOut = { controller.zoomBy(1f / MapZoomStep) },
-                            onToggleCutaway = { cutawayEnabled = !cutawayEnabled },
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(8.dp),
-                        )
                     }
                 }
             }
         }
+
+        if (!renderUnsupported && !fullscreenOpen) mapTools()
 
         // 选中货架后的室内取件与出库导引卡片
         if (selectedRegion != null) {
@@ -422,7 +449,7 @@ internal fun PickupShelfMap(
         }
 
         Text(
-            "单指旋转 · 双指缩放平移 · 点货架自动导航 · 右上角可全屏查看",
+            "全景下方是大门 · 点货架看路线 · 双指缩放平移 · 双击回全景",
             style = MaterialTheme.typography.bodySmall,
             color = colors.onSurfaceVariant,
         )
@@ -451,18 +478,14 @@ internal fun PickupShelfMap(
             selectedRegion = selectedRegion,
             activeRoute = activeRoute,
             cameraPreset = cameraPreset,
-            cutawayEnabled = cutawayEnabled,
-            showCutawayHint = showCutawayHint,
+            mapTools = mapTools,
             zoomLabel = zoomLabel,
-            canZoomIn = canZoomIn,
-            canZoomOut = canZoomOut,
             options = options,
             overlayStyle = overlayStyle,
             activeTextureView = activeTextureView,
             onSelectPreset = onSelectPreset,
             onSelectShelf = onSelectShelf,
             onClearSelection = onClearSelection,
-            onToggleCutaway = { cutawayEnabled = !cutawayEnabled },
             onResetView = onResetView,
             onDismiss = { fullscreenOpen = false },
         )
@@ -546,9 +569,9 @@ private fun Shelf3DFloatingToolCapsule(
         border = BorderStroke(0.6.dp, colors.outlineVariant),
         shadowElevation = 0.dp,
     ) {
-        Column(
-            modifier = Modifier.padding(vertical = 2.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+        Row(
+            modifier = Modifier.padding(horizontal = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             AppHeaderIconButton(
                 icon = Icons.Outlined.Add,
@@ -599,16 +622,25 @@ private fun SelectedShelfRouteBanner(
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    "已定位 ${selectedRegion.region.name}",
+                    selectedRegion.region.name,
                     style = MaterialTheme.typography.labelLarge,
                     color = colors.onPrimaryContainer,
                 )
-                val routeText = when {
-                    activeRoute != null && activeRoute.toShelfMeters > 0 && activeRoute.toCounterMeters > 0 ->
-                        "蓝线从大门约 ${activeRoute.toShelfMeters} 米到达 · 绿线约 ${activeRoute.toCounterMeters} 米至最近出库点"
-                    activeRoute != null && activeRoute.toShelfMeters > 0 ->
-                        "蓝线从大门步行约 ${activeRoute.toShelfMeters} 米到达"
-                    else -> "已高亮标记目标货架位置"
+                if (activeRoute != null) {
+                    Text(
+                        activeRoute.location,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.onPrimaryContainer,
+                    )
+                }
+                val routeText = if (activeRoute != null && activeRoute.toShelfMeters > 0) {
+                    buildString {
+                        append("从大门出发，${activeRoute.directions}\n")
+                        append("蓝线取件约 ${activeRoute.toShelfMeters} 米")
+                        if (activeRoute.toCounterMeters > 0) append(" · 绿线出库约 ${activeRoute.toCounterMeters} 米")
+                    }
+                } else {
+                    "暂无步行路线，请对照高亮货架和周围编号"
                 }
                 Text(
                     routeText,
@@ -639,18 +671,14 @@ private fun FullscreenShelfMapDialog(
     selectedRegion: ShelfRegion3D?,
     activeRoute: ShelfRouteResult?,
     cameraPreset: ShelfCameraPreset?,
-    cutawayEnabled: Boolean,
-    showCutawayHint: Boolean,
+    mapTools: @Composable () -> Unit,
     zoomLabel: Int,
-    canZoomIn: Boolean,
-    canZoomOut: Boolean,
     options: List<AppSelectOption<String>>,
     overlayStyle: ShelfLabelOverlayStyle,
     activeTextureView: Array<PickupShelf3DTextureView?>,
     onSelectPreset: (ShelfCameraPreset?) -> Unit,
     onSelectShelf: (String) -> Unit,
     onClearSelection: () -> Unit,
-    onToggleCutaway: () -> Unit,
     onResetView: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -682,31 +710,19 @@ private fun FullscreenShelfMapDialog(
             }
         }
 
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(colors.background),
+                .background(colors.background)
+                .statusBarsPadding()
+                .navigationBarsPadding(),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Shelf3DViewportCanvas(
-                stationName = stationName,
-                parsed = parsed,
-                sceneData = sceneData,
-                controller = controller,
-                snapshot = snapshot,
-                selectedId = selectedId,
-                overlayStyle = overlayStyle,
-                activeTextureView = activeTextureView,
-                modifier = Modifier.fillMaxSize(),
-            )
-
-            // 顶部悬浮标题胶囊 + 视角切换条
             Column(
                 modifier = Modifier
-                    .align(Alignment.TopCenter)
+                    .widthIn(max = 560.dp)
                     .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
-                    .widthIn(max = 560.dp),
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Surface(
@@ -771,55 +787,53 @@ private fun FullscreenShelfMapDialog(
                 }
             }
 
-            // 右侧悬浮缩放与智能剖墙胶囊
-            Shelf3DFloatingToolCapsule(
-                canZoomIn = canZoomIn,
-                canZoomOut = canZoomOut,
-                cutawayEnabled = cutawayEnabled,
-                showCutawayHint = showCutawayHint,
-                onZoomIn = { controller.zoomBy(MapZoomStep) },
-                onZoomOut = { controller.zoomBy(1f / MapZoomStep) },
-                onToggleCutaway = onToggleCutaway,
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .padding(end = 12.dp),
+            Shelf3DViewportCanvas(
+                stationName = stationName,
+                parsed = parsed,
+                sceneData = sceneData,
+                controller = controller,
+                snapshot = snapshot,
+                selectedId = selectedId,
+                overlayStyle = overlayStyle,
+                activeTextureView = activeTextureView,
+                modifier = Modifier.fillMaxWidth().weight(1f).clipToBounds(),
             )
+            mapTools()
 
-            // 底部悬浮导引与快速定位栏
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 12.dp, vertical = 12.dp)
-                    .widthIn(max = 560.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (selectedRegion != null) {
-                    SelectedShelfRouteBanner(
-                        selectedRegion = selectedRegion,
-                        activeRoute = activeRoute,
-                        onClear = onClearSelection,
-                    )
-                }
-                Surface(
-                    shape = MaterialTheme.shapes.medium,
-                    color = colors.surface.copy(alpha = 0.94f),
-                    border = BorderStroke(0.6.dp, colors.outlineVariant),
-                    shadowElevation = 0.dp,
+            BoxWithConstraints(Modifier.widthIn(max = 560.dp).fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = maxHeight * 0.5f)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Box(Modifier.padding(12.dp)) {
-                        AppSelectField(
-                            label = "定位货架",
-                            value = selectedId,
-                            options = options,
-                            onValueChange = onSelectShelf,
-                            expanded = fullscreenPickerOpen,
-                            onExpandedChange = { fullscreenPickerOpen = it },
-                            placeholder = "点模型或选择编号",
-                            icon = Icons.Outlined.Place,
-                            compact = true,
+                    if (selectedRegion != null) {
+                        SelectedShelfRouteBanner(
+                            selectedRegion = selectedRegion,
+                            activeRoute = activeRoute,
+                            onClear = onClearSelection,
                         )
+                    }
+                    Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = colors.surface.copy(alpha = 0.94f),
+                        border = BorderStroke(0.6.dp, colors.outlineVariant),
+                        shadowElevation = 0.dp,
+                    ) {
+                        Box(Modifier.padding(12.dp)) {
+                            AppSelectField(
+                                label = "定位货架",
+                                value = selectedId,
+                                options = options,
+                                onValueChange = onSelectShelf,
+                                expanded = fullscreenPickerOpen,
+                                onExpandedChange = { fullscreenPickerOpen = it },
+                                placeholder = "点模型或选择编号",
+                                icon = Icons.Outlined.Place,
+                                compact = true,
+                            )
+                        }
                     }
                 }
             }
@@ -877,20 +891,21 @@ private fun DrawScope.drawProjectedLabels(
         val facilityH = 20f * density
         val facilityRadius = 10f * density
         val rect = RectF()
+        val occupied = ArrayList<RectF>(parsed.regions.size)
 
         for (reg in parsed.regions) {
             if (reg.region.kind == PickupShelfKind.Shelf) continue
             val anchorY = when (reg.region.kind) {
-                PickupShelfKind.Door -> 2.66f
+                PickupShelfKind.Door -> 0.15f
                 PickupShelfKind.Counter -> 1.76f
                 PickupShelfKind.Desk -> 1.56f
                 PickupShelfKind.Shelf -> continue
             }
             val pt = projectToScreen(vp, Vec3(reg.wx, anchorY, reg.wz), w, h) ?: continue
             val label = when (reg.region.kind) {
-                PickupShelfKind.Door -> "${stationName}大门"
-                PickupShelfKind.Counter -> "扫描出库"
-                PickupShelfKind.Desk -> "前台服务"
+                PickupShelfKind.Door -> if (snapshot.zoomPercent > 135) "${stationName}大门" else "大门"
+                PickupShelfKind.Counter -> "出库"
+                PickupShelfKind.Desk -> "前台"
                 PickupShelfKind.Shelf -> ""
             }
             val (bg, fg) = when (reg.region.kind) {
@@ -902,6 +917,8 @@ private fun DrawScope.drawProjectedLabels(
             val tw = textPaint.measureText(label)
             val pw = tw + facilityPadH * 2f
             rect.set(pt.x - pw * 0.5f, pt.y - facilityH * 0.5f, pt.x + pw * 0.5f, pt.y + facilityH * 0.5f)
+            if (reg.region.kind != PickupShelfKind.Door && occupied.any { RectF.intersects(it, rect) }) continue
+            occupied.add(RectF(rect))
 
             bgPaint.color = style.shadow.toArgb()
             native.drawRoundRect(
@@ -920,9 +937,11 @@ private fun DrawScope.drawProjectedLabels(
             val pt = projectToScreen(vp, pk.labelAnchor, w, h) ?: continue
             projected.add(ProjectedShelfLabel(pk, pt, pk.region.region.id == selectedId))
         }
-        projected.sortWith(compareByDescending<ProjectedShelfLabel> { it.selected }.thenBy { it.screen.depth })
+        val target = projected.firstOrNull { it.selected }?.screen
+        projected.sortWith(compareByDescending<ProjectedShelfLabel> { it.selected }.thenBy {
+            if (target == null) it.screen.depth else abs(it.screen.x - target.x) + abs(it.screen.y - target.y)
+        })
 
-        val occupied = ArrayList<RectF>(projected.size)
         val zoomedIn = snapshot.zoomPercent >= 135
         val densityPad = when {
             zoomedIn -> 1.5f * density
@@ -940,8 +959,15 @@ private fun DrawScope.drawProjectedLabels(
             val tw = textPaint.measureText(text)
             val pw = max((if (isSel) 56f else 22f) * density, tw + (if (isSel) 18f else 10f) * density)
             val ph = (if (isSel) 25f else 18f) * density
-            val bx = item.screen.x - pw * 0.5f
-            val by = item.screen.y - ph * 0.5f - (if (isSel) 18f * density else 0f)
+            val left = item.screen.x - pw * 0.5f
+            val margin = 4f * density
+            val bx = if (isSel) left.coerceIn(margin, max(margin, w - pw - margin)) else left
+            val below = isSel && item.screen.y < ph + 16f * density
+            val by = when {
+                below -> item.screen.y + 12f * density
+                isSel -> item.screen.y - ph - 12f * density
+                else -> item.screen.y - ph * 0.5f
+            }
 
             if (!isSel) {
                 var overlaps = false
@@ -959,14 +985,19 @@ private fun DrawScope.drawProjectedLabels(
             occupied.add(box)
 
             if (isSel) {
+                val cx = item.screen.x
+                val cy = item.screen.y
+                occupied.add(RectF(cx - margin, minOf(cy, by), cx + margin, maxOf(cy, box.bottom)))
                 strokePaint.color = style.leadLine.toArgb()
-                strokePaint.strokeWidth = 1.8f * density
-                native.drawLine(item.screen.x, item.screen.y + 3f * density, item.screen.x, box.bottom, strokePaint)
+                strokePaint.strokeWidth = 2f * density
+                native.drawLine(cx, cy, box.centerX(), box.centerY(), strokePaint)
+                bgPaint.color = style.selectedBorder.toArgb()
+                native.drawCircle(cx, cy, 5f * density, bgPaint)
                 bgPaint.color = style.leadLine.toArgb()
-                native.drawCircle(item.screen.x, item.screen.y + 3f * density, 3f * density, bgPaint)
+                native.drawCircle(cx, cy, 3.5f * density, bgPaint)
             }
 
-            val alphaMul = if (selectedId != null && !isSel) 0.64f else 1f
+            val alphaMul = if (selectedId != null && !isSel) 0.80f else 1f
             val radius = ph * 0.5f
             bgPaint.color = style.shadow.copy(alpha = style.shadow.alpha * alphaMul).toArgb()
             native.drawRoundRect(

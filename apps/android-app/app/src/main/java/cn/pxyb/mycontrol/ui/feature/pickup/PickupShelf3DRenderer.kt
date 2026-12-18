@@ -52,8 +52,7 @@ internal class PickupShelf3DController(
         private set
 
     val camera: ShelfOrbitCamera = ShelfOrbitCamera(initialParsed.span).apply {
-        val door = initialParsed.regions.firstOrNull { it.region.kind == PickupShelfKind.Door }
-        applyPreset(ShelfCameraPreset.Isometric, door, instant = true)
+        applyPreset(ShelfCameraPreset.Overview, null, instant = true)
     }
 
     var selectedRegId: String? = null
@@ -130,8 +129,7 @@ internal class PickupShelf3DController(
                 routeInMesh = null
                 routeOutMesh = null
                 fxVersion++
-                val door = newParsed.regions.firstOrNull { it.region.kind == PickupShelfKind.Door }
-                camera.applyPreset(ShelfCameraPreset.Isometric, door, instant = true)
+                camera.applyPreset(ShelfCameraPreset.Overview, null, instant = true)
             } else if (selectedRegId != null) {
                 val found = newParsed.regionById(selectedRegId)
                 if (found != null) {
@@ -180,7 +178,15 @@ internal class PickupShelf3DController(
         requestRender()
     }
 
-    fun selectShelf(regionId: String?, flyCamera: Boolean = true): ShelfRouteResult? {
+    fun showCloseUp() {
+        synchronized(stateLock) {
+            val target = parsed.regionById(selectedRegId) ?: return
+            camera.focusOn(target, instant = reduceMotion)
+        }
+        requestRender()
+    }
+
+    fun selectShelf(regionId: String?): ShelfRouteResult? {
         val route: ShelfRouteResult?
         synchronized(stateLock) {
             if (regionId == null) {
@@ -200,9 +206,6 @@ internal class PickupShelf3DController(
                     selectedRegId = target.region.id
                     selectedRegIdx = target.regIndex
                     rebuildSelectionFxLocked(target)
-                    if (flyCamera) {
-                        camera.focusOn(target, instant = reduceMotion)
-                    }
                     route = routeResult
                 }
             }
@@ -217,7 +220,7 @@ internal class PickupShelf3DController(
         routeResult = route
         val rad = max(target.lenX, target.lenZ) * 0.72f + 0.55f
         pulseMesh = buildPulseQuadMesh3D(target.wx, target.wz, rad, pal.accent, 0.92f)
-        routeInMesh = buildRouteRibbonMesh3D(route.toShelf, y = 0.085f, width = 0.34f, color = pal.routeToShelf, alpha = 0.96f)
+        routeInMesh = buildRouteRibbonMesh3D(route.toShelf, y = 0.085f, width = 0.52f, color = pal.routeToShelf, alpha = 1f)
         routeOutMesh = buildRouteRibbonMesh3D(route.toCounter, y = 0.072f, width = 0.26f, color = pal.routeToCounter, alpha = 0.90f)
         fxVersion++
     }
@@ -780,6 +783,7 @@ private class Shelf3DRenderThread(
             span = controller.parsed.span
             stationOffsetX = controller.parsed.centerX
             stationOffsetZ = controller.parsed.centerZ
+            controller.camera.fitViewport(controller.parsed, aspect)
             camMoving = controller.camera.step(dt, reduceMotion)
             val pair = controller.camera.buildViewProj(aspect)
             viewProj = pair.first
@@ -808,7 +812,7 @@ private class Shelf3DRenderThread(
             }
         }
 
-        val animTime = if (reduceMotion) 0f else elapsedSec
+        val animTime = if (reduceMotion || powerSave) 0f else elapsedSec
         val useShadow = shadowReady && !powerSave
 
         // 光源与阴影正交矩阵（自动适配不同大小驿站）
@@ -884,7 +888,7 @@ private class Shelf3DRenderThread(
         GLES30.glUniform1f(mAmbientMulLoc, pal.ambientMul)
         GLES30.glUniform1f(mShadowStrengthLoc, if (useShadow) pal.shadowStrength else 0f)
         GLES30.glUniform1f(mSelectedIdLoc, selectedIdx.toFloat())
-        GLES30.glUniform1f(mFocusDimLoc, 0.24f)
+        GLES30.glUniform1f(mFocusDimLoc, 0.38f)
         GLES30.glUniform1f(mTimeLoc, animTime)
         GLES30.glUniform1f(mOffsetXLoc, stationOffsetX)
         GLES30.glUniform1f(mOffsetZLoc, stationOffsetZ)
@@ -956,7 +960,7 @@ private class Shelf3DRenderThread(
         }
 
         // 有运动或处于选中脉冲/流光状态（且未开启减弱动效）才继续调度下一帧，静止时彻底省电休眠
-        val hasContinuousSelectionAnim = !reduceMotion && selectedIdx >= 0
+        val hasContinuousSelectionAnim = !reduceMotion && !powerSave && selectedIdx >= 0
         return camMoving || wallsMoving || hasContinuousSelectionAnim
     }
 
@@ -1232,7 +1236,7 @@ void main() {
 
     if (vIsSel > 0.5) {
         float pulse = 0.5 + 0.5 * sin(uTime * 4.2);
-        lit = mix(lit, accColLin * 1.25, 0.28 + 0.12 * pulse);
+        lit = mix(lit, accColLin * 1.25, 0.48 + 0.16 * pulse);
         lit += accColLin * (0.36 * fresnel + 0.10 * pulse);
     } else if (uSelectedId >= 0.0 && vMeta.z >= 0.0 && uFocusDim > 0.01) {
         float lum = dot(lit, vec3(0.299, 0.587, 0.114));
@@ -1273,11 +1277,11 @@ out vec4 fragColor;
 void main() {
     if (uFxMode == 0) {
         float edge = 1.0 - smoothstep(0.32, 0.50, abs(vUv.y - 0.5));
-        float flow = fract(vUv.x * 1.15 - uTime * 1.85);
-        float chevron = abs(vUv.y - 0.5) * 0.72;
-        float band = smoothstep(0.18, 0.0, abs(fract(flow - chevron) - 0.5));
-        vec3 col = mix(vColor.rgb, vec3(1.0), band * 0.62);
-        float alpha = edge * (0.48 + 0.50 * band) * vColor.a;
+        float flow = vUv.x * 0.74 - uTime * 0.92;
+        float chevron = abs(vUv.y - 0.5) * 0.54;
+        float band = 1.0 - smoothstep(0.055, 0.12, abs(fract(flow + chevron) - 0.5));
+        vec3 col = mix(vColor.rgb, vec3(1.0), band * 0.90);
+        float alpha = edge * (0.85 + 0.15 * band) * vColor.a;
         fragColor = vec4(col, alpha);
     } else {
         vec2 p = vUv * 2.0 - 1.0;
@@ -1285,9 +1289,9 @@ void main() {
         if (r > 1.0) discard;
         float wave1 = fract(uTime * 0.72);
         float wave2 = fract(uTime * 0.72 + 0.5);
-        float ring1 = smoothstep(0.10, 0.0, abs(r - wave1)) * (1.0 - wave1);
-        float ring2 = smoothstep(0.10, 0.0, abs(r - wave2)) * (1.0 - wave2);
-        float baseGlow = smoothstep(1.0, 0.35, r) * 0.24;
+        float ring1 = (1.0 - smoothstep(0.0, 0.10, abs(r - wave1))) * (1.0 - wave1);
+        float ring2 = (1.0 - smoothstep(0.0, 0.10, abs(r - wave2))) * (1.0 - wave2);
+        float baseGlow = (1.0 - smoothstep(0.35, 1.0, r)) * 0.24;
         float a = clamp(ring1 * 0.85 + ring2 * 0.85 + baseGlow, 0.0, 1.0) * vColor.a;
         fragColor = vec4(vColor.rgb * 1.12, a);
     }

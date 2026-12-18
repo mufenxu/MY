@@ -43,9 +43,12 @@ internal data class ShelfRouteResult(
     val toCounter: List<Vec2XZ>,
     val toShelfMeters: Int,
     val toCounterMeters: Int,
+    val location: String,
+    val directions: String,
 )
 
 internal enum class ShelfCameraPreset(val label: String) {
+    Overview("全景"),
     Isometric("立体"),
     TopDown("俯视"),
     Entrance("入口"),
@@ -126,7 +129,61 @@ internal class ParsedShelf3DLayout(val layout: PickupShelfLayout) {
             toCounter = toCounterPts,
             toShelfMeters = if (inCells != null && inCells.size >= 2) max(2, (inCells.size * 0.92f).roundToInt()) else 0,
             toCounterMeters = if (outCells != null && outCells.size >= 2) max(2, (outCells.size * 0.92f).roundToInt()) else 0,
+            location = describeLocation(target, door),
+            directions = describeWalk(inCells.orEmpty()),
         )
+    }
+
+    private fun describeLocation(target: ShelfRegion3D, door: ShelfRegion3D?): String {
+        // 四个站点都从地图下沿进门，左右以入口为准，纵深按整座驿站划分。
+        val offset = target.wx - (door?.wx ?: 0f)
+        val side = when {
+            abs(offset) <= (door?.lenX ?: 2f) * 0.5f -> "正前方"
+            offset < 0f -> "左侧"
+            else -> "右侧"
+        }
+        val depth = (target.wz + centerZ - minRawZ) / (maxRawZ - minRawZ).coerceAtLeast(1f)
+        val zone = when {
+            depth < 1f / 3f -> "里段"
+            depth < 2f / 3f -> "中段"
+            else -> "入口段"
+        }
+        fun gap(other: ShelfRegion3D) = hypot(
+            max(0f, max(other.x0 - target.x1, target.x0 - other.x1)),
+            max(0f, max(other.z0 - target.z1, target.z0 - other.z1)),
+        )
+        val nearby = regions.asSequence()
+            .filter { it.region.kind == PickupShelfKind.Shelf && it != target && gap(it) <= 2f }
+            .sortedWith(compareBy<ShelfRegion3D> { gap(it) }.thenBy { hypot(it.wx - target.wx, it.wz - target.wz) })
+            .take(2).joinToString("、") { it.region.code }
+        return "进门$side · $zone" + if (nearby.isEmpty()) "" else " · 邻近 $nearby"
+    }
+
+    private fun describeWalk(cells: List<Pair<Int, Int>>): String {
+        if (cells.size < 2) return ""
+        val steps = mutableListOf<String>()
+        var dr = -1
+        var dc = 0
+        var start = 0
+        while (start < cells.lastIndex) {
+            val nextR = cells[start + 1].first - cells[start].first
+            val nextC = cells[start + 1].second - cells[start].second
+            val turn = dc * nextR - dr * nextC
+            val action = when {
+                turn > 0 -> "右转"
+                turn < 0 -> "左转"
+                else -> "直行"
+            }
+            dr = nextR
+            dc = nextC
+            var end = start + 1
+            while (end < cells.lastIndex && cells[end + 1].first - cells[end].first == dr &&
+                cells[end + 1].second - cells[end].second == dc
+            ) end++
+            steps.add("${action}约${((end - start) * 0.92f).roundToInt()}米")
+            start = end
+        }
+        return steps.joinToString(" → ")
     }
 }
 
@@ -639,6 +696,10 @@ private inline fun intersectAxis(
  */
 internal class ShelfOrbitCamera(span: Float) {
     private var sceneSpan: Float = span.coerceAtLeast(6f)
+    private var viewportAspect = 0f
+    private var overviewDist = sceneSpan * 1.6f
+    private var topDownDist = overviewDist
+    private var fittedPreset: ShelfCameraPreset? = null
     var minDist: Float = max(3.2f, sceneSpan * 0.16f)
         private set
     var maxDist: Float = max(24f, sceneSpan * 2.20f)
@@ -662,13 +723,57 @@ internal class ShelfOrbitCamera(span: Float) {
 
     fun reconfigureForSpan(span: Float) {
         sceneSpan = span.coerceAtLeast(6f)
+        viewportAspect = 0f
         minDist = max(3.2f, sceneSpan * 0.16f)
         maxDist = max(24f, sceneSpan * 2.20f)
         baseDist = (sceneSpan * 1.02f).coerceAtLeast(7.2f)
     }
 
+    private fun verticalFov(aspect: Float): Float {
+        val base = Math.toRadians(42.0).toFloat()
+        val limit = Math.toRadians(62.0).toFloat()
+        return if (aspect < 0.88f) (2f * atan(tan(base * 0.5f) * 0.88f / aspect)).coerceAtMost(limit) else base
+    }
+
+    fun fitViewport(layout: ParsedShelf3DLayout, aspect: Float) {
+        if (viewportAspect == aspect) return
+        viewportAspect = aspect
+        val halfWidth = (layout.maxRawX - layout.minRawX) * 0.5f + 0.25f
+        val halfDepth = (layout.maxRawZ - layout.minRawZ) * 0.5f + 0.5f
+        val slope = tan(verticalFov(aspect) * 0.5f)
+        // 将包含地台和门牌的包围盒投影到相机坐标，取每个角点所需的最小后退距离。
+        fun distance(angle: Float): Float {
+            val c = cos(angle)
+            val s = sin(angle)
+            var required = minDist
+            for (z in floatArrayOf(-halfDepth, halfDepth)) {
+                for (y in floatArrayOf(-1.6f, 1.6f)) {
+                    val towardEye = z * c + y * s
+                    val vertical = abs(y * c - z * s)
+                    required = max(required, towardEye + max(halfWidth / (slope * aspect * 0.93f), vertical / (slope * 0.90f)))
+                }
+            }
+            return required
+        }
+        overviewDist = distance(OverviewPitch)
+        topDownDist = distance(TopDownPitch)
+        baseDist = overviewDist
+        maxDist = max(sceneSpan * 2.2f, max(overviewDist, topDownDist) * 1.2f)
+        fittedPreset?.let { applyPreset(it, null, instant = true) }
+    }
+
     fun applyPreset(preset: ShelfCameraPreset, door: ShelfRegion3D?, instant: Boolean) {
+        fittedPreset = null
         when (preset) {
+            ShelfCameraPreset.Overview, ShelfCameraPreset.TopDown -> {
+                fittedPreset = preset
+                targetYaw = 0f
+                targetPitch = if (preset == ShelfCameraPreset.Overview) OverviewPitch else TopDownPitch
+                targetDist = if (preset == ShelfCameraPreset.Overview) overviewDist else topDownDist
+                targetTx = 0f
+                targetTy = 1.1f
+                targetTz = 0f
+            }
             ShelfCameraPreset.Isometric -> {
                 targetYaw = 0.42f
                 targetPitch = 0.66f
@@ -676,14 +781,6 @@ internal class ShelfOrbitCamera(span: Float) {
                 targetTx = 0f
                 targetTy = 0.55f
                 targetTz = 0.25f
-            }
-            ShelfCameraPreset.TopDown -> {
-                targetYaw = 0f
-                targetPitch = 1.46f
-                targetDist = baseDist * 1.12f
-                targetTx = 0f
-                targetTy = 0.25f
-                targetTz = 0f
             }
             ShelfCameraPreset.Entrance -> {
                 targetYaw = 0.12f
@@ -698,6 +795,7 @@ internal class ShelfOrbitCamera(span: Float) {
     }
 
     fun focusOn(region: ShelfRegion3D, instant: Boolean) {
+        fittedPreset = null
         targetTx = region.wx
         targetTy = 0.82f
         targetTz = region.wz
@@ -710,11 +808,13 @@ internal class ShelfOrbitCamera(span: Float) {
     }
 
     fun orbitBy(deltaX: Float, deltaY: Float) {
+        fittedPreset = null
         targetYaw -= deltaX * 0.0068f
         targetPitch = (targetPitch + deltaY * 0.0064f).coerceIn(0.24f, 1.50f)
     }
 
     fun panBy(deltaX: Float, deltaY: Float) {
+        fittedPreset = null
         val scale = targetDist * 0.00145f
         val sinY = sin(yaw)
         val cosY = cos(yaw)
@@ -724,6 +824,7 @@ internal class ShelfOrbitCamera(span: Float) {
     }
 
     fun zoomByFactor(factor: Float) {
+        fittedPreset = null
         targetDist = (targetDist / factor.coerceIn(0.25f, 4f)).coerceIn(minDist, maxDist)
     }
 
@@ -787,18 +888,14 @@ internal class ShelfOrbitCamera(span: Float) {
 
     fun buildViewProj(aspect: Float): Pair<FloatArray, Vec3> {
         val eye = eyePosition()
-        val safeAspect = aspect.coerceAtLeast(0.38f)
-        // 竖屏窄视口（如卡片长竖图与手机全屏）自动温和抬高垂直 FOV，避免水平边缘裁切两侧货架。
-        val baseFovRad = (42.0 * Math.PI / 180.0).toFloat()
-        val maxFovRad = (62.0 * Math.PI / 180.0).toFloat()
-        val fovRad = if (safeAspect < 0.88f) {
-            (2f * atan(tan(baseFovRad * 0.5f) * (0.88f / safeAspect))).coerceAtMost(maxFovRad)
-        } else {
-            baseFovRad
-        }
-        val proj = Mat4.perspective(fovRad = fovRad, aspect = safeAspect, near = 0.35f, far = 180f)
+        val proj = Mat4.perspective(fovRad = verticalFov(aspect), aspect = aspect, near = 0.35f, far = max(180f, dist + sceneSpan))
         val view = Mat4.lookAt(eye, Vec3(tx, ty, tz))
         return Mat4.multiply(proj, view) to eye
+    }
+
+    private companion object {
+        const val OverviewPitch = 1.22f
+        const val TopDownPitch = 1.46f
     }
 }
 
