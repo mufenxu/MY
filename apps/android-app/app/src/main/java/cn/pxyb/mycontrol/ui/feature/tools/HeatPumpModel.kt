@@ -1,7 +1,9 @@
 package cn.pxyb.mycontrol.ui.feature.tools
 
 import android.annotation.SuppressLint
+import android.util.Log
 import android.view.View
+import android.webkit.ConsoleMessage
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -11,9 +13,8 @@ import android.webkit.WebViewClient
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.draggable2D
-import androidx.compose.foundation.gestures.rememberDraggable2DState
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -25,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -93,6 +95,8 @@ internal fun HeatPumpModel(
                     setBackgroundColor(Color.Transparent.toArgb())
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                     isFocusable = false
+                    isClickable = false
+                    isLongClickable = false
                     settings.apply {
                         allowContentAccess = false
                         allowFileAccess = false
@@ -110,15 +114,32 @@ internal fun HeatPumpModel(
                         }
                     }
                     webChromeClient = object : WebChromeClient() {
+                        private var latestTitle: String? = null
+
+                        override fun onConsoleMessage(message: ConsoleMessage): Boolean {
+                            if (message.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
+                                Log.w("HeatPumpModel", "WebView JS error: ${message.message()} (line ${message.lineNumber()})")
+                            }
+                            return super.onConsoleMessage(message)
+                        }
+
                         override fun onReceivedTitle(view: WebView, title: String?) {
-                            if (title == "pump-lost") frameReady = false
+                            latestTitle = title
+                            if (title == "pump-lost") {
+                                frameReady = false
+                                return
+                            }
                             if (title != "pump-ready") return
-                            // 模型确认画布已有像素后，再等 WebView 可以显示这一帧。
+                            // 模型确认画布已有像素后，等待 WebView 呈现该帧；避免受滞后的 view.title 影响，并加短暂兜底。
+                            val markReady = {
+                                if (latestTitle == "pump-ready") frameReady = true
+                            }
                             view.postVisualStateCallback(0L, object : WebView.VisualStateCallback() {
                                 override fun onComplete(requestId: Long) {
-                                    frameReady = view.title == "pump-ready"
+                                    markReady()
                                 }
                             })
+                            view.postDelayed(markReady, 180L)
                         }
                     }
                     loadUrl(PumpModelUrl)
@@ -142,12 +163,15 @@ internal fun HeatPumpModel(
                 modifier = Modifier.matchParentSize(),
             )
         }
-        // 缩略图只接管横向拖动，纵向手势留给页面滚动和下拉刷新。
+        // 缩略图只接管横向拖动，纵向留给页面滚动；展开态全方向拖动并消费事件，避免被列表或下拉刷新抢占。
         val drag = if (expanded) {
-            Modifier.draggable2D(rememberDraggable2DState { delta ->
-                rotate(delta.x)
-                pitch = (pitch + delta.y * 58f / size.height.coerceAtLeast(1)).coerceIn(-6f, 56f)
-            })
+            Modifier.pointerInput(Unit) {
+                detectDragGestures { change, dragAmount ->
+                    change.consume()
+                    rotate(dragAmount.x)
+                    pitch = (pitch + dragAmount.y * 58f / size.height.coerceAtLeast(1)).coerceIn(-6f, 56f)
+                }
+            }
         } else {
             Modifier.draggable(rememberDraggableState { rotate(it) }, Orientation.Horizontal)
         }

@@ -228,6 +228,13 @@ private fun PumpOverview(state: HeatPumpState, status: PumpStatus, onControl: (P
                 HeatPumpModel(status, powered, expanded, xray, toggleExpanded, Modifier.weight(1f))
             }
             if (expanded) {
+                AppSegmentedControl(
+                    options = listOf(false, true),
+                    selected = xray,
+                    onSelect = { xray = it },
+                    label = { if (it) "内部透视" else "整机外观" },
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp),
+                )
                 FlowRow(
                     Modifier.fillMaxWidth(), maxItemsInEachRow = 3,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -240,7 +247,7 @@ private fun PumpOverview(state: HeatPumpState, status: PumpStatus, onControl: (P
                     AppMetricCell("水箱温度", status.sensors["水箱温度"].reading("℃"), Modifier.weight(1f))
                     AppMetricCell("水箱设温", status.tankTarget.degrees(), Modifier.weight(1f))
                 }
-                Text("拖动旋转，轻点收起。可点击顶栏图层图标透视内部结构，风扇动画按主机运行频率示意。",
+                Text("拖动可 360° 旋转查看，轻点收起。风扇动画按主机运行频率示意。",
                     Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }

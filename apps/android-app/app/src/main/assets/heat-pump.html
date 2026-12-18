@@ -435,7 +435,7 @@
   // 动态智能屏幕与静态国家一级能效铭牌贴图
   const screenCanvas = document.createElement('canvas');
   screenCanvas.width = 512; screenCanvas.height = 256;
-  const screenCtx = screenCanvas.getContext('2d');
+  const screenCtx = screenCanvas.getContext('2d', { willReadFrequently: true });
 
   function roundRectPath(ctx, x, y, w, h, r) {
     const rad = Math.min(r, w*0.5, h*0.5);
@@ -518,8 +518,9 @@
 
   const labelCanvas = document.createElement('canvas');
   labelCanvas.width = 512; labelCanvas.height = 256;
+  const labelCtx = labelCanvas.getContext('2d', { willReadFrequently: true });
   (() => {
-    const ctx = labelCanvas.getContext('2d'), W = 512, H = 256;
+    const ctx = labelCtx, W = 512, H = 256;
     const g = ctx.createLinearGradient(0, 0, W, H);
     g.addColorStop(0, '#E8EEF5'); g.addColorStop(0.5, '#F5F8FB'); g.addColorStop(1, '#DCE4EE');
     ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
@@ -541,51 +542,125 @@
 
   const VS_PBR = `
     precision highp float;
-    attribute vec3 aPos; attribute vec3 aNorm; attribute vec2 aUv; attribute vec3 aColor; attribute vec4 aMat;
-    uniform mat4 uModel; uniform mat4 uViewProj;
-    varying vec3 vWorldPos; varying vec3 vWorldNorm; varying vec2 vUv; varying vec3 vColor; varying vec4 vMat;
+    attribute vec3 aPos;
+    attribute vec3 aNorm;
+    attribute vec2 aUv;
+    attribute vec3 aColor;
+    attribute vec4 aMat;
+    uniform mat4 uModel;
+    uniform mat4 uViewProj;
+    varying vec3 vWorldPos;
+    varying vec3 vWorldNorm;
+    varying vec2 vUv;
+    varying vec3 vColor;
+    varying vec4 vMat;
     void main() {
       vec4 wp = uModel * vec4(aPos, 1.0);
       vWorldPos = wp.xyz;
-      vWorldNorm = normalize(mat3(uModel) * aNorm);
-      vUv = aUv; vColor = aColor; vMat = aMat;
+      vWorldNorm = normalize((uModel * vec4(aNorm, 0.0)).xyz);
+      vUv = aUv;
+      vColor = aColor;
+      vMat = aMat;
       gl_Position = uViewProj * wp;
     }`;
 
   const FS_PBR = `
+    #ifdef GL_FRAGMENT_PRECISION_HIGH
     precision highp float;
-    varying vec3 vWorldPos; varying vec3 vWorldNorm; varying vec2 vUv; varying vec3 vColor; varying vec4 vMat;
-    uniform vec3 uCamPos; uniform vec3 uAccent;
-    uniform float uPower; uniform float uDefrost; uniform float uPulse; uniform float uXrayMix;
-    uniform sampler2D uScreenTex; uniform sampler2D uLabelTex;
-    const float PI = 3.14159265359;
+    #else
+    precision mediump float;
+    #endif
+    varying vec3 vWorldPos;
+    varying vec3 vWorldNorm;
+    varying vec2 vUv;
+    varying vec3 vColor;
+    varying vec4 vMat;
+    uniform vec3 uCamPos;
+    uniform vec3 uAccent;
+    uniform float uPower;
+    uniform float uDefrost;
+    uniform float uPulse;
+    uniform float uXrayMix;
+    uniform sampler2D uScreenTex;
+    uniform sampler2D uLabelTex;
+    const float PI = 3.14159265;
 
     vec3 sampleEnv(vec3 R, float rough) {
       float y = R.y;
-      vec3 sky = vec3(0.95, 0.98, 1.05), hor = vec3(0.68, 0.74, 0.82);
+      vec3 sky = vec3(0.95, 0.98, 1.05);
+      vec3 hor = vec3(0.68, 0.74, 0.82);
       vec3 flr = mix(vec3(0.28, 0.31, 0.36), uAccent * 0.52 + vec3(0.22), uPower * 0.32);
-      vec3 env = y >= 0.0 ? mix(hor, sky, pow(max(y, 0.0001), 0.55)) : mix(hor * 0.72, flr, pow(max(-y, 0.0001), 0.65));
-      env += vec3(1.55, 1.54, 1.50) * pow(max(dot(R, normalize(vec3(-0.18, 0.94, 0.28))), 0.0001), mix(28.0, 2.5, rough)) * mix(1.3, 0.45, rough);
-      env += vec3(1.35, 1.32, 1.26) * pow(max(dot(R, normalize(vec3(-0.62, 0.45, 0.64))), 0.0001), mix(22.0, 2.2, rough)) * mix(1.15, 0.40, rough);
+      vec3 env = y >= 0.0
+        ? mix(hor, sky, pow(max(y, 0.0001), 0.55))
+        : mix(hor * 0.72, flr, pow(max(-y, 0.0001), 0.65));
+      float d1 = max(dot(R, normalize(vec3(-0.18, 0.94, 0.28))), 0.0001);
+      float d2 = max(dot(R, normalize(vec3(-0.62, 0.45, 0.64))), 0.0001);
+      float d3 = max(dot(R, normalize(vec3(0.76, 0.36, -0.54))), 0.0001);
+      env += vec3(1.50, 1.49, 1.45) * pow(d1, mix(26.0, 2.5, rough)) * mix(1.25, 0.45, rough);
+      env += vec3(1.30, 1.28, 1.22) * pow(d2, mix(20.0, 2.2, rough)) * mix(1.10, 0.40, rough);
       vec3 rimTint = mix(vec3(0.85, 0.95, 1.15), uAccent * 1.12 + vec3(0.35), uPower * 0.32);
-      env += rimTint * pow(max(dot(R, normalize(vec3(0.76, 0.36, -0.54))), 0.0001), mix(18.0, 2.5, rough)) * mix(0.95, 0.32, rough);
+      env += rimTint * pow(d3, mix(16.0, 2.5, rough)) * mix(0.92, 0.32, rough);
       return env;
     }
-    float distGGX(vec3 N, vec3 H, float r) { float a = r*r, a2 = a*a, nh = max(dot(N,H), 0.0), d = nh*nh*(a2-1.0)+1.0; return a2 / max(PI*d*d, 0.0001); }
-    float geomSchlick(float nv, float r) { float k = (r+1.0)*(r+1.0)/8.0; return nv / max(nv*(1.0-k)+k, 0.0001); }
-    vec3 fresnel(float ct, vec3 F0) { return F0 + (1.0 - F0) * pow(max(1.0 - clamp(ct, 0.0, 1.0), 0.0001), 5.0); }
-    vec3 aces(vec3 x) { return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14), 0.0, 1.0); }
+
+    float distGGX(vec3 N, vec3 H, float r) {
+      float a = r * r;
+      float a2 = a * a;
+      float nh = max(dot(N, H), 0.0);
+      float d = nh * nh * (a2 - 1.0) + 1.0;
+      return a2 / max(PI * d * d, 0.0001);
+    }
+
+    float geomSchlick(float nv, float r) {
+      float rp = r + 1.0;
+      float k = (rp * rp) * 0.125;
+      return nv / max(nv * (1.0 - k) + k, 0.0001);
+    }
+
+    vec3 fresnel(float ct, vec3 F0) {
+      float m = max(1.0 - clamp(ct, 0.0, 1.0), 0.0001);
+      return F0 + (1.0 - F0) * pow(m, 5.0);
+    }
+
+    vec3 calcLight(vec3 N, vec3 V, vec3 L, vec3 rad, vec3 albedo, vec3 F0, float metallic, float rough, float clearcoat, float nv) {
+      float nl = max(dot(N, L), 0.0);
+      if (nl <= 0.0) return vec3(0.0);
+      vec3 H = normalize(V + L);
+      float hv = max(dot(H, V), 0.0);
+      vec3 F = fresnel(hv, F0);
+      float D = distGGX(N, H, rough);
+      float G = geomSchlick(nv, rough) * geomSchlick(nl, rough);
+      vec3 spec = (D * G * F) / max(4.0 * nv * nl, 0.001);
+      vec3 res = ((1.0 - F) * (1.0 - metallic) * albedo / PI + spec) * rad * nl;
+      if (clearcoat > 0.01) {
+        float ccF = 0.04 + 0.96 * pow(max(1.0 - hv, 0.0001), 5.0);
+        res += vec3(distGGX(N, H, 0.09) * ccF * 0.28 * clearcoat) * rad * nl;
+      }
+      return res;
+    }
+
+    vec3 aces(vec3 x) {
+      return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+    }
 
     void main() {
-      float metallic = vMat.x, roughness = clamp(vMat.y, 0.04, 0.98), ao = vMat.z, mt = vMat.w;
+      float metallic = vMat.x;
+      float roughness = clamp(vMat.y, 0.04, 0.98);
+      float ao = vMat.z;
+      float mt = vMat.w;
+
       if (mt > 8.5) {
         vec2 d = (vUv - 0.5) * 2.0;
-        float r2 = dot(d * vec2(1.12, 1.38), d * vec2(1.12, 1.38));
-        float a = clamp((exp(-r2*5.2)*0.36 + exp(-r2*2.2)*0.16) * (1.0 - smoothstep(0.62, 0.98, length(d))), 0.0, 0.46);
-        gl_FragColor = vec4(mix(vec3(0.05, 0.08, 0.13), uAccent * 0.22, uPower * 0.22), a);
+        vec2 ds = d * vec2(1.12, 1.38);
+        float r2 = dot(ds, ds);
+        float a = clamp((exp(-r2 * 5.2) * 0.36 + exp(-r2 * 2.2) * 0.16) * (1.0 - smoothstep(0.62, 0.98, length(d))), 0.0, 0.46);
+        vec3 sc = mix(vec3(0.05, 0.08, 0.13), uAccent * 0.22, uPower * 0.22);
+        gl_FragColor = vec4(sc * a, a);
         return;
       }
-      vec3 N = normalize(vWorldNorm), V = normalize(uCamPos - vWorldPos);
+
+      vec3 N = normalize(vWorldNorm);
+      vec3 V = normalize(uCamPos - vWorldPos);
       if (!gl_FrontFacing) N = -N;
       vec3 albedo = pow(max(clamp(vColor, 0.0, 1.0), vec3(0.0001)), vec3(2.2));
       vec3 emissive = vec3(0.0);
@@ -594,17 +669,19 @@
       if (mt < 0.5) {
         clearcoat = (1.0 - metallic) * (1.0 - roughness) * 0.65;
       } else if (mt < 1.5) {
-        float g = mix(sin(vWorldPos.y*260.0 + sin(vWorldPos.x*38.0)*1.4)*0.5+0.5, sin(vWorldPos.x*210.0 + vWorldPos.z*120.0)*0.5+0.5, 0.35);
+        float g1 = sin(vWorldPos.y * 240.0 + sin(vWorldPos.x * 36.0) * 1.4) * 0.5 + 0.5;
+        float g2 = sin(vWorldPos.x * 190.0 + vWorldPos.z * 110.0) * 0.5 + 0.5;
+        float g = mix(g1, g2, 0.35);
         albedo *= 0.94 + 0.12 * g;
         roughness = clamp(roughness + (g - 0.5) * 0.09, 0.12, 0.65);
       } else if (mt < 2.5) {
-        float ridge = smoothstep(-0.35, 0.55, sin(vUv.x * 340.0));
-        float bar = smoothstep(0.84, 0.96, abs(sin(vUv.y * 58.0)));
+        float ridge = smoothstep(-0.35, 0.55, sin(vUv.x * 320.0));
+        float bar = smoothstep(0.84, 0.96, abs(sin(vUv.y * 56.0)));
         ao *= mix(0.32, 1.0, ridge);
-        albedo = mix(mix(albedo*0.72, albedo*1.18, ridge), vec3(0.62, 0.34, 0.18), bar * 0.35);
+        albedo = mix(mix(albedo * 0.72, albedo * 1.18, ridge), vec3(0.62, 0.34, 0.18), bar * 0.35);
         roughness = mix(0.58, 0.24, ridge);
         if (uDefrost > 0.01) {
-          float frost = smoothstep(0.2, 0.9, sin(vUv.x*42.0 + vUv.y*31.0)*0.35 + 0.65) * uDefrost;
+          float frost = smoothstep(0.2, 0.9, sin(vUv.x * 42.0 + vUv.y * 31.0) * 0.35 + 0.65) * uDefrost;
           albedo = mix(albedo, vec3(0.84, 0.93, 1.0), frost * 0.78);
           roughness = mix(roughness, 0.18, frost * 0.65);
           emissive += vec3(0.08, 0.14, 0.20) * frost;
@@ -613,63 +690,145 @@
         vec4 tex = texture2D(uScreenTex, vUv);
         albedo = vec3(0.015, 0.02, 0.03);
         emissive = pow(max(tex.rgb, vec3(0.0001)), vec3(2.2)) * (uPower > 0.5 ? 1.45 : 0.65);
-        roughness = 0.05; clearcoat = 1.0;
+        roughness = 0.05;
+        clearcoat = 1.0;
       } else if (mt < 4.5) {
-        albedo = pow(max(texture2D(uLabelTex, vUv).rgb, vec3(0.0001)), vec3(2.2));
-        roughness = 0.30; clearcoat = 0.35;
+        vec4 ltex = texture2D(uLabelTex, vUv);
+        albedo = pow(max(ltex.rgb, vec3(0.0001)), vec3(2.2));
+        roughness = 0.30;
+        clearcoat = 0.35;
       } else if (mt < 5.5) {
         vec3 gc = mix(vec3(0.45, 0.55, 0.70), uAccent, uPower);
         emissive = gc * mix(0.28, 1.80 + 0.42 * uPulse, uPower);
-        albedo = gc * 0.3; roughness = 0.15;
+        albedo = gc * 0.3;
+        roughness = 0.15;
       } else if (mt < 6.5) {
-        albedo *= 0.92 + 0.14 * fract(sin(dot(floor(vWorldPos.xy * 180.0), vec2(12.9898, 78.233))) * 43758.5453);
+        float grain = fract(sin(dot(floor(vWorldPos.xy * 120.0), vec2(12.9898, 78.233))) * 437.5453);
+        albedo *= 0.93 + 0.12 * grain;
       }
 
       if (uDefrost > 0.01 && mt < 1.5) {
         albedo = mix(albedo, vec3(0.84, 0.92, 0.99), smoothstep(0.35, 0.95, N.y) * uDefrost * 0.32);
       }
 
-      vec3 F0 = mix(vec3(0.04), albedo, metallic), Lo = vec3(0.0);
+      vec3 F0 = mix(vec3(0.04), albedo, metallic);
       float nv = max(dot(N, V), 0.001);
-      vec3 L1 = normalize(vec3(-0.55, 0.72, 0.65)), C1 = vec3(2.35, 2.30, 2.22);
-      vec3 L2 = normalize(vec3(0.75, 0.38, -0.42)), C2 = mix(vec3(0.95, 1.08, 1.30), uAccent*1.15 + vec3(0.45), uPower*0.32);
-      vec3 L3 = normalize(vec3(0.35, -0.45, 0.75)), C3 = mix(vec3(0.42, 0.48, 0.56), uAccent*0.72 + vec3(0.20), uPower*0.40);
-      for (int i = 0; i < 3; i++) {
-        vec3 L = i == 0 ? L1 : (i == 1 ? L2 : L3), rad = i == 0 ? C1 : (i == 1 ? C2 : C3);
-        float nl = max(dot(N, L), 0.0);
-        if (nl > 0.0) {
-          vec3 H = normalize(V + L), F = fresnel(max(dot(H, V), 0.0), F0);
-          vec3 spec = (distGGX(N,H,roughness) * geomSchlick(nv,roughness) * geomSchlick(nl,roughness) * F) / max(4.0*nv*nl, 0.001);
-          Lo += ((1.0 - F) * (1.0 - metallic) * albedo / PI + spec) * rad * nl;
-          if (clearcoat > 0.01) {
-            float ccF = 0.04 + 0.96 * pow(max(1.0 - max(dot(H, V), 0.0), 0.0001), 5.0);
-            Lo += vec3(distGGX(N,H,0.09) * ccF * 0.28 * clearcoat) * rad * nl;
-          }
-        }
-      }
+      vec3 L1 = normalize(vec3(-0.55, 0.72, 0.65));
+      vec3 C1 = vec3(2.35, 2.30, 2.22);
+      vec3 L2 = normalize(vec3(0.75, 0.38, -0.42));
+      vec3 C2 = mix(vec3(0.95, 1.08, 1.30), uAccent * 1.15 + vec3(0.45), uPower * 0.32);
+      vec3 L3 = normalize(vec3(0.35, -0.45, 0.75));
+      vec3 C3 = mix(vec3(0.42, 0.48, 0.56), uAccent * 0.72 + vec3(0.20), uPower * 0.40);
+
+      vec3 Lo = calcLight(N, V, L1, C1, albedo, F0, metallic, roughness, clearcoat, nv);
+      Lo += calcLight(N, V, L2, C2, albedo, F0, metallic, roughness, clearcoat, nv);
+      Lo += calcLight(N, V, L3, C3, albedo, F0, metallic, roughness, clearcoat, nv);
+
       vec3 R = reflect(-V, N);
-      vec3 F_env = F0 + (max(vec3(1.0 - roughness), F0) - F0) * pow(max(1.0 - nv, 0.0001), 5.0);
+      float fresPow = pow(max(1.0 - nv, 0.0001), 5.0);
+      vec3 F_env = F0 + (max(vec3(1.0 - roughness), F0) - F0) * fresPow;
       vec3 envSpec = sampleEnv(R, roughness) * F_env;
       vec3 envDiff = sampleEnv(N, 0.88) * albedo * (1.0 - metallic) * (1.0 - F_env) * 0.56;
-      if (clearcoat > 0.01) envSpec += sampleEnv(R, 0.08) * (0.04 + 0.96 * pow(max(1.0 - nv, 0.0001), 5.0)) * clearcoat * 0.55;
+      if (clearcoat > 0.01) {
+        envSpec += sampleEnv(R, 0.08) * (0.04 + 0.96 * fresPow) * clearcoat * 0.55;
+      }
 
-      vec3 color = pow(max(aces((envDiff + envSpec + Lo) * ao + emissive), vec3(0.0001)), vec3(1.0 / 2.2));
+      vec3 linCol = (envDiff + envSpec + Lo) * ao + emissive;
+      vec3 color = pow(max(aces(linCol), vec3(0.0001)), vec3(1.0 / 2.2));
       float alpha = 1.0;
       if (uXrayMix > 0.01) {
         float fres = pow(max(1.0 - nv, 0.0001), 2.2);
         color = mix(color, mix(color, vec3(0.72, 0.88, 1.0), fres * 0.55), uXrayMix);
-        alpha = lerp(1.0, clamp(0.11 + fres * 0.52, 0.10, 0.68), uXrayMix);
+        alpha = mix(1.0, clamp(0.11 + fres * 0.52, 0.10, 0.68), uXrayMix);
       }
-      gl_FragColor = vec4(color, alpha);
+      gl_FragColor = vec4(color * alpha, alpha);
     }`;
 
-  // GLSL1 没有内置 lerp 别名，显式替换为 mix
-  const FS_PBR_CLEAN = FS_PBR.replace('lerp(1.0,', 'mix(1.0,');
+  // 超轻量保底 WebGL 着色器：针对指令或寄存器受限的老旧移动 GPU
+  const FS_SIMPLE = `
+    #ifdef GL_FRAGMENT_PRECISION_HIGH
+    precision highp float;
+    #else
+    precision mediump float;
+    #endif
+    varying vec3 vWorldPos;
+    varying vec3 vWorldNorm;
+    varying vec2 vUv;
+    varying vec3 vColor;
+    varying vec4 vMat;
+    uniform vec3 uCamPos;
+    uniform vec3 uAccent;
+    uniform float uPower;
+    uniform float uDefrost;
+    uniform float uPulse;
+    uniform float uXrayMix;
+    uniform sampler2D uScreenTex;
+    uniform sampler2D uLabelTex;
+
+    void main() {
+      float metallic = vMat.x;
+      float rough = clamp(vMat.y, 0.08, 0.96);
+      float ao = vMat.z;
+      float mt = vMat.w;
+
+      if (mt > 8.5) {
+        vec2 d = (vUv - 0.5) * 2.0;
+        float r2 = dot(d * vec2(1.12, 1.38), d * vec2(1.12, 1.38));
+        float a = clamp(exp(-r2 * 4.2) * 0.34 * (1.0 - smoothstep(0.6, 0.98, length(d))), 0.0, 0.42);
+        gl_FragColor = vec4(vec3(0.06, 0.09, 0.14) * a, a);
+        return;
+      }
+
+      vec3 N = normalize(vWorldNorm);
+      vec3 V = normalize(uCamPos - vWorldPos);
+      if (!gl_FrontFacing) N = -N;
+      vec3 base = clamp(vColor, 0.0, 1.0);
+      vec3 emit = vec3(0.0);
+
+      if (mt > 1.5 && mt < 2.5) {
+        float ridge = smoothstep(-0.3, 0.5, sin(vUv.x * 280.0));
+        base *= mix(0.68, 1.12, ridge);
+        if (uDefrost > 0.01) base = mix(base, vec3(0.86, 0.94, 1.0), uDefrost * 0.7);
+      } else if (mt > 2.5 && mt < 3.5) {
+        vec4 tex = texture2D(uScreenTex, vUv);
+        base = vec3(0.04, 0.06, 0.09);
+        emit = tex.rgb * (uPower > 0.5 ? 1.15 : 0.72);
+      } else if (mt > 3.5 && mt < 4.5) {
+        base = texture2D(uLabelTex, vUv).rgb;
+      } else if (mt > 4.5 && mt < 5.5) {
+        vec3 gc = mix(vec3(0.5, 0.6, 0.75), uAccent, uPower);
+        base = gc * 0.4;
+        emit = gc * mix(0.35, 1.25 + 0.2 * uPulse, uPower);
+      }
+
+      vec3 L1 = normalize(vec3(-0.55, 0.72, 0.65));
+      vec3 L2 = normalize(vec3(0.75, 0.38, -0.42));
+      float d1 = max(dot(N, L1), 0.0);
+      float d2 = max(dot(N, L2), 0.0);
+      vec3 H1 = normalize(V + L1);
+      float spec = pow(max(dot(N, H1), 0.0001), mix(42.0, 6.0, rough)) * (0.18 + 0.55 * (1.0 - rough) + 0.35 * metallic);
+      float sky = 0.52 + 0.22 * (N.y * 0.5 + 0.5);
+      vec3 rimCol = mix(vec3(0.82, 0.90, 1.0), uAccent + vec3(0.35), uPower * 0.35);
+      vec3 color = (base * (sky + d1 * 0.62 + d2 * 0.24 * rimCol) + vec3(spec)) * ao + emit;
+      color = clamp(color, 0.0, 1.0);
+
+      float alpha = 1.0;
+      if (uXrayMix > 0.01) {
+        float nv = max(dot(N, V), 0.0);
+        float fres = pow(max(1.0 - nv, 0.0001), 2.0);
+        color = mix(color, mix(color, vec3(0.72, 0.88, 1.0), fres * 0.55), uXrayMix);
+        alpha = mix(1.0, clamp(0.12 + fres * 0.48, 0.12, 0.64), uXrayMix);
+      }
+      gl_FragColor = vec4(color * alpha, alpha);
+    }`;
 
   const VS_PART = `
     precision highp float;
-    attribute vec3 aPos; attribute vec4 aColor; attribute float aSize;
-    uniform mat4 uViewProj; uniform float uScale;
+    attribute vec3 aPos;
+    attribute vec4 aColor;
+    attribute float aSize;
+    uniform mat4 uViewProj;
+    uniform float uScale;
     varying vec4 vColor;
     void main() {
       vec4 clip = uViewProj * vec4(aPos, 1.0);
@@ -679,20 +838,27 @@
     }`;
 
   const FS_PART = `
+    #ifdef GL_FRAGMENT_PRECISION_HIGH
     precision highp float;
+    #else
+    precision mediump float;
+    #endif
     varying vec4 vColor;
     void main() {
       vec2 p = gl_PointCoord - 0.5;
       float r2 = dot(p, p);
       if (r2 > 0.25) discard;
-      gl_FragColor = vec4(vColor.rgb, vColor.a * exp(-r2 * 13.5) * (1.0 - smoothstep(0.16, 0.25, r2)));
+      float a = vColor.a * exp(-r2 * 13.5) * (1.0 - smoothstep(0.16, 0.25, r2));
+      gl_FragColor = vec4(vColor.rgb * a, a * 0.65);
     }`;
 
-  const canvas = document.querySelector('canvas');
+  let canvas = document.querySelector('canvas');
   const unit = buildNordicUnit();
   let gl = null, pbrProg = null, partProg = null, pbrLoc = null, partLoc = null;
   let gpu = null, screenTex = null, labelTex = null, partBuf = null;
-  let screenDirty = true, contextLost = false;
+  let screenDirty = true, contextLost = false, softEngine = null;
+  let glEmptyFrames = 0, lostFallbackTimer = 0;
+  let resizeObserver = null;
 
   const PART_N = 96;
   const partSeeds = Array.from({ length: PART_N }, (_, i) => ({
@@ -704,20 +870,59 @@
   }));
   const partData = new Float32Array(PART_N * 8);
 
+  const st = {
+    active: true, mode: 0, target: null, running: false, motion: true, turns: 0,
+    yaw: 26, pitch: 13, curYaw: 26, curPitch: 13,
+    defrost: false, water: null, tank: null, freq: null, xray: false,
+    fanAngle: 0.48, fanSpeed: 0, xrayMix: 0, defrostMix: 0, powerMix: 0
+  };
+  let raf = 0, lastNow = 0, lastScreenKey = '';
+
+  function observeCanvas(el) {
+    if (!window.ResizeObserver) return;
+    if (resizeObserver) resizeObserver.disconnect();
+    resizeObserver = new ResizeObserver(schedule);
+    resizeObserver.observe(el);
+  }
+
+  function replaceCanvasElement() {
+    const fresh = document.createElement('canvas');
+    if (canvas && canvas.parentNode) canvas.parentNode.replaceChild(fresh, canvas);
+    canvas = fresh;
+    observeCanvas(canvas);
+    return canvas;
+  }
+
   function compile(type, src) {
     const sh = gl.createShader(type);
-    gl.shaderSource(sh, src); gl.compileShader(sh);
-    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh));
+    gl.shaderSource(sh, src);
+    gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+      const msg = gl.getShaderInfoLog(sh) || 'shader compile failed';
+      gl.deleteShader(sh);
+      throw new Error(msg);
+    }
     return sh;
   }
-  function link(vs, fs) {
+
+  function link(vs, fs, attribs) {
     const p = gl.createProgram();
-    gl.attachShader(p, compile(gl.VERTEX_SHADER, vs));
-    gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs));
+    const vsh = compile(gl.VERTEX_SHADER, vs);
+    const fsh = compile(gl.FRAGMENT_SHADER, fs);
+    gl.attachShader(p, vsh);
+    gl.attachShader(p, fsh);
+    for (const [name, loc] of attribs) gl.bindAttribLocation(p, loc, name);
     gl.linkProgram(p);
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+    gl.deleteShader(vsh);
+    gl.deleteShader(fsh);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+      const msg = gl.getProgramInfoLog(p) || 'program link failed';
+      gl.deleteProgram(p);
+      throw new Error(msg);
+    }
     return p;
   }
+
   function makeTex(srcCanvas) {
     const t = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, t);
@@ -728,45 +933,81 @@
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, srcCanvas);
     return t;
   }
+
   function upload(m) {
     const vbo = gl.createBuffer(), ibo = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, vbo); gl.bufferData(gl.ARRAY_BUFFER, m.verts, gl.STATIC_DRAW);
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, m.indices, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, m.verts, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, m.indices, gl.STATIC_DRAW);
     return { vbo, ibo, count: m.indices.length };
   }
 
   function initWebGL() {
-    gl = canvas.getContext('webgl', { antialias: true, alpha: true, premultipliedAlpha: false, powerPreference: 'high-performance' });
-    if (!gl) return false;
-    try {
-      pbrProg = link(VS_PBR, FS_PBR_CLEAN);
-      partProg = link(VS_PART, FS_PART);
-    } catch (_) {
-      gl = null;
-      return false;
+    gl = null;
+    pbrProg = null;
+    partProg = null;
+    const attempts = [
+      ['webgl', { antialias: true, alpha: true, premultipliedAlpha: true }],
+      ['webgl', { antialias: false, alpha: true, premultipliedAlpha: true }],
+      ['experimental-webgl', { antialias: false, alpha: true, premultipliedAlpha: true }]
+    ];
+    for (const [name, opts] of attempts) {
+      try {
+        const ctx = canvas.getContext(name, opts);
+        if (ctx) { gl = ctx; break; }
+      } catch (_) {}
     }
+    if (!gl) return false;
+
+    const pbrAttribs = [['aPos', 0], ['aNorm', 1], ['aUv', 2], ['aColor', 3], ['aMat', 4]];
+    const partAttribs = [['aPos', 0], ['aColor', 1], ['aSize', 2]];
+    let engineTag = 'webgl-pbr';
+    try {
+      pbrProg = link(VS_PBR, FS_PBR, pbrAttribs);
+    } catch (_) {
+      try {
+        pbrProg = link(VS_PBR, FS_SIMPLE, pbrAttribs);
+        engineTag = 'webgl-simple';
+      } catch (_) {
+        gl = null;
+        return false;
+      }
+    }
+    try {
+      partProg = link(VS_PART, FS_PART, partAttribs);
+    } catch (_) {
+      partProg = null;
+    }
+
     pbrLoc = {
-      aPos: gl.getAttribLocation(pbrProg, 'aPos'), aNorm: gl.getAttribLocation(pbrProg, 'aNorm'),
-      aUv: gl.getAttribLocation(pbrProg, 'aUv'), aColor: gl.getAttribLocation(pbrProg, 'aColor'), aMat: gl.getAttribLocation(pbrProg, 'aMat'),
-      uModel: gl.getUniformLocation(pbrProg, 'uModel'), uViewProj: gl.getUniformLocation(pbrProg, 'uViewProj'),
-      uCamPos: gl.getUniformLocation(pbrProg, 'uCamPos'), uAccent: gl.getUniformLocation(pbrProg, 'uAccent'),
-      uPower: gl.getUniformLocation(pbrProg, 'uPower'), uDefrost: gl.getUniformLocation(pbrProg, 'uDefrost'),
-      uPulse: gl.getUniformLocation(pbrProg, 'uPulse'), uXrayMix: gl.getUniformLocation(pbrProg, 'uXrayMix'),
-      uScreenTex: gl.getUniformLocation(pbrProg, 'uScreenTex'), uLabelTex: gl.getUniformLocation(pbrProg, 'uLabelTex')
+      uModel: gl.getUniformLocation(pbrProg, 'uModel'),
+      uViewProj: gl.getUniformLocation(pbrProg, 'uViewProj'),
+      uCamPos: gl.getUniformLocation(pbrProg, 'uCamPos'),
+      uAccent: gl.getUniformLocation(pbrProg, 'uAccent'),
+      uPower: gl.getUniformLocation(pbrProg, 'uPower'),
+      uDefrost: gl.getUniformLocation(pbrProg, 'uDefrost'),
+      uPulse: gl.getUniformLocation(pbrProg, 'uPulse'),
+      uXrayMix: gl.getUniformLocation(pbrProg, 'uXrayMix'),
+      uScreenTex: gl.getUniformLocation(pbrProg, 'uScreenTex'),
+      uLabelTex: gl.getUniformLocation(pbrProg, 'uLabelTex')
     };
-    partLoc = {
-      aPos: gl.getAttribLocation(partProg, 'aPos'), aColor: gl.getAttribLocation(partProg, 'aColor'),
-      aSize: gl.getAttribLocation(partProg, 'aSize'), uViewProj: gl.getUniformLocation(partProg, 'uViewProj'),
+    partLoc = partProg ? {
+      uViewProj: gl.getUniformLocation(partProg, 'uViewProj'),
       uScale: gl.getUniformLocation(partProg, 'uScale')
-    };
+    } : null;
+
     gpu = {
       solid: upload(unit.solid), shell: upload(unit.shell), internals: upload(unit.internals),
       glow: upload(unit.glow), fan: upload(unit.fan), shadow: upload(unit.shadow)
     };
     screenTex = makeTex(screenCanvas);
     labelTex = makeTex(labelCanvas);
-    partBuf = gl.createBuffer();
+    partBuf = partProg ? gl.createBuffer() : null;
     screenDirty = true;
+    glEmptyFrames = 0;
+    while (gl.getError() !== 0) {}
+    window.__pumpEngine = engineTag;
     return true;
   }
 
@@ -774,35 +1015,30 @@
     gl.uniformMatrix4fv(pbrLoc.uModel, false, modelMat);
     gl.bindBuffer(gl.ARRAY_BUFFER, gm.vbo);
     const sb = STRIDE * 4;
-    gl.enableVertexAttribArray(pbrLoc.aPos); gl.vertexAttribPointer(pbrLoc.aPos, 3, gl.FLOAT, false, sb, 0);
-    gl.enableVertexAttribArray(pbrLoc.aNorm); gl.vertexAttribPointer(pbrLoc.aNorm, 3, gl.FLOAT, false, sb, 12);
-    gl.enableVertexAttribArray(pbrLoc.aUv); gl.vertexAttribPointer(pbrLoc.aUv, 2, gl.FLOAT, false, sb, 24);
-    gl.enableVertexAttribArray(pbrLoc.aColor); gl.vertexAttribPointer(pbrLoc.aColor, 3, gl.FLOAT, false, sb, 32);
-    gl.enableVertexAttribArray(pbrLoc.aMat); gl.vertexAttribPointer(pbrLoc.aMat, 4, gl.FLOAT, false, sb, 44);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, sb, 0);
+    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, sb, 12);
+    gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, sb, 24);
+    gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 3, gl.FLOAT, false, sb, 32);
+    gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4, 4, gl.FLOAT, false, sb, 44);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gm.ibo);
     gl.drawElements(gl.TRIANGLES, gm.count, gl.UNSIGNED_SHORT, 0);
   }
 
-  const st = {
-    active: true, mode: 0, target: null, running: false, motion: true, turns: 0,
-    yaw: 26, pitch: 13, curYaw: 26, curPitch: 13,
-    defrost: false, water: null, tank: null, freq: null, xray: false,
-    fanAngle: 0.48, fanSpeed: 0, xrayMix: 0, defrostMix: 0, powerMix: 0
-  };
-  let raf = 0, lastNow = 0, lastScreenKey = '';
-
   function syncScreenTexture() {
     const key = [st.mode, st.target, st.running, st.defrost, st.water, st.tank, st.freq].join('|');
-    if (!screenDirty && key === lastScreenKey) return;
+    if (!screenDirty && key === lastScreenKey) return false;
     lastScreenKey = key;
     screenDirty = false;
     redrawScreen(st);
-    gl.bindTexture(gl.TEXTURE_2D, screenTex);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, screenCanvas);
+    if (gl && screenTex) {
+      gl.bindTexture(gl.TEXTURE_2D, screenTex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, screenCanvas);
+    }
+    return true;
   }
 
   function renderParticles(viewProj, nowSec) {
-    if (!st.motion || (!st.running && !st.defrost)) return;
+    if (!partProg || !partBuf || !st.motion || (!st.running && !st.defrost)) return;
     const isHeat = st.mode > 0, isDefrost = st.defrost;
     const [cx, cy, cz] = unit.center, sc = unit.normScale;
     const freqFactor = clamp((st.freq != null ? st.freq : 55) / 70, 0.35, 1.25);
@@ -820,7 +1056,7 @@
         partData[o+1] = (py - cy) * sc;
         partData[o+2] = (pz - cz) * sc;
         partData[o+3] = 0.86; partData[o+4] = 0.94; partData[o+5] = 1.0;
-        partData[o+6] = Math.sin(t * PI) * 0.34;
+        partData[o+6] = Math.sin(t * PI) * 0.42;
         partData[o+7] = 40 + t * 30;
         count++;
       } else {
@@ -833,55 +1069,438 @@
         partData[o] = (px - cx) * sc; partData[o+1] = (py - cy) * sc; partData[o+2] = (pz - cz) * sc;
         if (isHeat) { partData[o+3] = 1.0; partData[o+4] = lerp(0.56, 0.78, t); partData[o+5] = lerp(0.18, 0.42, t); }
         else { partData[o+3] = 0.28; partData[o+4] = lerp(0.78, 0.94, t); partData[o+5] = 1.0; }
-        partData[o+6] = Math.sin(t * PI) * 0.40;
+        partData[o+6] = Math.sin(t * PI) * 0.46;
         partData[o+7] = s.size * (0.75 + t * 0.85);
         count++;
       }
     }
     if (!count) return;
     gl.useProgram(partProg);
-    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE); gl.depthMask(false);
+    gl.disableVertexAttribArray(3);
+    gl.disableVertexAttribArray(4);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.depthMask(false);
     gl.uniformMatrix4fv(partLoc.uViewProj, false, viewProj);
     gl.uniform1f(partLoc.uScale, canvas.height * 0.48);
     gl.bindBuffer(gl.ARRAY_BUFFER, partBuf);
     gl.bufferData(gl.ARRAY_BUFFER, partData.subarray(0, count * 8), gl.DYNAMIC_DRAW);
-    gl.enableVertexAttribArray(partLoc.aPos); gl.vertexAttribPointer(partLoc.aPos, 3, gl.FLOAT, false, 32, 0);
-    gl.enableVertexAttribArray(partLoc.aColor); gl.vertexAttribPointer(partLoc.aColor, 4, gl.FLOAT, false, 32, 12);
-    gl.enableVertexAttribArray(partLoc.aSize); gl.vertexAttribPointer(partLoc.aSize, 1, gl.FLOAT, false, 32, 28);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 32, 0);
+    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 32, 12);
+    gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 1, gl.FLOAT, false, 32, 28);
     gl.drawArrays(gl.POINTS, 0, count);
-    gl.depthMask(true); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.depthMask(true);
+  }
+
+  // 同几何 Canvas 2D 软件 3D 光栅渲染器：在 WebGL 不可用或驱动异常时自动无缝接管
+  function createSoftwareRenderer(targetCanvas) {
+    const off = document.createElement('canvas');
+    const offCtx = off.getContext('2d', { alpha: true, willReadFrequently: true });
+    const outCtx = targetCanvas.getContext('2d', { alpha: true, willReadFrequently: true });
+    const labelPixels = labelCtx.getImageData(0, 0, 512, 256).data;
+    let screenPixels = screenCtx.getImageData(0, 0, 512, 256).data;
+
+    let sw = 0, sh = 0;
+    let frameImg = null, frameData = null, depth = null, xrayDepth = null;
+    let baseData = null, baseDepth = null, savedKey = '';
+    let projBuf = new Float32Array(2048 * 9);
+
+    function ensureProj(vCount) {
+      const need = vCount * 9;
+      if (projBuf.length < need) projBuf = new Float32Array(need);
+    }
+
+    function drawShadow2D(w, h, yawR, pitchR) {
+      offCtx.clearRect(0, 0, w, h);
+      const cY = Math.cos(yawR), sY = Math.sin(yawR), sP = Math.sin(pitchR);
+      const rx = w * (0.28 + 0.10 * Math.abs(cY));
+      const ry = h * (0.09 + 0.08 * Math.max(0, sP));
+      const cy = h * (0.79 - 0.04 * Math.max(0, sP));
+      offCtx.save();
+      offCtx.translate(w * 0.5, cy);
+      offCtx.rotate(sY * cY * 0.14);
+      offCtx.scale(rx, ry);
+      const g = offCtx.createRadialGradient(0, 0, 0.05, 0, 0, 1);
+      g.addColorStop(0, 'rgba(15,23,42,0.34)');
+      g.addColorStop(0.55, 'rgba(15,23,42,0.16)');
+      g.addColorStop(1, 'rgba(15,23,42,0)');
+      offCtx.fillStyle = g;
+      offCtx.fillRect(-1, -1, 2, 2);
+      offCtx.restore();
+    }
+
+    function rasterize(mesh, mvp, modelMat, camPos, accent, powerMix, defrostMix, xrayMix) {
+      const v = mesh.verts, idx = mesh.indices;
+      const vCount = v.length / STRIDE;
+      ensureProj(vCount);
+      const p = projBuf;
+      const hw = sw * 0.5, hh = sh * 0.5;
+      const m0=mvp[0],m1=mvp[1],m2=mvp[2],m3=mvp[3], m4=mvp[4],m5=mvp[5],m6=mvp[6],m7=mvp[7];
+      const m8=mvp[8],m9=mvp[9],m10=mvp[10],m11=mvp[11], m12=mvp[12],m13=mvp[13],m14=mvp[14],m15=mvp[15];
+      const mm0=modelMat[0],mm1=modelMat[1],mm2=modelMat[2], mm4=modelMat[4],mm5=modelMat[5],mm6=modelMat[6];
+      const mm8=modelMat[8],mm9=modelMat[9],mm10=modelMat[10], mm12=modelMat[12],mm13=modelMat[13],mm14=modelMat[14];
+      const cx = camPos[0], cy = camPos[1], cz = camPos[2];
+      const l1x = -0.495, l1y = 0.648, l1z = 0.585;
+      const l2x = 0.793, l2y = 0.402, l2z = -0.444;
+      const ar = accent[0], ag = accent[1], ab = accent[2];
+      const isXray = xrayMix > 0.05;
+
+      for (let i = 0, k = 0; i < v.length; i += STRIDE, k += 9) {
+        const vx = v[i], vy = v[i+1], vz = v[i+2];
+        const clipX = m0*vx + m4*vy + m8*vz + m12;
+        const clipY = m1*vx + m5*vy + m9*vz + m13;
+        const clipW = m3*vx + m7*vy + m11*vz + m15;
+        const invW = clipW > 0.05 ? (1 / clipW) : 0;
+        p[k] = (clipX * invW + 1) * hw;
+        p[k+1] = (1 - clipY * invW) * hh;
+        p[k+2] = invW;
+        p[k+6] = v[i+6];
+        p[k+7] = v[i+7];
+        p[k+8] = v[i+14];
+
+        const wnx = mm0*v[i+3] + mm4*v[i+4] + mm8*v[i+5];
+        const wny = mm1*v[i+3] + mm5*v[i+4] + mm9*v[i+5];
+        const wnz = mm2*v[i+3] + mm6*v[i+4] + mm10*v[i+5];
+        const nl = Math.hypot(wnx, wny, wnz) || 1;
+        const nx = wnx / nl, ny = wny / nl, nz = wnz / nl;
+
+        const wpx = mm0*vx + mm4*vy + mm8*vz + mm12;
+        const wpy = mm1*vx + mm5*vy + mm9*vz + mm13;
+        const wpz = mm2*vx + mm6*vy + mm10*vz + mm14;
+        const dvx = cx - wpx, dvy = cy - wpy, dvz = cz - wpz;
+        const vl = Math.hypot(dvx, dvy, dvz) || 1;
+        const vdx = dvx / vl, vdy = dvy / vl, vdz = dvz / vl;
+
+        const mt = v[i+14], met = v[i+11], rough = v[i+12], ao = v[i+13];
+        if (mt > 4.5 && mt < 5.5) {
+          const boost = lerp(0.55, 1.25, powerMix);
+          p[k+3] = clamp(lerp(0.48, ar, powerMix) * boost, 0, 1) * 255;
+          p[k+4] = clamp(lerp(0.58, ag, powerMix) * boost, 0, 1) * 255;
+          p[k+5] = clamp(lerp(0.72, ab, powerMix) * boost, 0, 1) * 255;
+          continue;
+        }
+        const nv = Math.max(0, nx*vdx + ny*vdy + nz*vdz);
+        if (isXray) {
+          const fres = Math.pow(1 - nv, 2.0);
+          p[k+3] = lerp(v[i+8] * 0.9, 0.72, fres * 0.65) * 255;
+          p[k+4] = lerp(v[i+9] * 0.95, 0.88, fres * 0.65) * 255;
+          p[k+5] = lerp(v[i+10] * 1.02, 1.0, fres * 0.65) * 255;
+          p[k+6] = clamp(0.10 + fres * 0.32, 0.10, 0.42) * xrayMix;
+          continue;
+        }
+
+        const d1 = Math.max(0, nx*l1x + ny*l1y + nz*l1z);
+        const d2 = Math.max(0, nx*l2x + ny*l2y + nz*l2z);
+        const hx = vdx + l1x, hy = vdy + l1y, hz = vdz + l1z;
+        const hl = Math.hypot(hx, hy, hz) || 1;
+        const nh = Math.max(0, (nx*hx + ny*hy + nz*hz) / hl);
+        const specPow = 6 + (1 - rough) * 34;
+        const spec = Math.pow(nh, specPow) * (0.14 + (1 - rough) * 0.48 + met * 0.32);
+        const sky = 0.44 + 0.24 * (ny * 0.5 + 0.5);
+        const diff = (sky + d1 * 0.64 + d2 * 0.20) * ao;
+        const rim = Math.pow(1 - nv, 3.0) * (0.10 + powerMix * 0.12);
+        let cr = v[i+8], cg = v[i+9], cb = v[i+10];
+        if (defrostMix > 0.01 && mt < 1.5 && ny > 0.35) {
+          const f = clamp((ny - 0.35) * 1.4, 0, 1) * defrostMix * 0.35;
+          cr = lerp(cr, 0.86, f); cg = lerp(cg, 0.94, f); cb = lerp(cb, 1.0, f);
+        }
+        p[k+3] = clamp(cr * diff + spec * (0.85 + cr * 0.15) + ar * rim, 0, 1) * 255;
+        p[k+4] = clamp(cg * diff + spec * (0.85 + cg * 0.15) + ag * rim, 0, 1) * 255;
+        p[k+5] = clamp(cb * diff + spec * (0.85 + cb * 0.15) + ab * rim, 0, 1) * 255;
+      }
+
+      const data = frameData, zb = depth, W = sw, H = sh;
+      for (let i = 0; i < idx.length; i += 3) {
+        const a = idx[i] * 9, b = idx[i+1] * 9, c = idx[i+2] * 9;
+        const za = p[a+2], zbv = p[b+2], zc = p[c+2];
+        if (za <= 0 || zbv <= 0 || zc <= 0) continue;
+        const ax = p[a], ay = p[a+1], bx = p[b], by = p[b+1], cx2 = p[c], cy2 = p[c+1];
+        const dx1 = bx - ax, dy1 = by - ay, dx2 = cx2 - ax, dy2 = cy2 - ay;
+        const det = dx1 * dy2 - dx2 * dy1;
+        // 透视外壳仅画前表面；不透明实体保持与 WebGL 一致的双面绘制，杜绝薄壁/内腔漏面
+        if (isXray ? (det >= -0.0001) : (Math.abs(det) < 0.0001)) continue;
+
+        const x0 = Math.max(0, Math.ceil(Math.min(ax, bx, cx2)));
+        const x1 = Math.min(W - 1, Math.floor(Math.max(ax, bx, cx2)));
+        const y0 = Math.max(0, Math.ceil(Math.min(ay, by, cy2)));
+        const y1 = Math.min(H - 1, Math.floor(Math.max(ay, by, cy2)));
+        if (x0 > x1 || y0 > y1) continue;
+
+        const invDet = 1 / det;
+        const ux = dy2 * invDet, uy = -dx2 * invDet;
+        const vx2 = -dy1 * invDet, vy2 = dx1 * invDet;
+        const dz1 = zbv - za, dz2 = zc - za;
+        const mt = p[a+8];
+
+        if (isXray) {
+          const r0 = p[a+3], g0 = p[a+4], b0 = p[a+5], al0 = p[a+6];
+          const dr1 = p[b+3]-r0, dg1 = p[b+4]-g0, db1 = p[b+5]-b0, da1 = p[b+6]-al0;
+          const dr2 = p[c+3]-r0, dg2 = p[c+4]-g0, db2 = p[c+5]-b0, da2 = p[c+6]-al0;
+          const xzb = xrayDepth;
+          for (let y = y0; y <= y1; y++) {
+            let u = (x0 - ax)*ux + (y - ay)*uy, vv = (x0 - ax)*vx2 + (y - ay)*vy2;
+            let addr = y * W + x0;
+            for (let x = x0; x <= x1; x++, addr++, u += ux, vv += vx2) {
+              if (u < -0.0005 || vv < -0.0005 || u + vv > 1.0005) continue;
+              const d = za + u*dz1 + vv*dz2;
+              if (d <= zb[addr] || xzb[addr] > 0) continue;
+              xzb[addr] = d;
+              const al = clamp(al0 + da1*u + da2*vv, 0.09, 0.44);
+              const inv = 1 - al, o = addr << 2;
+              const dstA = data[o+3] / 255;
+              const outA = al + dstA * inv;
+              if (outA > 0.001) {
+                const sr = r0 + dr1*u + dr2*vv, sg = g0 + dg1*u + dg2*vv, sb2 = b0 + db1*u + db2*vv;
+                data[o] = (sr * al + data[o] * dstA * inv) / outA;
+                data[o+1] = (sg * al + data[o+1] * dstA * inv) / outA;
+                data[o+2] = (sb2 * al + data[o+2] * dstA * inv) / outA;
+                data[o+3] = outA * 255;
+              }
+            }
+          }
+          continue;
+        }
+
+        if (mt > 2.5 && mt < 4.5) {
+          const tex = mt < 3.5 ? screenPixels : labelPixels;
+          const u0 = p[a+6], v0 = p[a+7];
+          const du1 = p[b+6]-u0, dv1 = p[b+7]-v0, du2 = p[c+6]-u0, dv2 = p[c+7]-v0;
+          const gain = mt < 3.5 ? (powerMix > 0.5 ? 1.15 : 0.85) : 0.94;
+          for (let y = y0; y <= y1; y++) {
+            let u = (x0 - ax)*ux + (y - ay)*uy, vv = (x0 - ax)*vx2 + (y - ay)*vy2;
+            let addr = y * W + x0;
+            for (let x = x0; x <= x1; x++, addr++, u += ux, vv += vx2) {
+              if (u < -0.0005 || vv < -0.0005 || u + vv > 1.0005) continue;
+              const d = za + u*dz1 + vv*dz2;
+              if (d <= zb[addr]) continue;
+              zb[addr] = d;
+              const tu = clamp(u0 + du1*u + du2*vv, 0, 0.998);
+              const tv = clamp(v0 + dv1*u + dv2*vv, 0, 0.996);
+              const to = (((tv * 256) | 0) * 512 + ((tu * 512) | 0)) << 2;
+              const o = addr << 2;
+              data[o] = Math.min(255, tex[to] * gain);
+              data[o+1] = Math.min(255, tex[to+1] * gain);
+              data[o+2] = Math.min(255, tex[to+2] * gain);
+              data[o+3] = 255;
+            }
+          }
+          continue;
+        }
+
+        const isFin = mt > 1.5 && mt < 2.5;
+        const r0 = p[a+3], g0 = p[a+4], b0 = p[a+5];
+        const dr1 = p[b+3]-r0, dg1 = p[b+4]-g0, db1 = p[b+5]-b0;
+        const dr2 = p[c+3]-r0, dg2 = p[c+4]-g0, db2 = p[c+5]-b0;
+        const u0 = p[a+6], du1 = p[b+6]-u0, du2 = p[c+6]-u0;
+        const v0 = p[a+7], dv1 = p[b+7]-v0, dv2 = p[c+7]-v0;
+
+        for (let y = y0; y <= y1; y++) {
+          let u = (x0 - ax)*ux + (y - ay)*uy, vv = (x0 - ax)*vx2 + (y - ay)*vy2;
+          let addr = y * W + x0;
+          for (let x = x0; x <= x1; x++, addr++, u += ux, vv += vx2) {
+            if (u < -0.0005 || vv < -0.0005 || u + vv > 1.0005) continue;
+            const d = za + u*dz1 + vv*dz2;
+            if (d <= zb[addr]) continue;
+            zb[addr] = d;
+            let cr = r0 + dr1*u + dr2*vv, cg = g0 + dg1*u + dg2*vv, cb = b0 + db1*u + db2*vv;
+            if (isFin) {
+              const tu = u0 + du1*u + du2*vv, tv = v0 + dv1*u + dv2*vv;
+              const stripe = 0.68 + 0.38 * (Math.sin(tu * 280) * 0.5 + 0.5);
+              cr *= stripe; cg *= stripe; cb *= stripe;
+              if (defrostMix > 0.01) {
+                const frost = clamp(Math.sin(tu * 42 + tv * 31) * 0.35 + 0.60, 0.15, 0.95) * defrostMix * 0.62;
+                cr = lerp(cr, 224, frost); cg = lerp(cg, 240, frost); cb = lerp(cb, 255, frost);
+              }
+            }
+            const o = addr << 2;
+            data[o] = cr; data[o+1] = cg; data[o+2] = cb; data[o+3] = 255;
+          }
+        }
+      }
+    }
+
+    function hasCenterPixels() {
+      const cx0 = sw >> 1, cy0 = sh >> 1;
+      const dx = Math.max(4, sw >> 4), dy = Math.max(4, sh >> 4);
+      let hits = 0;
+      for (let j = -2; j <= 2; j++) {
+        for (let i = -2; i <= 2; i++) {
+          const x = clamp(cx0 + i * dx, 0, sw - 1);
+          const y = clamp(cy0 + j * dy, 0, sh - 1);
+          if (frameData[((y * sw + x) << 2) + 3] > 20) hits++;
+        }
+      }
+      return hits >= 3;
+    }
+
+    return {
+      render(cw, ch, dpr) {
+        const aspect = cw / Math.max(1, ch);
+        const nsw = clamp(Math.round(cw * Math.min(dpr, 1.45)), 240, 520);
+        const nsh = Math.max(120, Math.round(nsw / Math.max(aspect, 0.5)));
+        const pw = Math.round(cw * Math.min(dpr, 2.0));
+        const ph = Math.round(ch * Math.min(dpr, 2.0));
+        if (targetCanvas.width !== pw || targetCanvas.height !== ph) {
+          targetCanvas.width = pw;
+          targetCanvas.height = ph;
+        }
+        if (sw !== nsw || sh !== nsh) {
+          sw = nsw; sh = nsh;
+          off.width = sw; off.height = sh;
+          depth = new Float32Array(sw * sh);
+          xrayDepth = new Float32Array(sw * sh);
+          baseDepth = new Float32Array(sw * sh);
+          baseData = new Uint8ClampedArray(sw * sh * 4);
+          savedKey = '';
+        }
+
+        if (syncScreenTexture()) {
+          screenPixels = screenCtx.getImageData(0, 0, 512, 256).data;
+          savedKey = '';
+        }
+
+        const dist = Math.max(2.92, 4.78 / Math.max(aspect, 0.92));
+        const yawR = deg2rad(st.curYaw), pitchR = deg2rad(st.curPitch);
+        const camPos = [
+          Math.sin(yawR) * Math.cos(pitchR) * dist,
+          Math.sin(pitchR) * dist + 0.04,
+          Math.cos(yawR) * Math.cos(pitchR) * dist
+        ];
+        const viewProj = mat4Mul(mat4Perspective(deg2rad(34), aspect, 0.1, 30), mat4LookAt(camPos, [0, -0.02, 0], [0, 1, 0]));
+        const [cx, cy, cz] = unit.center;
+        const baseModel = mat4Mul(mat4Scale(unit.normScale), mat4Translate(-cx, -cy, -cz));
+        const baseMvp = mat4Mul(viewProj, baseModel);
+        const accent = st.defrost ? [0.65, 0.90, 1.0] : st.mode > 0 ? [1.0, 0.54, 0.16] : st.mode < 0 ? [0.16, 0.74, 1.0] : [0.45, 0.56, 0.72];
+
+        const key = [
+          sw, sh, st.curYaw.toFixed(2), st.curPitch.toFixed(2),
+          st.mode, st.target, st.running, st.defrost, st.water, st.tank, st.freq,
+          st.xrayMix.toFixed(2), st.powerMix.toFixed(2), st.defrostMix.toFixed(2)
+        ].join('|');
+
+        if (key !== savedKey) {
+          savedKey = key;
+          drawShadow2D(sw, sh, yawR, pitchR);
+          frameImg = offCtx.getImageData(0, 0, sw, sh);
+          frameData = frameImg.data;
+          depth.fill(0);
+          if (st.xrayMix <= 0.05) rasterize(unit.shell, baseMvp, baseModel, camPos, accent, st.powerMix, st.defrostMix, 0);
+          rasterize(unit.solid, baseMvp, baseModel, camPos, accent, st.powerMix, st.defrostMix, 0);
+          rasterize(unit.glow, baseMvp, baseModel, camPos, accent, st.powerMix, st.defrostMix, 0);
+          if (st.xrayMix > 0.05) rasterize(unit.internals, baseMvp, baseModel, camPos, accent, st.powerMix, st.defrostMix, 0);
+          baseData.set(frameData);
+          baseDepth.set(depth);
+        } else {
+          frameData.set(baseData);
+          depth.set(baseDepth);
+        }
+
+        const fanModel = mat4Mul(baseModel, mat4Mul(mat4Translate(unit.fx, unit.fy, unit.fz), mat4RotateZ(-st.fanAngle)));
+        rasterize(unit.fan, mat4Mul(viewProj, fanModel), fanModel, camPos, accent, st.powerMix, st.defrostMix, 0);
+        if (st.xrayMix > 0.05) {
+          xrayDepth.fill(0);
+          rasterize(unit.shell, baseMvp, baseModel, camPos, accent, st.powerMix, st.defrostMix, st.xrayMix);
+        }
+
+        offCtx.putImageData(frameImg, 0, 0);
+        outCtx.clearRect(0, 0, pw, ph);
+        outCtx.imageSmoothingQuality = 'high';
+        outCtx.drawImage(off, 0, 0, pw, ph);
+
+        if (document.title !== 'pump-ready' && hasCenterPixels()) {
+          document.title = 'pump-ready';
+        }
+      }
+    };
+  }
+
+  function activateSoftware() {
+    if (softEngine) return;
+    if (lostFallbackTimer) { clearTimeout(lostFallbackTimer); lostFallbackTimer = 0; }
+    gl = null;
+    pbrProg = null;
+    partProg = null;
+    gpu = null;
+    contextLost = false;
+    const fresh = replaceCanvasElement();
+    softEngine = createSoftwareRenderer(fresh);
+    screenDirty = true;
+    window.__pumpEngine = 'canvas2d';
+    schedule();
+  }
+
+  function bindWebGLLostHandlers(el) {
+    el.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      contextLost = true;
+      document.title = 'pump-lost';
+      if (raf) { cancelAnimationFrame(raf); raf = 0; }
+      if (lostFallbackTimer) clearTimeout(lostFallbackTimer);
+      lostFallbackTimer = setTimeout(() => {
+        if (contextLost && !softEngine) activateSoftware();
+      }, 1200);
+    });
+    el.addEventListener('webglcontextrestored', () => {
+      if (lostFallbackTimer) { clearTimeout(lostFallbackTimer); lostFallbackTimer = 0; }
+      contextLost = false;
+      if (initWebGL()) schedule();
+      else activateSoftware();
+    });
+  }
+
+  function hasWebGLCenterPixels(pw, ph) {
+    const rw = Math.min(32, Math.max(4, pw >> 3));
+    const rh = Math.min(32, Math.max(4, ph >> 3));
+    const rx = Math.max(0, (pw - rw) >> 1);
+    const ry = Math.max(0, (ph - rh) >> 1);
+    const buf = new Uint8Array(rw * rh * 4);
+    gl.readPixels(rx, ry, rw, rh, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+    let hits = 0;
+    for (let i = 3; i < buf.length; i += 4) {
+      if (buf[i] > 20) {
+        hits++;
+        if (hits >= 6) return true;
+      }
+    }
+    return false;
   }
 
   function schedule() {
-    if (!raf && gl && !contextLost && (st.active || document.title === 'pump-lost')) {
+    if (!raf && (gl || softEngine) && !contextLost && (st.active || document.title === 'pump-lost')) {
       raf = requestAnimationFrame(render);
     }
   }
 
   function render(now) {
     raf = 0;
-    if (!gl || contextLost) return;
+    if (contextLost || (!gl && !softEngine)) return;
     const cw = canvas.clientWidth, ch = canvas.clientHeight;
     if (cw < 4 || ch < 4) return;
     const dpr = clamp(window.devicePixelRatio || 1, 1, 2.25);
-    const pw = Math.round(cw * dpr), ph = Math.round(ch * dpr);
-    if (canvas.width !== pw || canvas.height !== ph) { canvas.width = pw; canvas.height = ph; }
 
     const dt = lastNow ? Math.min((now - lastNow) / 1000, 0.06) : 0.016;
     lastNow = now;
 
-    // 减弱动效时瞬时到位，否则物理平滑插值
     const targetSpeed = (st.running && st.motion) ? (1.2 + clamp(st.turns, 0, 1.5) * 4.5) : 0;
     const targetPower = (st.mode !== 0 || st.defrost) ? 1 : 0;
     const targetDefrost = st.defrost ? 1 : 0;
     const targetXray = st.xray ? 1 : 0;
 
-    if (!st.motion) {
-      st.curYaw = st.yaw; st.curPitch = st.pitch;
-      st.fanSpeed = 0; st.powerMix = targetPower; st.defrostMix = targetDefrost; st.xrayMix = targetXray;
+    if (!st.motion || softEngine) {
+      st.curYaw = st.yaw;
+      st.curPitch = st.pitch;
+      st.powerMix = targetPower;
+      st.defrostMix = targetDefrost;
+      st.xrayMix = targetXray;
+      if (!st.motion) {
+        st.fanSpeed = 0;
+      } else {
+        st.fanSpeed += (targetSpeed - st.fanSpeed) * (1 - Math.exp(-dt * (targetSpeed ? 2.4 : 2.2)));
+        if (!targetSpeed && st.fanSpeed < 0.008) st.fanSpeed = 0;
+        st.fanAngle = (st.fanAngle + st.fanSpeed * TAU * dt) % TAU;
+      }
     } else {
       const camK = 1 - Math.exp(-dt * 18);
-      // 最短角度差避免跨 360° 甩头（使用正取模防止负角度异常）
       const dy = ((((st.yaw - st.curYaw) % 360) + 540) % 360) - 180;
       st.curYaw = Math.abs(dy) <= 0.08 ? st.yaw : (st.curYaw + dy * camK);
       const dp = st.pitch - st.curPitch;
@@ -897,16 +1516,29 @@
       if (Math.abs(st.xrayMix - targetXray) < 0.004) st.xrayMix = targetXray;
     }
 
+    if (softEngine) {
+      softEngine.render(cw, ch, dpr);
+      const fanVisible = Math.cos(deg2rad(st.curYaw)) > -0.15 || st.xrayMix > 0.05;
+      if (st.active && st.motion && st.fanSpeed > 0 && fanVisible) schedule();
+      return;
+    }
+
+    const pw = Math.round(cw * dpr), ph = Math.round(ch * dpr);
+    if (canvas.width !== pw || canvas.height !== ph) {
+      canvas.width = pw;
+      canvas.height = ph;
+    }
     syncScreenTexture();
 
     gl.viewport(0, 0, pw, ph);
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
-    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LEQUAL);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 
     const aspect = pw / Math.max(1, ph);
-    // 按纵横比自动适配镜头距离，保证宽屏与窄屏卡片皆饱满居中不裁切
     const dist = Math.max(2.92, 4.78 / Math.max(aspect, 0.92));
     const yawR = deg2rad(st.curYaw), pitchR = deg2rad(st.curPitch);
     const camPos = [
@@ -928,20 +1560,15 @@
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, screenTex); gl.uniform1i(pbrLoc.uScreenTex, 0);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, labelTex); gl.uniform1i(pbrLoc.uLabelTex, 1);
 
-    // 地面接触软阴影
     gl.uniform1f(pbrLoc.uXrayMix, 0.0);
     gl.depthMask(false); drawMesh(gpu.shadow, baseModel); gl.depthMask(true);
 
-    // 非透视态外壳直接不透明渲染
     if (st.xrayMix <= 0.01) drawMesh(gpu.shell, baseModel);
-
-    // 机架、翅片、格栅、屏幕、水路、风轮与状态光带
     drawMesh(gpu.solid, baseModel);
     drawMesh(gpu.glow, baseModel);
     const fanMat = mat4Mul(baseModel, mat4Mul(mat4Translate(unit.fx, unit.fy, unit.fz), mat4RotateZ(-st.fanAngle)));
     drawMesh(gpu.fan, fanMat);
 
-    // 透视态：绘制内部压缩机/紫铜盘管/PCB，并叠加高透菲涅尔玻璃外壳
     if (st.xrayMix > 0.01) {
       drawMesh(gpu.internals, baseModel);
       gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK); gl.depthMask(false);
@@ -952,14 +1579,22 @@
 
     renderParticles(viewProj, now * 0.001);
 
-    // 首次绘制确认中心区域存在实色像素后，再通知原生端显示 WebView（彻底防闪屏）
     if (document.title !== 'pump-ready') {
-      const px = new Uint8Array(4);
-      gl.readPixels(pw >> 1, ph >> 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
-      if (px[3] > 0) document.title = 'pump-ready';
+      const glErr = gl.getError();
+      if (glErr === 0 && hasWebGLCenterPixels(pw, ph)) {
+        glEmptyFrames = 0;
+        document.title = 'pump-ready';
+      } else {
+        glEmptyFrames++;
+        if (glErr !== 0 || glEmptyFrames >= 2) {
+          activateSoftware();
+          return;
+        }
+        schedule();
+        return;
+      }
     }
 
-    // 静止收敛后自动暂停 RAF 省电
     const yawDiff = Math.abs(((((st.yaw - st.curYaw) % 360) + 540) % 360) - 180);
     const animating = st.motion && (
       st.fanSpeed > 0 || st.defrost ||
@@ -969,17 +1604,6 @@
     );
     if (st.active && animating) schedule();
   }
-
-  canvas.addEventListener('webglcontextlost', (e) => {
-    e.preventDefault();
-    contextLost = true;
-    document.title = 'pump-lost';
-    if (raf) { cancelAnimationFrame(raf); raf = 0; }
-  });
-  canvas.addEventListener('webglcontextrestored', () => {
-    contextLost = false;
-    if (initWebGL()) schedule();
-  });
 
   window.setPump = (enabled, heat, setPoint, spinning, motion, turns, azimuth, tilt, defrost, water, tank, freq, xray) => {
     st.active = Boolean(enabled);
@@ -1005,8 +1629,10 @@
   };
 
   window.addEventListener('resize', schedule);
-  if (window.ResizeObserver) new ResizeObserver(schedule).observe(canvas);
+  observeCanvas(canvas);
+  bindWebGLLostHandlers(canvas);
   if (initWebGL()) schedule();
+  else activateSoftware();
 })();
 </script>
 </body>
