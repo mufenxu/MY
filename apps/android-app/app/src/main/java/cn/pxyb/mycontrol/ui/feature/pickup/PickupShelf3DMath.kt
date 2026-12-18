@@ -2,6 +2,7 @@ package cn.pxyb.mycontrol.ui.feature.pickup
 
 import java.util.PriorityQueue
 import kotlin.math.abs
+import kotlin.math.atan
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.exp
@@ -638,19 +639,19 @@ private inline fun intersectAxis(
  */
 internal class ShelfOrbitCamera(span: Float) {
     private var sceneSpan: Float = span.coerceAtLeast(6f)
-    var minDist: Float = max(4.5f, sceneSpan * 0.25f)
+    var minDist: Float = max(3.2f, sceneSpan * 0.16f)
         private set
-    var maxDist: Float = max(28f, sceneSpan * 2.55f)
+    var maxDist: Float = max(24f, sceneSpan * 2.20f)
         private set
-    var baseDist: Float = sceneSpan * 1.38f
+    var baseDist: Float = (sceneSpan * 1.02f).coerceAtLeast(7.2f)
         private set
 
     var yaw: Float = 0.42f
-    var pitch: Float = 0.84f
+    var pitch: Float = 0.66f
     var dist: Float = baseDist
     var tx: Float = 0f
-    var ty: Float = 0.4f
-    var tz: Float = 0.3f
+    var ty: Float = 0.55f
+    var tz: Float = 0.25f
 
     var targetYaw: Float = yaw
     var targetPitch: Float = pitch
@@ -661,36 +662,36 @@ internal class ShelfOrbitCamera(span: Float) {
 
     fun reconfigureForSpan(span: Float) {
         sceneSpan = span.coerceAtLeast(6f)
-        minDist = max(4.5f, sceneSpan * 0.25f)
-        maxDist = max(28f, sceneSpan * 2.55f)
-        baseDist = sceneSpan * 1.38f
+        minDist = max(3.2f, sceneSpan * 0.16f)
+        maxDist = max(24f, sceneSpan * 2.20f)
+        baseDist = (sceneSpan * 1.02f).coerceAtLeast(7.2f)
     }
 
     fun applyPreset(preset: ShelfCameraPreset, door: ShelfRegion3D?, instant: Boolean) {
         when (preset) {
             ShelfCameraPreset.Isometric -> {
-                targetYaw = 0.40f
-                targetPitch = 0.84f
+                targetYaw = 0.42f
+                targetPitch = 0.66f
                 targetDist = baseDist
                 targetTx = 0f
-                targetTy = 0.4f
-                targetTz = 0.3f
+                targetTy = 0.55f
+                targetTz = 0.25f
             }
             ShelfCameraPreset.TopDown -> {
                 targetYaw = 0f
-                targetPitch = 1.48f
-                targetDist = baseDist * 1.04f
+                targetPitch = 1.46f
+                targetDist = baseDist * 1.12f
                 targetTx = 0f
-                targetTy = 0.2f
+                targetTy = 0.25f
                 targetTz = 0f
             }
             ShelfCameraPreset.Entrance -> {
-                targetYaw = 0.14f
-                targetPitch = 0.44f
-                targetDist = max(7.5f, sceneSpan * 0.72f)
-                targetTx = (door?.wx ?: 0f) * 0.55f
-                targetTy = 0.72f
-                targetTz = (door?.wz ?: 2f) * 0.35f
+                targetYaw = 0.12f
+                targetPitch = 0.38f
+                targetDist = max(6.2f, sceneSpan * 0.58f)
+                targetTx = (door?.wx ?: 0f) * 0.52f
+                targetTy = 0.78f
+                targetTz = (door?.wz ?: 2f) * 0.32f
             }
         }
         if (instant) snapToTarget()
@@ -698,10 +699,13 @@ internal class ShelfOrbitCamera(span: Float) {
 
     fun focusOn(region: ShelfRegion3D, instant: Boolean) {
         targetTx = region.wx
-        targetTy = 0.72f
+        targetTy = 0.82f
         targetTz = region.wz
-        targetDist = min(targetDist, max(8.2f, sceneSpan * 0.54f)).coerceIn(minDist, maxDist)
-        targetPitch = targetPitch.coerceIn(0.54f, 1.02f)
+        val shelfSpan = max(region.lenX, region.lenZ)
+        val idealFocusDist = max(5.6f, shelfSpan * 2.35f)
+            .coerceAtMost(max(7.8f, sceneSpan * 0.36f))
+        targetDist = min(targetDist, idealFocusDist).coerceIn(minDist, maxDist)
+        targetPitch = targetPitch.coerceIn(0.46f, 0.86f)
         if (instant) snapToTarget()
     }
 
@@ -783,7 +787,16 @@ internal class ShelfOrbitCamera(span: Float) {
 
     fun buildViewProj(aspect: Float): Pair<FloatArray, Vec3> {
         val eye = eyePosition()
-        val proj = Mat4.perspective(fovRad = (40f * Math.PI / 180.0).toFloat(), aspect = aspect, near = 0.4f, far = 180f)
+        val safeAspect = aspect.coerceAtLeast(0.38f)
+        // 竖屏窄视口（如卡片长竖图与手机全屏）自动温和抬高垂直 FOV，避免水平边缘裁切两侧货架。
+        val baseFovRad = (42.0 * Math.PI / 180.0).toFloat()
+        val maxFovRad = (62.0 * Math.PI / 180.0).toFloat()
+        val fovRad = if (safeAspect < 0.88f) {
+            (2f * atan(tan(baseFovRad * 0.5f) * (0.88f / safeAspect))).coerceAtMost(maxFovRad)
+        } else {
+            baseFovRad
+        }
+        val proj = Mat4.perspective(fovRad = fovRad, aspect = safeAspect, near = 0.35f, far = 180f)
         val view = Mat4.lookAt(eye, Vec3(tx, ty, tz))
         return Mat4.multiply(proj, view) to eye
     }

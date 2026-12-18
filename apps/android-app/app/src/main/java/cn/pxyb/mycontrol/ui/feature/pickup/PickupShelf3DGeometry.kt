@@ -402,10 +402,10 @@ private fun fnv1aHash(text: String): Int {
     return h.toInt()
 }
 
-private const val ShelfHeightDiorama = 1.72f
-private const val WallHeightDiorama = 2.24f
+private const val ShelfHeightDiorama = 1.92f
+private const val WallHeightDiorama = 2.38f
 private const val WallThicknessDiorama = 0.24f
-private const val FloorSlabHeight = 0.44f
+private const val FloorSlabHeight = 0.46f
 
 /**
  * 构建「方案 A · 写实微缩沙盘」完整 3D 几何体（不透明主体、半透明玻璃/光锥、动态剖切墙段与射线拾取盒）。
@@ -510,15 +510,15 @@ internal fun buildDioramaScene3D(
             PickupShelfKind.Counter -> buildCounterDiorama(opaque, glass, reg, palette)
             PickupShelfKind.Desk -> buildDeskDiorama(opaque, reg, palette)
             PickupShelfKind.Shelf -> {
-                val sx = max(0.46f, reg.lenX - 0.18f)
-                val sz = max(0.46f, reg.lenZ - 0.18f)
+                val sx = max(0.54f, reg.lenX - 0.12f)
+                val sz = max(0.54f, reg.lenZ - 0.12f)
                 buildShelfRackDiorama(opaque, reg, sx, sz, palette)
                 pickables.add(
                     ShelfPickable3D(
                         region = reg,
-                        min = Vec3(reg.wx - sx * 0.54f, 0f, reg.wz - sz * 0.54f),
-                        max = Vec3(reg.wx + sx * 0.54f, ShelfHeightDiorama + 0.34f, reg.wz + sz * 0.54f),
-                        labelAnchor = Vec3(reg.wx, ShelfHeightDiorama + 0.34f, reg.wz),
+                        min = Vec3(reg.wx - sx * 0.55f, 0f, reg.wz - sz * 0.55f),
+                        max = Vec3(reg.wx + sx * 0.55f, ShelfHeightDiorama + 0.36f, reg.wz + sz * 0.55f),
+                        labelAnchor = Vec3(reg.wx, ShelfHeightDiorama + 0.36f, reg.wz),
                     ),
                 )
             }
@@ -544,7 +544,7 @@ private fun buildShelfRackDiorama(
     val alongZ = sz >= sx
     val length = max(sx, sz)
     val depth = min(sx, sz)
-    val postW = 0.058f
+    val postW = 0.072f
     val regIdx = reg.regIndex
     val pxOff = sx * 0.5f - postW * 0.5f
     val pzOff = sz * 0.5f - postW * 0.5f
@@ -553,8 +553,8 @@ private fun buildShelfRackDiorama(
     val corners = arrayOf(-pxOff to -pzOff, pxOff to -pzOff, -pxOff to pzOff, pxOff to pzOff)
     for ((ox, oz) in corners) {
         b.addBox(
-            cx = reg.wx + ox, cy = 0.025f, cz = reg.wz + oz,
-            sx = postW * 1.45f, sy = 0.05f, sz = postW * 1.45f,
+            cx = reg.wx + ox, cy = 0.028f, cz = reg.wz + oz,
+            sx = postW * 1.42f, sy = 0.056f, sz = postW * 1.42f,
             color = pal.baseboard, spec = 0.2f, regIdx = regIdx, matTag = 4, skipBottom = true,
         )
         b.addBox(
@@ -565,36 +565,36 @@ private fun buildShelfRackDiorama(
     }
 
     // 两侧端头加强横撑
-    val braceHeights = floatArrayOf(ShelfHeightDiorama * 0.33f, ShelfHeightDiorama * 0.67f, ShelfHeightDiorama - 0.04f)
+    val braceHeights = floatArrayOf(ShelfHeightDiorama * 0.33f, ShelfHeightDiorama * 0.67f, ShelfHeightDiorama - 0.045f)
     for (bh in braceHeights) {
         if (alongZ) {
-            b.addBox(reg.wx, bh, reg.wz - pzOff, sx - postW, 0.035f, 0.032f, pal.frame, spec = 0.45f, regIdx = regIdx, matTag = 4)
-            b.addBox(reg.wx, bh, reg.wz + pzOff, sx - postW, 0.035f, 0.032f, pal.frame, spec = 0.45f, regIdx = regIdx, matTag = 4)
+            b.addBox(reg.wx, bh, reg.wz - pzOff, sx - postW, 0.042f, 0.038f, pal.frame, spec = 0.45f, regIdx = regIdx, matTag = 4)
+            b.addBox(reg.wx, bh, reg.wz + pzOff, sx - postW, 0.042f, 0.038f, pal.frame, spec = 0.45f, regIdx = regIdx, matTag = 4)
         } else {
-            b.addBox(reg.wx - pxOff, bh, reg.wz, 0.032f, 0.035f, sz - postW, pal.frame, spec = 0.45f, regIdx = regIdx, matTag = 4)
-            b.addBox(reg.wx + pxOff, bh, reg.wz, 0.032f, 0.035f, sz - postW, pal.frame, spec = 0.45f, regIdx = regIdx, matTag = 4)
+            b.addBox(reg.wx - pxOff, bh, reg.wz, 0.038f, 0.042f, sz - postW, pal.frame, spec = 0.45f, regIdx = regIdx, matTag = 4)
+            b.addBox(reg.wx + pxOff, bh, reg.wz, 0.038f, 0.042f, sz - postW, pal.frame, spec = 0.45f, regIdx = regIdx, matTag = 4)
         }
     }
 
     // 4 层金属层板 + 前缘蓝色标签槽 + 真实快递包裹
-    val levels = floatArrayOf(0.16f, 0.62f, 1.08f, 1.54f)
-    val boardH = 0.052f
+    val levels = floatArrayOf(0.18f, 0.70f, 1.22f, 1.72f)
+    val boardH = 0.064f
     val rng = DeterministicRng(fnv1aHash("${reg.region.id}_${reg.region.code}"))
 
     for (li in levels.indices) {
         val ly = levels[li]
         b.addBox(reg.wx, ly - boardH * 0.5f, reg.wz, sx - 0.02f, boardH, sz - 0.02f, pal.board, spec = 0.36f, regIdx = regIdx, matTag = 4)
-        val trimThick = 0.022f
+        val trimThick = 0.032f
         if (alongZ) {
-            b.addBox(reg.wx - sx * 0.5f + 0.01f, ly - boardH * 0.5f, reg.wz, trimThick, boardH * 0.85f, sz - postW * 1.6f, pal.boardTrim, spec = 0.48f, regIdx = regIdx, matTag = 4)
-            b.addBox(reg.wx + sx * 0.5f - 0.01f, ly - boardH * 0.5f, reg.wz, trimThick, boardH * 0.85f, sz - postW * 1.6f, pal.boardTrim, spec = 0.48f, regIdx = regIdx, matTag = 4)
+            b.addBox(reg.wx - sx * 0.5f + 0.012f, ly - boardH * 0.5f, reg.wz, trimThick, boardH * 0.88f, sz - postW * 1.5f, pal.boardTrim, spec = 0.48f, regIdx = regIdx, matTag = 4)
+            b.addBox(reg.wx + sx * 0.5f - 0.012f, ly - boardH * 0.5f, reg.wz, trimThick, boardH * 0.88f, sz - postW * 1.5f, pal.boardTrim, spec = 0.48f, regIdx = regIdx, matTag = 4)
         } else {
-            b.addBox(reg.wx, ly - boardH * 0.5f, reg.wz - sz * 0.5f + 0.01f, sx - postW * 1.6f, boardH * 0.85f, trimThick, pal.boardTrim, spec = 0.48f, regIdx = regIdx, matTag = 4)
-            b.addBox(reg.wx, ly - boardH * 0.5f, reg.wz + sz * 0.5f - 0.01f, sx - postW * 1.6f, boardH * 0.85f, trimThick, pal.boardTrim, spec = 0.48f, regIdx = regIdx, matTag = 4)
+            b.addBox(reg.wx, ly - boardH * 0.5f, reg.wz - sz * 0.5f + 0.012f, sx - postW * 1.5f, boardH * 0.88f, trimThick, pal.boardTrim, spec = 0.48f, regIdx = regIdx, matTag = 4)
+            b.addBox(reg.wx, ly - boardH * 0.5f, reg.wz + sz * 0.5f - 0.012f, sx - postW * 1.5f, boardH * 0.88f, trimThick, pal.boardTrim, spec = 0.48f, regIdx = regIdx, matTag = 4)
         }
 
         val isTop = li == levels.lastIndex
-        val maxParcelH = if (isTop) 0.24f else min(0.35f, (levels[li + 1] - ly) - 0.11f)
+        val maxParcelH = if (isTop) 0.28f else min(0.40f, (levels[li + 1] - ly) - 0.11f)
         val slotCount = max(1, (length * 1.5f).roundToInt())
         val usableLen = length - 0.16f
         val slotSpan = usableLen / slotCount
@@ -602,15 +602,15 @@ private fun buildShelfRackDiorama(
         for (si in 0 until slotCount) {
             val u = (si + 0.5f) / slotCount - 0.5f
             if (isTop && abs(u) < 0.22f && length < 2.5f) continue
-            if (rng.nextFloat() < if (isTop) 0.30f else 0.15f) continue
+            if (rng.nextFloat() < if (isTop) 0.26f else 0.12f) continue
 
-            val pLen = slotSpan * (0.62f + rng.nextFloat() * 0.28f)
-            val pDep = depth * (0.52f + rng.nextFloat() * 0.26f)
-            val isSoftBag = rng.nextFloat() < 0.22f
+            val pLen = slotSpan * (0.66f + rng.nextFloat() * 0.26f)
+            val pDep = depth * (0.56f + rng.nextFloat() * 0.26f)
+            val isSoftBag = rng.nextFloat() < 0.20f
             val pH = if (isSoftBag) {
-                0.08f + rng.nextFloat() * 0.06f
+                0.09f + rng.nextFloat() * 0.07f
             } else {
-                min(maxParcelH, 0.14f + rng.nextFloat() * max(0.04f, maxParcelH - 0.12f))
+                min(maxParcelH, 0.17f + rng.nextFloat() * max(0.05f, maxParcelH - 0.14f))
             }
 
             val offsetAlong = u * usableLen + (rng.nextFloat() - 0.5f) * slotSpan * 0.10f
@@ -660,10 +660,10 @@ private fun buildShelfRackDiorama(
     }
 
     // 顶部立式编号牌支架与牌座
-    b.addBox(reg.wx, ShelfHeightDiorama + 0.06f, reg.wz, 0.04f, 0.12f, 0.04f, pal.frame, spec = 0.5f, regIdx = regIdx)
+    b.addBox(reg.wx, ShelfHeightDiorama + 0.07f, reg.wz, 0.052f, 0.14f, 0.052f, pal.frame, spec = 0.5f, regIdx = regIdx)
     b.addBox(
-        cx = reg.wx, cy = ShelfHeightDiorama + 0.14f, cz = reg.wz,
-        sx = if (alongZ) 0.06f else 0.42f, sy = 0.14f, sz = if (alongZ) 0.42f else 0.06f,
+        cx = reg.wx, cy = ShelfHeightDiorama + 0.16f, cz = reg.wz,
+        sx = if (alongZ) 0.072f else 0.48f, sy = 0.16f, sz = if (alongZ) 0.48f else 0.072f,
         color = pal.boardTrim, spec = 0.35f, emis = 0.08f, regIdx = regIdx,
     )
 }

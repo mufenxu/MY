@@ -92,11 +92,22 @@ internal class PickupShelf3DController(
     @Volatile
     var onRenderError: (() -> Unit)? = null
 
+    private var wakeOwner: Any? = null
     private var wakeCallback: (() -> Unit)? = null
 
-    fun attachWakeCallback(callback: (() -> Unit)?) {
+    fun attachWakeCallback(owner: Any, callback: () -> Unit) {
         synchronized(stateLock) {
+            wakeOwner = owner
             wakeCallback = callback
+        }
+    }
+
+    fun detachWakeCallback(owner: Any) {
+        synchronized(stateLock) {
+            if (wakeOwner === owner) {
+                wakeOwner = null
+                wakeCallback = null
+            }
         }
     }
 
@@ -272,7 +283,7 @@ internal class PickupShelf3DTextureView(
 
     fun releaseRenderer() {
         stopThread()
-        controller.attachWakeCallback(null)
+        controller.detachWakeCallback(this)
     }
 
     override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
@@ -282,7 +293,7 @@ internal class PickupShelf3DTextureView(
             start()
         }
         renderThread = thread
-        controller.attachWakeCallback { thread.requestFrame() }
+        controller.attachWakeCallback(this) { thread.requestFrame() }
     }
 
     override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {
@@ -291,7 +302,7 @@ internal class PickupShelf3DTextureView(
 
     override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
         stopThread()
-        controller.attachWakeCallback(null)
+        controller.detachWakeCallback(this)
         return true
     }
 

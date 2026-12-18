@@ -200,7 +200,7 @@ internal fun PickupIdentityCodeScreen(contentPadding: PaddingValues, onBack: () 
                                 stationBrandColor = stationBrandColor,
                                 layout = layouts?.get(station.id),
                                 loading = layouts == null,
-                                modifier = Modifier.padding(16.dp),
+                                modifier = Modifier.padding(12.dp),
                             )
                         }
                     }

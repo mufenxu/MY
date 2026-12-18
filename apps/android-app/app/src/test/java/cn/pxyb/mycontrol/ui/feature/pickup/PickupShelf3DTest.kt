@@ -143,20 +143,23 @@ class PickupShelf3DTest {
         repeat(80) { camera.step(0.016f, reduceMotion = false) }
         assertFalse("80 帧阻尼插值后应已稳定到位", camera.isMoving())
 
-        // 聚焦到目标货架，计算该货架中心在 1080x1080 视口中的投影点，并用 3D 射线拾取校验命中同一货架
+        // 聚焦到目标货架，分别在竖屏卡片(0.86)与手机全屏(0.48)比例下校验投影和射线拾取均能准确命中
         camera.focusOn(targetShelf.region, instant = true)
-        val (vp, _) = camera.buildViewProj(aspect = 1f)
-        val invVp = Mat4.invert(vp)
+        assertTrue("聚焦特写距离应明显近于全景默认距离", camera.dist < camera.baseDist * 0.72f)
+
         val center3D = Vec3(
             (targetShelf.min.x + targetShelf.max.x) * 0.5f,
             (targetShelf.min.y + targetShelf.max.y) * 0.5f,
             (targetShelf.min.z + targetShelf.max.z) * 0.5f,
         )
-        val projected = projectToScreen(vp, center3D, 1080f, 1080f)
-        assertNotNull("聚焦后的货架中心应位于屏幕视野内", projected)
-
-        val picked = pickShelfByRay(invVp, scene.pickables, projected!!.x, projected.y, 1080f, 1080f)
-        assertEquals(targetShelf.region.region.id, picked?.region?.id)
+        for ((w, h) in listOf(1080f to 1250f, 1080f to 2250f)) {
+            val (vp, _) = camera.buildViewProj(aspect = w / h)
+            val invVp = Mat4.invert(vp)
+            val projected = projectToScreen(vp, center3D, w, h)
+            assertNotNull("聚焦后的货架中心应位于 ${w.toInt()}x${h.toInt()} 视口内", projected)
+            val picked = pickShelfByRay(invVp, scene.pickables, projected!!.x, projected.y, w, h)
+            assertEquals(targetShelf.region.region.id, picked?.region?.id)
+        }
     }
 
     private fun assertValidMesh(label: String, mesh: MeshData3D) {
