@@ -13,456 +13,1000 @@
 <script>
 (() => {
   'use strict';
-  const TAU = Math.PI * 2, cos = Math.cos, sin = Math.sin, PI = Math.PI;
-  const clamp = (x, a=0, b=1) => Math.max(a, Math.min(b,x));
-  const smooth = (x,a,b) => {let k = clamp((x-a)/(b-a));return k*k*(3-2*k)};
-  const rgb = (c, k) => [c[0]*k,c[1]*k,c[2]*k];
+  const PI = Math.PI, TAU = PI * 2;
+  const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const deg2rad = (d) => d * PI / 180;
+  const v3norm = (x, y, z) => { const l = Math.hypot(x, y, z) || 1; return [x / l, y / l, z / l]; };
+  const v3cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+  const v3sub = (a, b) => [a[0]-b[0], a[1]-b[1], a[2]-b[2]];
 
-  const unit = (x,y,z) => {const l = Math.hypot(x,y,z)||1;return [x/l,y/l,z/l]};
-  // 以毫米建模。机壳和护网的深度、颜色在视角改变时更新，转动时只重绘叶片所在区域。
-  function mesh() {
-    let vertices=[], indices=[];
-    function point(x,y,z,nx,ny,nz,c,shine=0.25,ao=1) {
-      vertices.push(x,y,z,nx,ny,nz,c[0]*ao,c[1]*ao,c[2]*ao,shine*ao);
-    }
-    function grid(u,v,f) {
-      let i=vertices.length/10;
-      for(let y=0;y<=v;y++) for(let x=0;x<=u;x++,i++) {
-        f(x,y,x/u,y/v);
-        if(x && y) indices.push(i-u-2,i-u-1,i,i,i-1,i-u-2);
+  function mat4Mul(a, b) {
+    const o = new Float32Array(16);
+    for (let c = 0; c < 4; c++) {
+      for (let r = 0; r < 4; r++) {
+        o[c*4+r] = a[r]*b[c*4] + a[4+r]*b[c*4+1] + a[8+r]*b[c*4+2] + a[12+r]*b[c*4+3];
       }
     }
-    function box(x,y,z,w,h,d,r,c,shine=.28) {
-      const p=[x,y,z], size=[w/2,h/2,d/2];
-      r=Math.min(r,...size);
-      const steps=r>=8?5:r>=3?3:r>=.6?2:r>0?1:0;
-      let a=[];
-      for(let j=steps;j>=0;j--) a.push([-1,steps?Math.tan(PI*.25*j/steps):0]);
-      for(let j=0;j<=steps;j++) a.push([1,steps?Math.tan(PI*.25*j/steps):0]);
-      for(let k=0;k<3;k++) for(let s of [-1,1]) {
-        const i=(k+1)%3,j=(k+2)%3;
-        grid(a.length-1,a.length-1,(m,n)=>{
-          let normal=[0,0,0], corner=[0,0,0];
-          normal[k]=corner[k]=s;corner[i]=a[m][0];corner[j]=a[n][0];
-          normal[i]=corner[i]*a[m][1];normal[j]=corner[j]*a[n][1];
-          normal=unit(...normal);
-          const q=p.map((v,l)=>v+corner[l]*(size[l]-r)+r*normal[l]);
-          point(...q,...normal,c,shine);
-        });
+    return o;
+  }
+  function mat4Perspective(fovy, aspect, near, far) {
+    const f = 1 / Math.tan(fovy * 0.5), nf = 1 / (near - far);
+    return new Float32Array([f/aspect,0,0,0, 0,f,0,0, 0,0,(far+near)*nf,-1, 0,0,2*far*near*nf,0]);
+  }
+  function mat4LookAt(eye, target, up) {
+    const z = v3norm(eye[0]-target[0], eye[1]-target[1], eye[2]-target[2]);
+    const x = v3norm(...v3cross(up, z));
+    const y = v3cross(z, x);
+    return new Float32Array([
+      x[0], y[0], z[0], 0,
+      x[1], y[1], z[1], 0,
+      x[2], y[2], z[2], 0,
+      -(x[0]*eye[0]+x[1]*eye[1]+x[2]*eye[2]),
+      -(y[0]*eye[0]+y[1]*eye[1]+y[2]*eye[2]),
+      -(z[0]*eye[0]+z[1]*eye[1]+z[2]*eye[2]),
+      1
+    ]);
+  }
+  function mat4Translate(x, y, z) { return new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, x,y,z,1]); }
+  function mat4Scale(s) { return new Float32Array([s,0,0,0, 0,s,0,0, 0,0,s,0, 0,0,0,1]); }
+  function mat4RotateZ(a) { const c = Math.cos(a), s = Math.sin(a); return new Float32Array([c,s,0,0, -s,c,0,0, 0,0,1,0, 0,0,0,1]); }
+
+  // 顶点布局（15 floats）：pos(3), norm(3), uv(2), color(3), mat(metallic, roughness, ao, matType)
+  const STRIDE = 15;
+
+  function createMeshBuilder() {
+    const verts = [], idx = [];
+    function addV(x, y, z, nx, ny, nz, u, v, c, met, rough, ao, matType) {
+      const i = verts.length / STRIDE;
+      verts.push(x, y, z, nx, ny, nz, u, v, c[0], c[1], c[2], met, rough, ao, matType);
+      return i;
+    }
+    function addGrid(nu, nv, fn) {
+      const base = verts.length / STRIDE, row = nu + 1;
+      for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) fn(i, j, i / nu, j / nv);
+      for (let j = 0; j < nv; j++) {
+        for (let i = 0; i < nu; i++) {
+          const a = base + j * row + i, b = a + 1, c = a + row, d = c + 1;
+          idx.push(a, b, d, a, d, c);
+        }
       }
     }
-    function lathe(x,y,profile,quality=80,face=1) {
-      grid(quality,profile.length-1,(i,j,t)=>{
-        const [r,z,nr,nz,c,shine,ao]=profile[j],a=t*TAU;
-        point(x+cos(a)*r,y+sin(a)*r,z*face,nr*cos(a),nr*sin(a),nz*face,c,shine,ao);
+    function roundedBox(cx, cy, cz, w, h, d, r, col, met = 0.08, rough = 0.30, matType = 0, ao = 1) {
+      const hx = w * 0.5, hy = h * 0.5, hz = d * 0.5;
+      const rad = Math.max(0, Math.min(r, hx - 0.1, hy - 0.1, hz - 0.1));
+      const seg = rad >= 12 ? 4 : rad >= 4 ? 3 : rad > 0.5 ? 2 : 0;
+      const prof = [];
+      for (let i = seg; i >= 0; i--) prof.push([-1, seg ? Math.tan(PI * 0.25 * i / seg) : 0]);
+      for (let i = 0; i <= seg; i++) prof.push([1, seg ? Math.tan(PI * 0.25 * i / seg) : 0]);
+      const n = prof.length - 1, half = [hx, hy, hz], center = [cx, cy, cz];
+      for (let axis = 0; axis < 3; axis++) {
+        for (const sign of [-1, 1]) {
+          const a1 = (axis + 1) % 3, a2 = (axis + 2) % 3, flip = sign < 0;
+          addGrid(n, n, (iu, iv, u, v) => {
+            const pu = flip ? prof[n - iu] : prof[iu], pv = prof[iv];
+            const norm = [0, 0, 0], corner = [0, 0, 0];
+            norm[axis] = corner[axis] = sign;
+            corner[a1] = pu[0]; corner[a2] = pv[0];
+            norm[a1] = pu[0] * pu[1]; norm[a2] = pv[0] * pv[1];
+            const nn = v3norm(norm[0], norm[1], norm[2]);
+            const pos = [0, 0, 0];
+            for (let k = 0; k < 3; k++) pos[k] = center[k] + corner[k] * (half[k] - rad) + rad * nn[k];
+            addV(pos[0], pos[1], pos[2], nn[0], nn[1], nn[2], flip ? 1 - u : u, v, col, met, rough, ao, matType);
+          });
+        }
+      }
+    }
+    function texturedQuad(cx, cy, cz, w, h, axis, sign, col, met, rough, matType, ao = 1) {
+      const hw = w * 0.5, hh = h * 0.5;
+      let pts, n;
+      if (axis === 'z') {
+        n = [0, 0, sign];
+        pts = sign > 0
+          ? [[cx-hw,cy-hh,cz,0,1],[cx+hw,cy-hh,cz,1,1],[cx+hw,cy+hh,cz,1,0],[cx-hw,cy+hh,cz,0,0]]
+          : [[cx+hw,cy-hh,cz,0,1],[cx-hw,cy-hh,cz,1,1],[cx-hw,cy+hh,cz,1,0],[cx+hw,cy+hh,cz,0,0]];
+      } else if (axis === 'x') {
+        n = [sign, 0, 0];
+        pts = sign > 0
+          ? [[cx,cy-hh,cz+hw,0,1],[cx,cy-hh,cz-hw,1,1],[cx,cy+hh,cz-hw,1,0],[cx,cy+hh,cz+hw,0,0]]
+          : [[cx,cy-hh,cz-hw,0,1],[cx,cy-hh,cz+hw,1,1],[cx,cy+hh,cz+hw,1,0],[cx,cy+hh,cz-hw,0,0]];
+      } else {
+        n = [0, sign, 0];
+        pts = [[cx-hw,cy,cz+hh,0,1],[cx+hw,cy,cz+hh,1,1],[cx+hw,cy,cz-hh,1,0],[cx-hw,cy,cz-hh,0,0]];
+      }
+      const b = verts.length / STRIDE;
+      for (const p of pts) addV(p[0], p[1], p[2], n[0], n[1], n[2], p[3], p[4], col, met, rough, ao, matType);
+      idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
+    }
+    function lathe(cx, cy, cz, profile, segs = 64, axis = 'z', face = 1) {
+      addGrid(segs, profile.length - 1, (i, j, tu, tv) => {
+        const [r, ap, nr, na, col, met = 0.2, rough = 0.35, ao = 1, matType = 0] = profile[j];
+        const ang = tu * TAU * (face < 0 ? -1 : 1), ca = Math.cos(ang), sa = Math.sin(ang);
+        if (axis === 'z') {
+          const nn = v3norm(nr * ca, nr * sa, na * face);
+          addV(cx + ca*r, cy + sa*r, cz + ap*face, nn[0], nn[1], nn[2], tu, tv, col, met, rough, ao, matType);
+        } else if (axis === 'x') {
+          const nn = v3norm(na * face, nr * ca, nr * sa);
+          addV(cx + ap*face, cy + ca*r, cz + sa*r, nn[0], nn[1], nn[2], tu, tv, col, met, rough, ao, matType);
+        } else {
+          const nn = v3norm(nr * ca, na * face, -nr * sa);
+          addV(cx + ca*r, cy + ap*face, cz - sa*r, nn[0], nn[1], nn[2], tu, tv, col, met, rough, ao, matType);
+        }
       });
     }
-    function button(x,y,z,r,h,c,shine=.4,face=1,steps=32) {
-      let e=Math.min(r*.16,h*.7);
-      lathe(x,y,[[r,z,1,0,c,shine,.38],[r,z+h-e,1,0,c,shine,.8],[r-e*.32,z+h-e*.26,.7,.71,c,shine],[r-e,z+h,0,1,c,shine],[0,z+h,0,1,c,shine]],steps,face);
+    function cylinder(cx, cy, cz, r, h, col, met = 0.3, rough = 0.35, axis = 'z', segs = 28, matType = 0, bevel = 1.5, ao = 1) {
+      const b = Math.min(bevel, r * 0.3, h * 0.3), h0 = -h * 0.5, h1 = h * 0.5;
+      lathe(cx, cy, cz, [
+        [0, h0, 0, -1, col, met, rough, ao * 0.85, matType],
+        [r - b, h0, 0, -1, col, met, rough, ao * 0.9, matType],
+        [r, h0 + b, 1, 0, col, met, rough, ao * 0.95, matType],
+        [r, h1 - b, 1, 0, col, met, rough, ao, matType],
+        [r - b, h1, 0, 1, col, met, rough, ao, matType],
+        [0, h1, 0, 1, col, met, rough, ao, matType]
+      ], segs, axis, 1);
     }
-    function ring(x,y,z,R,r,c,shine=.52,steps=100,sides=8) {
-      const profile=[];
-      for(let i=0;i<=sides;i++) {
-        let a=i*TAU/sides;
-        profile.push([R+cos(a)*r,z+sin(a)*r,cos(a),sin(a),c,shine]);
+    function torusZ(cx, cy, cz, R, r, col, met = 0.55, rough = 0.28, segs = 56, sides = 8, matType = 0, ao = 1) {
+      const prof = [];
+      for (let i = 0; i <= sides; i++) {
+        const a = (i / sides) * TAU;
+        prof.push([R + Math.cos(a)*r, Math.sin(a)*r, Math.cos(a), Math.sin(a), col, met, rough, ao, matType]);
       }
-      lathe(x,y,profile,steps);
+      lathe(cx, cy, cz, prof, segs, 'z', 1);
     }
-    function rod(x,y,z,X,Y,Z,r,c,shine=.44,n=8) {
-      const [u,v,w]=unit(X-x,Y-y,Z-z);
-      const [a,b,f]=Math.abs(w)>.99?[1,0,0]:unit(-v,u,0);
-      const l=v*f-w*b,m=w*a-u*f,o=u*b-v*a;
-      grid(n,1,(i,j,t)=>{
-        let A=cos(t*TAU),B=sin(t*TAU);
-        let nx=a*A+l*B,ny=b*A+m*B,nz=f*A+o*B;
-        point((j?X:x)+nx*r,(j?Y:y)+ny*r,(j?Z:z)+nz*r,nx,ny,nz,c,shine);
+    function tube(points, radius, col, met = 0.65, rough = 0.25, sides = 8, matType = 0, ao = 1) {
+      if (points.length < 2) return;
+      const frames = [];
+      let prevN = null;
+      for (let i = 0; i < points.length; i++) {
+        const p0 = points[Math.max(0, i - 1)], p1 = points[Math.min(points.length - 1, i + 1)];
+        const T = v3norm(p1[0]-p0[0], p1[1]-p0[1], p1[2]-p0[2]);
+        let N;
+        if (!prevN) {
+          N = v3norm(...v3cross(Math.abs(T[1]) > 0.92 ? [1, 0, 0] : [0, 1, 0], T));
+        } else {
+          const d = prevN[0]*T[0] + prevN[1]*T[1] + prevN[2]*T[2];
+          N = v3norm(prevN[0] - d*T[0], prevN[1] - d*T[1], prevN[2] - d*T[2]);
+        }
+        frames.push({ p: points[i], N, B: v3norm(...v3cross(T, N)) });
+        prevN = N;
+      }
+      addGrid(sides, frames.length - 1, (i, j, tu, tv) => {
+        const f = frames[j], a = tu * TAU, ca = Math.cos(a), sa = Math.sin(a);
+        const nx = f.N[0]*ca + f.B[0]*sa, ny = f.N[1]*ca + f.B[1]*sa, nz = f.N[2]*ca + f.B[2]*sa;
+        addV(f.p[0]+nx*radius, f.p[1]+ny*radius, f.p[2]+nz*radius, nx, ny, nz, tu, tv * 4, col, met, rough, ao, matType);
       });
+    }
+    function bolt(x, y, z, r = 5, faceZ = 1) {
+      lathe(x, y, z, [
+        [r*1.15, 0, 1, 0, [0.68,0.72,0.77], 0.65, 0.35, 0.75, 0],
+        [r*1.15, 1.2, 0.7, 0.7, [0.68,0.72,0.77], 0.75, 0.28, 0.9, 0],
+        [r*0.85, 2.5, 0.2, 0.98, [0.80,0.84,0.89], 0.88, 0.22, 1.0, 0],
+        [r*0.45, 2.5, 0, 1, [0.16,0.19,0.23], 0.2, 0.6, 0.5, 0],
+        [0, 1.4, 0, 1, [0.16,0.19,0.23], 0.2, 0.6, 0.4, 0]
+      ], 10, 'z', faceZ);
+    }
+    function louverSlats(cx, cy, cz, width, height, count, depth, tiltRad, col, met, rough) {
+      const step = height / Math.max(1, count), thick = Math.max(2.2, step * 0.24);
+      const ct = Math.cos(tiltRad), st = Math.sin(tiltRad), hw = width * 0.5, hd = depth * 0.5, ht = thick * 0.5;
+      const corners = [[-hd,-ht],[hd,-ht],[hd,ht],[-hd,ht]].map(([dz,dy]) => [dz*ct-dy*st, dz*st+dy*ct]);
+      const norms = [[0,-1],[1,0],[0,1],[-1,0]].map(([nz,ny]) => [nz*ct-ny*st, nz*st+ny*ct]);
+      for (let k = 0; k < count; k++) {
+        const y0 = cy - height * 0.5 + (k + 0.5) * step;
+        for (let f = 0; f < 4; f++) {
+          const c0 = corners[f], c1 = corners[(f + 1) % 4], nn = norms[f];
+          const b = verts.length / STRIDE, ao = f === 0 ? 0.58 : f === 2 ? 1.0 : 0.88;
+          addV(cx - hw, y0 + c0[1], cz + c0[0], 0, nn[1], nn[0], 0, 0, col, met, rough, ao, 0);
+          addV(cx + hw, y0 + c0[1], cz + c0[0], 0, nn[1], nn[0], 1, 0, col, met, rough, ao, 0);
+          addV(cx + hw, y0 + c1[1], cz + c1[0], 0, nn[1], nn[0], 1, 1, col, met, rough, ao, 0);
+          addV(cx - hw, y0 + c1[1], cz + c1[0], 0, nn[1], nn[0], 0, 1, col, met, rough, ao, 0);
+          idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
+        }
+      }
+    }
+    function brassWaterPort(x, y, z, dirZ, ringColor) {
+      const brass = [0.76,0.56,0.26], bright = [0.85,0.67,0.36], rubber = [0.13,0.15,0.18], dark = [0.05,0.06,0.08];
+      lathe(x, y, z, [
+        [32,0,1,0,rubber,0.06,0.72,0.8,6], [31,6,0.7,0.7,rubber,0.06,0.72,0.95,6],
+        [26,7,0,1,ringColor,0.12,0.35,1.0,0], [24,10,0.8,0.6,ringColor,0.12,0.35,1.0,0],
+        [20,10,0,1,brass,0.85,0.26,0.9,8]
+      ], 20, 'z', dirZ);
+      lathe(x, y, z + 10 * dirZ, [
+        [24,0,1,0,brass,0.88,0.26,0.9,8], [24,18,1,0,bright,0.9,0.22,1.0,8], [20,21,0.5,0.86,bright,0.9,0.22,1.0,8]
+      ], 6, 'z', dirZ);
+      lathe(x, y, z + 30 * dirZ, [
+        [17,0,1,0,bright,0.88,0.24,0.95,8], [17,14,1,0,bright,0.88,0.24,1.0,8],
+        [14,15,0,1,brass,0.85,0.3,0.9,8], [13,14,-1,0,dark,0.1,0.8,0.3,6], [0,12,0,1,dark,0.1,0.8,0.25,6]
+      ], 18, 'z', dirZ);
+    }
+    function addImpeller(bladeCount, innerR, outerR, bladeCol, hubCol, capCol) {
+      for (let b = 0; b < bladeCount; b++) {
+        const baseAng = (b / bladeCount) * TAU;
+        const sample = (u, v, side) => {
+          const r = lerp(innerR, outerR, u) - 16 * Math.pow(Math.abs(v * 2 - 1), 3) * Math.pow(u, 3.2);
+          const sweep = baseAng + 0.55 * u - 0.92 * u * u;
+          const chord = 0.92 * (0.72 + 0.34 * Math.sin(PI * u) - 0.32 * Math.pow(u, 5));
+          const ang = sweep + (v - 0.46) * chord;
+          const camber = 7.5 * Math.sin(PI * v) * (0.65 + 0.35 * u);
+          const twist = lerp(24, 15, u) * (v - 0.5);
+          const thick = 3.8 * Math.sin(PI * v) * (1.0 - 0.55 * u) * side;
+          return [Math.cos(ang) * r, Math.sin(ang) * r, twist + camber + thick];
+        };
+        for (const side of [1, -1]) {
+          addGrid(12, 8, (i, j, u, v) => {
+            const p = sample(u, v, side);
+            const du = v3sub(sample(Math.min(1, u + 0.01), v, side), p);
+            const dv = v3sub(sample(u, Math.min(1, v + 0.01), side), p);
+            let nn = v3norm(...v3cross(du, dv));
+            if (side < 0) nn = [-nn[0], -nn[1], -nn[2]];
+            addV(p[0], p[1], p[2], nn[0], nn[1], nn[2], u, v, bladeCol, 0.22, 0.34, 0.65 + 0.35 * u, 0);
+          });
+        }
+      }
+      lathe(0, 0, -12, [
+        [innerR + 10, 0, 1, 0, hubCol, 0.35, 0.36, 0.72, 0],
+        [innerR + 8, 20, 0.95, 0.3, hubCol, 0.38, 0.32, 0.92, 0],
+        [innerR - 4, 29, 0.5, 0.86, hubCol, 0.42, 0.28, 1.0, 0],
+        [innerR - 14, 32, 0.15, 0.98, capCol, 0.82, 0.22, 1.0, 1],
+        [0, 33, 0, 1, capCol, 0.85, 0.20, 1.0, 1]
+      ], 32, 'z', 1);
     }
     function finish() {
-      const geometry={v:Float32Array.from(vertices),t:Uint32Array.from(indices)};
-      geometry.buf=new Float32Array(geometry.v.length/10*6);
-      return geometry;
-    }
-    return {point,grid,box,lathe,ring,button,rod,finish};
-  }
-  function renderEngine(canvas) {
-    const layer=document.createElement('canvas');
-    const ctx=layer.getContext('2d',{alpha:true,willReadFrequently:true});
-    const output=canvas.getContext('2d',{alpha:true,willReadFrequently:true});
-    let width,height,focal,scale,xc,yc,sY,cY,sP,cP,depth,baseZ,baseColor,frame,pixels;
-    let savedView=null, area=[0,0,0,0],heat=0;
-    const distance=4300;
-    const {housing,rotor,fx,fy,meter}=buildUnit();
-    for (const surface of [layer,canvas]) {
-      surface.addEventListener('contextlost', () => {
-        document.title = 'pump-lost';
-      });
-      surface.addEventListener('contextrestored', () => {
-        savedView = null;
-        schedule();
-      });
-    }
-    function project(x,y,z) {
-      const t=x*sY+z*cY, k=focal/(distance-y*sP-t*cP);
-      return [xc+(x*cY-z*sY)*k,yc+(t*sP-y*cP)*k];
-    }
-    function shadeAndDraw(geo,angle=0,moving=false) {
-      const {v,t,buf:p}=geo,ca=cos(angle),sa=sin(angle);
-      for(let i=0,k=0;i<v.length;i+=10,k+=6) {
-        let x=v[i], y=v[i+1], z=v[i+2], a=v[i+3],b=v[i+4],c=v[i+5];
-        if(moving) {
-          let u=x*ca-y*sa,w=a*ca-b*sa;
-          y=fy+x*sa+y*ca;x=fx+u;b=a*sa+b*ca;a=w;
-        }
-        let f=x*sY+z*cY, d=y*sP+f*cP, q=focal/(distance-d);
-        p[k]=xc+(x*cY-z*sY)*q;p[k+1]=yc+(f*sP-y*cP)*q;p[k+2]=q;
-        const right=a*cY-c*sY, forward=a*sY+c*cY;
-        const key=-.48*right+.75*b+.46*forward;
-        const half=-.32*right+.546*b+.772*forward;
-        const edge=.89*right+.43*b+.14*forward;
-        const side=.32*right+.93*b-.17*forward;
-        const sky=.5+.5*b;
-        const soft=clamp(.5+key*2.65);
-        const top=clamp(y/560+.52);
-        const incidence=clamp((b*sP+forward*cP));
-        let diff=.365+.21*sky+.43*Math.max(0,key)+.055*soft+.10*Math.max(0,edge)+.115*top;
-        if(b>.8&&y>245)diff-=.065*(b-.8)*5+.048*(x/1018+.5);
-        let spec=v[i+9]*(12+100*Math.pow(Math.max(0,half),16)+
-          132*Math.pow(Math.max(0,edge),26)+84*Math.pow(Math.max(0,side),24)+
-          58*Math.pow(1-incidence,4)+14*top+Math.max(0,forward)*12);
-        let bounce=.64*heat*(1-top)*clamp((v[i+6]+25)/175);
-        if(v[i+9]<0) {diff=1;spec=bounce=0}
-        p[k+3]=clamp(v[i+6]*diff+spec+14*bounce,0,255);
-        p[k+4]=clamp(v[i+7]*diff+spec*1.02+2*bounce,0,255);
-        p[k+5]=clamp(v[i+8]*diff+spec*1.07-11*bounce,0,255);
+      // 统一保证所有三角面绕序与平滑外法线同向，且全部索引兼容 16-bit WebGL1
+      for (let i = 0; i < idx.length; i += 3) {
+        const o0 = idx[i]*STRIDE, o1 = idx[i+1]*STRIDE, o2 = idx[i+2]*STRIDE;
+        const ax = verts[o1]-verts[o0], ay = verts[o1+1]-verts[o0+1], az = verts[o1+2]-verts[o0+2];
+        const bx = verts[o2]-verts[o0], by = verts[o2+1]-verts[o0+1], bz = verts[o2+2]-verts[o0+2];
+        const cx = ay*bz-az*by, cy = az*bx-ax*bz, cz = ax*by-ay*bx;
+        const nx = verts[o0+3]+verts[o1+3]+verts[o2+3], ny = verts[o0+4]+verts[o1+4]+verts[o2+4], nz = verts[o0+5]+verts[o1+5]+verts[o2+5];
+        if (cx*nx + cy*ny + cz*nz < 0) { const t = idx[i+1]; idx[i+1] = idx[i+2]; idx[i+2] = t; }
       }
-      for(let i=0;i<t.length;i+=3) {
-        const a=t[i]*6,b=t[i+1]*6,c=t[i+2]*6;
-        const ax=p[a],ay=p[a+1],bx=p[b],by=p[b+1],cx=p[c],cy=p[c+1];
-        let x0=Math.max(0,Math.ceil(Math.min(ax,bx,cx))),x1=Math.min(width-1,Math.floor(Math.max(ax,bx,cx)));
-        let y0=Math.max(0,Math.ceil(Math.min(ay,by,cy))),y1=Math.min(height-1,Math.floor(Math.max(ay,by,cy)));
-        if(x0>x1 || y0>y1)continue;
-        const dx1=bx-ax,dy1=by-ay,dx2=cx-ax,dy2=cy-ay,det=dx1*dy2-dx2*dy1;
-        if(Math.abs(det)<.00001)continue;
-        const ux=dy2/det,uy=-dx2/det,vx=-dy1/det,vy=dx1/det;
-        const z0=p[a+2],dz1=p[b+2]-z0,dz2=p[c+2]-z0;
-        const r=p[a+3],g=p[a+4],bl=p[a+5];
-        const dr1=p[b+3]-r,dg1=p[b+4]-g,db1=p[b+5]-bl,dr2=p[c+3]-r,dg2=p[c+4]-g,db2=p[c+5]-bl;
-        for(let y=y0;y<=y1;y++) {
-          let u=(x0-ax)*ux+(y-ay)*uy,vv=(x0-ax)*vx+(y-ay)*vy,addr=y*width+x0;
-          for(let x=x0;x<=x1;x++,addr++,u+=ux,vv+=vx) {
-            if(u<-.00001 || vv<-.00001 || u+vv>1.00001) continue;
-            const d=z0+u*dz1+vv*dz2;
-            if(d<=depth[addr]) continue;
-            depth[addr]=d;
-            pixels[addr]=0xff000000 | ((bl+db1*u+db2*vv)<<16) | ((g+dg1*u+dg2*vv)<<8) | (r+dr1*u+dr2*vv);
+      return { verts: new Float32Array(verts), indices: new Uint16Array(idx) };
+    }
+    return { roundedBox, texturedQuad, lathe, cylinder, torusZ, tube, bolt, louverSlats, brassWaterPort, addImpeller, finish };
+  }
+
+  // 构建方案一：珍珠旗舰 · 极简弧面单风机（以毫米建模，自动居中归一）
+  function buildNordicUnit() {
+    const solid = createMeshBuilder(), shell = createMeshBuilder();
+    const internals = createMeshBuilder(), glow = createMeshBuilder(), fanB = createMeshBuilder();
+    const C = {
+      pearlWhite: [0.95, 0.96, 0.98], warmWhite: [0.97, 0.97, 0.96],
+      silverTrim: [0.80, 0.84, 0.89], champagne: [0.83, 0.80, 0.75],
+      titaniumDark: [0.22, 0.25, 0.30], obsidian: [0.14, 0.16, 0.20],
+      anthracite: [0.28, 0.32, 0.38], steelBase: [0.46, 0.50, 0.56],
+      darkCavity: [0.05, 0.07, 0.10], rubber: [0.11, 0.12, 0.15],
+      finBlue: [0.20, 0.38, 0.54], copper: [0.80, 0.44, 0.25], brass: [0.78, 0.60, 0.28],
+      redRing: [0.84, 0.24, 0.18], blueRing: [0.16, 0.50, 0.86],
+      bladeDark: [0.22, 0.26, 0.33], screenBlack: [0.04, 0.05, 0.08], glowWhite: [1, 1, 1]
+    };
+    const fx = -178, fy = 2;
+
+    // 重型双钢底座与四组橡胶减振垫
+    for (const bx of [-342, 342]) {
+      solid.roundedBox(bx, -296, 0, 96, 36, 336, 5, C.steelBase, 0.62, 0.36, 1);
+      solid.roundedBox(bx, -316, 0, 132, 10, 374, 3, C.silverTrim, 0.72, 0.30, 1);
+      for (const bz of [-130, 130]) {
+        solid.roundedBox(bx, -330, bz, 104, 22, 104, 6, C.rubber, 0.05, 0.78, 6);
+        solid.roundedBox(bx, -339, bz, 108, 6, 108, 2, C.obsidian, 0.05, 0.85, 6);
+      }
+    }
+    solid.roundedBox(0, -270, 0, 968, 26, 356, 8, C.anthracite, 0.45, 0.42, 0);
+    solid.cylinder(-180, -288, -60, 14, 24, C.rubber, 0.08, 0.7, 'y', 14, 6);
+
+    // 可透视珍珠白弧面外壳（风口四周真实留空，不遮挡深邃风腔）
+    const splitX = 112;
+    shell.roundedBox(0, 0, -24, 976, 514, 308, 18, C.pearlWhite, 0.06, 0.24, 0);
+    shell.roundedBox(0, 268, 0, 998, 28, 376, 12, C.warmWhite, 0.06, 0.22, 0);
+    solid.roundedBox(0, 250, 0, 992, 7, 370, 2, C.champagne, 0.78, 0.24, 1);
+    shell.roundedBox(-444, 0, 174, 88, 502, 24, 10, C.warmWhite, 0.05, 0.23, 0);
+    shell.roundedBox(82, 0, 174, 62, 502, 24, 8, C.warmWhite, 0.05, 0.23, 0);
+    shell.roundedBox(-178, 224, 174, 580, 56, 24, 8, C.warmWhite, 0.05, 0.23, 0);
+    shell.roundedBox(-178, -224, 174, 580, 56, 24, 8, C.warmWhite, 0.05, 0.23, 0);
+    shell.lathe(fx, fy, 174, [
+      [222, 10, -0.5, 0.86, C.warmWhite, 0.05, 0.23, 0.95, 0],
+      [246, 11.5, 0, 1, C.warmWhite, 0.05, 0.23, 1.0, 0]
+    ], 56, 'z', 1);
+    for (const cx2 of [-388, 32]) for (const cy2 of [-182, 182]) {
+      shell.roundedBox(cx2, cy2, 174, 110, 96, 22, 6, C.warmWhite, 0.05, 0.23, 0);
+    }
+    shell.roundedBox((splitX + 488) / 2, 0, 175, 484 - splitX, 502, 24, 12, C.pearlWhite, 0.05, 0.24, 0);
+    solid.roundedBox(splitX, 0, 185, 4.5, 490, 6, 1.5, C.champagne, 0.82, 0.22, 1);
+    for (const sy of [-224, 224]) for (const sx of [-458, 458]) solid.bolt(sx, sy, 185, 5, 1);
+
+    // 文丘里导风喇叭口 + 深邃风腔 + 电机十字支架
+    solid.lathe(fx, fy, 146, [
+      [0,0,0,1,C.darkCavity,0.04,0.92,0.18,6], [208,0,0,1,C.darkCavity,0.04,0.88,0.25,6],
+      [214,18,-0.98,0.2,C.obsidian,0.30,0.48,0.52,0], [218,40,-0.92,0.38,C.titaniumDark,0.42,0.36,0.78,0],
+      [226,62,-0.45,0.89,C.anthracite,0.50,0.32,0.92,0], [232,66,0,1,C.silverTrim,0.82,0.22,1.0,1],
+      [242,64,0.4,0.92,C.warmWhite,0.08,0.24,1.0,0], [256,42,0.85,0.52,C.pearlWhite,0.06,0.24,0.95,0],
+      [264,38,0,1,C.pearlWhite,0.06,0.24,0.92,0]
+    ], 64, 'z', 1);
+    for (let a = 0; a < TAU; a += TAU / 4) {
+      solid.tube([[fx, fy, 152], [fx + Math.cos(a)*208, fy + Math.sin(a)*208, 152]], 6.5, C.obsidian, 0.4, 0.45, 6, 0);
+    }
+
+    // 16 辐阿基米德微旋格栅 + 9 圈细环 + 中心香槟银徽标盘
+    solid.torusZ(fx, fy, 212, 228, 4.6, C.silverTrim, 0.82, 0.22, 64, 8, 1);
+    for (let r = 56; r <= 212; r += 19) {
+      solid.torusZ(fx, fy, 232 - (r - 56)*0.095, r, 1.85, C.silverTrim, 0.76, 0.25, 48, 6, 1);
+    }
+    for (let s = 0; s < 16; s++) {
+      const a0 = (s / 16) * TAU, pts = [];
+      for (let k = 0; k <= 6; k++) {
+        const t = k / 6, r = lerp(42, 228, t), a = a0 + t * 0.22;
+        pts.push([fx + Math.cos(a)*r, fy + Math.sin(a)*r, lerp(234, 212, t*t)]);
+      }
+      solid.tube(pts, 2.0, C.silverTrim, 0.78, 0.24, 6, 1);
+    }
+    for (let j = 0; j < 4; j++) {
+      const a = j * PI * 0.5 + PI * 0.25;
+      solid.cylinder(fx + Math.cos(a)*230, fy + Math.sin(a)*230, 211, 10, 7, C.anthracite, 0.6, 0.3, 'z', 12, 0);
+      solid.bolt(fx + Math.cos(a)*230, fy + Math.sin(a)*230, 214, 4.5, 1);
+    }
+    solid.lathe(fx, fy, 224, [
+      [46,0,1,0,C.anthracite,0.5,0.32,0.75,0], [44,10,0.5,0.86,C.silverTrim,0.85,0.22,1.0,1],
+      [38,13,0,1,C.titaniumDark,0.4,0.25,0.95,0], [0,13.5,0,1,C.titaniumDark,0.4,0.25,0.95,0]
+    ], 36, 'z', 1);
+    solid.torusZ(fx, fy, 237.5, 33, 1.6, C.champagne, 0.88, 0.18, 36, 6, 1);
+    glow.torusZ(fx, fy, 238, 22, 1.5, C.glowWhite, 0, 0.1, 32, 6, 5);
+
+    // 右侧悬浮黑晶玻璃液晶屏 + 状态微光条 + 激光能效铭牌 + 7 片斜百叶
+    const sx = 300, sy = 112;
+    solid.roundedBox(sx, sy, 189, 232, 118, 10, 10, C.silverTrim, 0.82, 0.22, 1);
+    solid.roundedBox(sx, sy, 193, 222, 108, 8, 8, C.screenBlack, 0.12, 0.08, 0);
+    solid.texturedQuad(sx, sy, 197.6, 212, 98, 'z', 1, [1, 1, 1], 0.08, 0.06, 3);
+    glow.roundedBox(sx, sy - 66, 191, 96, 4.5, 3, 2, C.glowWhite, 0, 0.1, 5);
+
+    solid.roundedBox(sx, -16, 187.5, 194, 96, 3, 4, C.silverTrim, 0.4, 0.35, 0);
+    solid.texturedQuad(sx, -16, 189.4, 188, 90, 'z', 1, [1, 1, 1], 0.15, 0.32, 4);
+
+    solid.roundedBox(sx, -152, 184, 210, 118, 8, 8, C.darkCavity, 0.1, 0.7, 6);
+    solid.louverSlats(sx, -152, 188, 194, 102, 7, 14, 0.42, C.pearlWhite, 0.08, 0.28);
+
+    // 侧面与背面高密亲水蓝铝翅片 + 检修扣手 + 黄铜进出水活接接头
+    solid.roundedBox(-490, 0, -14, 8, 434, 266, 3, C.darkCavity, 0.1, 0.8, 6);
+    solid.texturedQuad(-494.5, 0, -14, 258, 424, 'x', -1, C.finBlue, 0.62, 0.34, 2);
+    for (let gy = -165; gy <= 165; gy += 55) solid.roundedBox(-497, gy, -14, 6, 7, 268, 2, C.silverTrim, 0.72, 0.28, 1);
+
+    shell.roundedBox(491, -4, 72, 10, 438, 152, 6, C.pearlWhite, 0.06, 0.25, 0);
+    solid.roundedBox(496, 112, 72, 8, 42, 88, 4, C.anthracite, 0.35, 0.45, 0);
+    solid.roundedBox(498, 109, 72, 6, 22, 68, 2, C.darkCavity, 0.1, 0.8, 6);
+    solid.roundedBox(490, 0, -82, 8, 430, 128, 3, C.darkCavity, 0.1, 0.8, 6);
+    solid.texturedQuad(494.5, 0, -82, 120, 420, 'x', 1, C.finBlue, 0.62, 0.34, 2);
+
+    solid.roundedBox(-84, 0, -176, 742, 444, 10, 4, C.darkCavity, 0.1, 0.8, 6);
+    solid.texturedQuad(-84, 0, -181.5, 730, 434, 'z', -1, C.finBlue, 0.65, 0.34, 2);
+    for (let gx = -420; gx <= 250; gx += 168) solid.roundedBox(gx, 0, -187, 10, 448, 8, 2, C.silverTrim, 0.75, 0.28, 1);
+    shell.roundedBox(386, 0, -176, 174, 464, 14, 6, C.warmWhite, 0.06, 0.25, 0);
+    solid.brassWaterPort(386, 86, -183, -1, C.redRing);
+    solid.brassWaterPort(386, -108, -183, -1, C.blueRing);
+    solid.cylinder(386, -196, -188, 12, 22, C.rubber, 0.06, 0.7, 'z', 14, 6);
+    for (const sy2 of [-210, 210]) for (const sx2 of [318, 454]) solid.bolt(sx2, sy2, -184, 4.8, -1);
+
+    // 五叶仿生航空镰刀风轮
+    fanB.addImpeller(5, 44, 204, C.bladeDark, C.anthracite, C.silverTrim);
+
+    // 内部透视核心机械：双转子压缩机、气液分离器、四通换向阀、紫铜管路与电控 PCB
+    const compX = 220, compY = -65, compZ = 5;
+    const compBlack = [0.13,0.15,0.19], compCap = [0.22,0.25,0.30];
+    internals.lathe(compX, compY - 125, compZ, [
+      [0,0,0,-1,compBlack,0.45,0.34,0.6,8], [78,0,0.7,-0.7,compBlack,0.48,0.32,0.75,8],
+      [86,22,1,0,compBlack,0.52,0.30,0.9,8], [86,200,1,0,compBlack,0.52,0.30,0.95,8],
+      [74,232,0.6,0.8,compCap,0.55,0.26,1.0,8], [38,250,0.2,0.98,compCap,0.6,0.25,1.0,8], [0,252,0,1,compCap,0.6,0.25,1.0,8]
+    ], 24, 'y', 1);
+    for (const a of [0, TAU/3, TAU*2/3]) internals.cylinder(compX + Math.cos(a)*84, compY - 134, compZ + Math.sin(a)*84, 16, 20, C.rubber, 0.05, 0.75, 'y', 12, 6);
+    internals.lathe(compX - 102, compY - 88, compZ + 38, [
+      [0,0,0,-1,compBlack,0.45,0.32,0.7,8], [34,8,1,0,compBlack,0.5,0.3,0.9,8],
+      [34,155,1,0,compBlack,0.5,0.3,0.95,8], [20,174,0.4,0.9,compCap,0.55,0.26,1.0,8], [0,176,0,1,compCap,0.55,0.26,1.0,8]
+    ], 18, 'y', 1);
+    internals.cylinder(compX - 62, compY + 140, compZ - 35, 18, 92, C.brass, 0.88, 0.24, 'z', 14, 8);
+    internals.tube([[compX,compY+125,compZ],[compX,compY+172,compZ-8],[compX-30,compY+188,compZ-26],[compX-62,compY+168,compZ-35],[compX-62,compY+140,compZ-35]], 8.5, C.copper, 0.90, 0.22, 8, 8);
+    internals.tube([[compX-102,compY+84,compZ+38],[compX-102,compY+135,compZ+22],[compX-140,compY+150,compZ-40],[compX-240,compY+140,compZ-110]], 9.5, C.copper, 0.90, 0.22, 8, 8);
+    for (let row = -3; row <= 3; row++) {
+      const ry = row * 48;
+      internals.tube([[-420,ry,-125],[-442,ry,-125],[-452,ry+11,-125],[-442,ry+22,-125],[-420,ry+22,-125]], 5.5, C.copper, 0.92, 0.22, 7, 8);
+    }
+    internals.roundedBox(compX - 20, 162, compZ + 25, 220, 64, 175, 6, [0.70,0.74,0.79], 0.55, 0.36, 1, 0.95);
+    internals.roundedBox(compX - 20, 196, compZ + 25, 192, 8, 148, 2, [0.10,0.36,0.24], 0.15, 0.42, 0, 1);
+    for (let k = -2; k <= 2; k++) internals.cylinder(compX - 60 + k*24, 212, compZ + 45, 9, 24, [0.12,0.24,0.52], 0.35, 0.28, 'y', 10, 0);
+    internals.roundedBox(82, 0, 0, 8, 420, 310, 2, [0.64,0.69,0.74], 0.65, 0.38, 1, 0.85);
+
+    const solidM = solid.finish(), shellM = shell.finish(), intM = internals.finish(), glowM = glow.finish(), fanM = fanB.finish();
+    let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+    for (const m of [solidM, shellM]) {
+      const v = m.verts;
+      for (let i = 0; i < v.length; i += STRIDE) {
+        if (v[i] < minX) minX = v[i]; if (v[i] > maxX) maxX = v[i];
+        if (v[i+1] < minY) minY = v[i+1]; if (v[i+1] > maxY) maxY = v[i+1];
+        if (v[i+2] < minZ) minZ = v[i+2]; if (v[i+2] > maxZ) maxZ = v[i+2];
+      }
+    }
+    const cx = (minX + maxX)*0.5, cy = (minY + maxY)*0.5, cz = (minZ + maxZ)*0.5;
+    const normScale = 2.05 / Math.max(maxX - minX, (maxY - minY)*1.15, maxZ - minZ);
+    const shadowB = createMeshBuilder();
+    shadowB.texturedQuad(cx, minY - 2, cz, (maxX - minX)*1.44, Math.max((maxZ - minZ)*2.3, (maxX - minX)*0.84), 'y', 1, [0,0,0], 0, 1, 9);
+    return {
+      solid: solidM, shell: shellM, internals: intM, glow: glowM, fan: fanM, shadow: shadowB.finish(),
+      center: [cx, cy, cz], bounds: { minX, maxX, minY, maxY, minZ, maxZ },
+      normScale, fx, fy, fz: 186
+    };
+  }
+
+  // 动态智能屏幕与静态国家一级能效铭牌贴图
+  const screenCanvas = document.createElement('canvas');
+  screenCanvas.width = 512; screenCanvas.height = 256;
+  const screenCtx = screenCanvas.getContext('2d');
+
+  function roundRectPath(ctx, x, y, w, h, r) {
+    const rad = Math.min(r, w*0.5, h*0.5);
+    ctx.beginPath();
+    ctx.moveTo(x + rad, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rad);
+    ctx.arcTo(x + w, y + h, x, y + h, rad);
+    ctx.arcTo(x, y + h, x, y, rad);
+    ctx.arcTo(x, y, x + w, y, rad);
+    ctx.closePath();
+  }
+
+  function redrawScreen(st) {
+    const ctx = screenCtx, W = 512, H = 256;
+    ctx.clearRect(0, 0, W, H);
+    const bg = ctx.createLinearGradient(0, 0, W, H);
+    bg.addColorStop(0, '#070B12'); bg.addColorStop(1, '#0F1724');
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = 'rgba(255,255,255,0.08)'; ctx.lineWidth = 3; ctx.strokeRect(8, 8, W - 16, H - 16);
+
+    const powered = st.mode !== 0 || st.defrost;
+    if (!powered) {
+      ctx.strokeStyle = 'rgba(148,163,184,0.40)'; ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.arc(W/2, H/2 - 10, 26, -0.9, TAU - 2.24); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(W/2, H/2 - 44); ctx.lineTo(W/2, H/2 - 14); ctx.stroke();
+      ctx.fillStyle = 'rgba(148,163,184,0.56)';
+      ctx.font = '600 22px system-ui, sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText('待机 · 息屏监测', W/2, H/2 + 50);
+      return;
+    }
+
+    const isDefrost = st.defrost, isHeat = st.mode > 0;
+    const accent = isDefrost ? '#7DD3FC' : isHeat ? '#FF9F43' : '#38BDF8';
+    const accentSoft = isDefrost ? 'rgba(125,211,252,0.18)' : isHeat ? 'rgba(255,159,67,0.18)' : 'rgba(56,189,248,0.18)';
+
+    const halo = ctx.createRadialGradient(170, 124, 10, 170, 124, 175);
+    halo.addColorStop(0, accentSoft); halo.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = halo; ctx.fillRect(0, 0, W, H);
+
+    ctx.fillStyle = accentSoft; roundRectPath(ctx, 24, 22, 134, 38, 19); ctx.fill();
+    ctx.strokeStyle = accent; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = accent; ctx.font = '700 21px system-ui, sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText(isDefrost ? '智能除霜' : isHeat ? '制热运行' : '制冷运行', 91, 48);
+
+    ctx.fillStyle = st.running ? '#34D399' : '#94A3B8';
+    ctx.beginPath(); ctx.arc(W - 44, 41, 8, 0, TAU); ctx.fill();
+    ctx.fillStyle = 'rgba(226,232,240,0.82)'; ctx.font = '600 18px system-ui, sans-serif'; ctx.textAlign = 'right';
+    ctx.fillText(st.running ? '在线 · 变频' : '在线 · 待机', W - 64, 48);
+
+    const targetText = st.target != null ? String(st.target) : '--';
+    ctx.fillStyle = '#F8FAFC'; ctx.font = '700 106px ui-monospace, SFMono-Regular, monospace'; ctx.textAlign = 'left';
+    ctx.fillText(targetText, 28, 172);
+    ctx.fillStyle = accent; ctx.font = '600 44px system-ui, sans-serif';
+    ctx.fillText('℃', 172, 126);
+    ctx.fillStyle = 'rgba(148,163,184,0.85)'; ctx.font = '500 20px system-ui, sans-serif';
+    ctx.fillText('目标水温', 174, 168);
+
+    // 频率负荷柱状条（直接反映主机真实上报频率，不推算转速）
+    const hasFreq = st.freq != null && Number.isFinite(st.freq);
+    const freqVal = hasFreq ? clamp(st.freq, 0, 90) : (st.running ? 45 : 0);
+    const activeBars = Math.round((freqVal / 90) * 10);
+    for (let i = 0; i < 10; i++) {
+      const bh = 16 + i * 6.5;
+      ctx.fillStyle = i < activeBars ? accent : 'rgba(148,163,184,0.22)';
+      roundRectPath(ctx, 310 + i * 17, 156 - bh, 11, bh, 4);
+      ctx.fill();
+    }
+    ctx.fillStyle = 'rgba(226,232,240,0.9)'; ctx.font = '600 22px ui-monospace, monospace'; ctx.textAlign = 'right';
+    ctx.fillText(hasFreq ? `${Math.round(st.freq)} Hz` : (st.running ? '运行中' : '0 Hz'), W - 30, 194);
+
+    ctx.strokeStyle = 'rgba(255,255,255,0.10)'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(26, 206); ctx.lineTo(W - 26, 206); ctx.stroke();
+
+    const parts = [];
+    if (st.water != null && Number.isFinite(st.water)) parts.push(`回水 ${st.water.toFixed(1)}℃`);
+    if (st.tank != null && Number.isFinite(st.tank)) parts.push(`水箱 ${st.tank.toFixed(1)}℃`);
+    ctx.fillStyle = 'rgba(148,163,184,0.92)'; ctx.font = '500 20px system-ui, sans-serif'; ctx.textAlign = 'left';
+    ctx.fillText(parts.length ? parts.join('   ·   ') : '全直流变频空气源热泵', 28, 236);
+  }
+
+  const labelCanvas = document.createElement('canvas');
+  labelCanvas.width = 512; labelCanvas.height = 256;
+  (() => {
+    const ctx = labelCanvas.getContext('2d'), W = 512, H = 256;
+    const g = ctx.createLinearGradient(0, 0, W, H);
+    g.addColorStop(0, '#E8EEF5'); g.addColorStop(0.5, '#F5F8FB'); g.addColorStop(1, '#DCE4EE');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = '#94A3B8'; ctx.lineWidth = 5; ctx.strokeRect(8, 8, W - 16, H - 16);
+    ctx.fillStyle = '#0F172A'; ctx.font = '800 26px system-ui, sans-serif'; ctx.fillText('AIR-SOURCE HEAT PUMP', 24, 52);
+    ctx.fillStyle = '#334155'; ctx.font = '600 18px system-ui, sans-serif'; ctx.fillText('全直流变频空气源热泵机组', 24, 82);
+    ctx.strokeStyle = '#CBD5E1'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(24, 98); ctx.lineTo(318, 98); ctx.stroke();
+    ctx.fillStyle = '#475569'; ctx.font = '500 16px ui-monospace, monospace';
+    ['型号: DC-INVERTER    冷媒: R32', '电源: 220V~ 50Hz     防水: IPX4', '低环温稳定运行        能效: 1级', '额定压力: 4.2 MPa    检验: 合格'].forEach((s, i) => ctx.fillText(s, 24, 128 + i*28));
+    ctx.fillStyle = '#1D4ED8'; ctx.fillRect(344, 24, 140, 146);
+    ctx.fillStyle = '#FFFFFF'; ctx.font = '700 17px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.fillText('中国能效标识', 414, 48);
+    ctx.fillStyle = '#F8FAFC'; ctx.fillRect(354, 58, 120, 102);
+    [['#15803D',48],['#65A30D',64],['#EAB308',80],['#EA580C',96],['#DC2626',110]].forEach(([c,bw],i) => { ctx.fillStyle = c; ctx.fillRect(360, 66 + i*18, bw, 12); });
+    ctx.fillStyle = '#0F172A'; ctx.font = '800 22px system-ui, sans-serif'; ctx.textAlign = 'right'; ctx.fillText('1级', 470, 84);
+    ctx.fillStyle = '#FACC15'; ctx.beginPath(); ctx.moveTo(414, 182); ctx.lineTo(446, 236); ctx.lineTo(382, 236); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = '#1E293B'; ctx.lineWidth = 3; ctx.stroke();
+    ctx.fillStyle = '#0F172A'; ctx.font = '900 28px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.fillText('!', 414, 228);
+  })();
+
+  const VS_PBR = `
+    precision highp float;
+    attribute vec3 aPos; attribute vec3 aNorm; attribute vec2 aUv; attribute vec3 aColor; attribute vec4 aMat;
+    uniform mat4 uModel; uniform mat4 uViewProj;
+    varying vec3 vWorldPos; varying vec3 vWorldNorm; varying vec2 vUv; varying vec3 vColor; varying vec4 vMat;
+    void main() {
+      vec4 wp = uModel * vec4(aPos, 1.0);
+      vWorldPos = wp.xyz;
+      vWorldNorm = normalize(mat3(uModel) * aNorm);
+      vUv = aUv; vColor = aColor; vMat = aMat;
+      gl_Position = uViewProj * wp;
+    }`;
+
+  const FS_PBR = `
+    precision highp float;
+    varying vec3 vWorldPos; varying vec3 vWorldNorm; varying vec2 vUv; varying vec3 vColor; varying vec4 vMat;
+    uniform vec3 uCamPos; uniform vec3 uAccent;
+    uniform float uPower; uniform float uDefrost; uniform float uPulse; uniform float uXrayMix;
+    uniform sampler2D uScreenTex; uniform sampler2D uLabelTex;
+    const float PI = 3.14159265359;
+
+    vec3 sampleEnv(vec3 R, float rough) {
+      float y = R.y;
+      vec3 sky = vec3(0.95, 0.98, 1.05), hor = vec3(0.68, 0.74, 0.82);
+      vec3 flr = mix(vec3(0.28, 0.31, 0.36), uAccent * 0.52 + vec3(0.22), uPower * 0.32);
+      vec3 env = y >= 0.0 ? mix(hor, sky, pow(max(y, 0.0001), 0.55)) : mix(hor * 0.72, flr, pow(max(-y, 0.0001), 0.65));
+      env += vec3(1.55, 1.54, 1.50) * pow(max(dot(R, normalize(vec3(-0.18, 0.94, 0.28))), 0.0001), mix(28.0, 2.5, rough)) * mix(1.3, 0.45, rough);
+      env += vec3(1.35, 1.32, 1.26) * pow(max(dot(R, normalize(vec3(-0.62, 0.45, 0.64))), 0.0001), mix(22.0, 2.2, rough)) * mix(1.15, 0.40, rough);
+      vec3 rimTint = mix(vec3(0.85, 0.95, 1.15), uAccent * 1.12 + vec3(0.35), uPower * 0.32);
+      env += rimTint * pow(max(dot(R, normalize(vec3(0.76, 0.36, -0.54))), 0.0001), mix(18.0, 2.5, rough)) * mix(0.95, 0.32, rough);
+      return env;
+    }
+    float distGGX(vec3 N, vec3 H, float r) { float a = r*r, a2 = a*a, nh = max(dot(N,H), 0.0), d = nh*nh*(a2-1.0)+1.0; return a2 / max(PI*d*d, 0.0001); }
+    float geomSchlick(float nv, float r) { float k = (r+1.0)*(r+1.0)/8.0; return nv / max(nv*(1.0-k)+k, 0.0001); }
+    vec3 fresnel(float ct, vec3 F0) { return F0 + (1.0 - F0) * pow(max(1.0 - clamp(ct, 0.0, 1.0), 0.0001), 5.0); }
+    vec3 aces(vec3 x) { return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14), 0.0, 1.0); }
+
+    void main() {
+      float metallic = vMat.x, roughness = clamp(vMat.y, 0.04, 0.98), ao = vMat.z, mt = vMat.w;
+      if (mt > 8.5) {
+        vec2 d = (vUv - 0.5) * 2.0;
+        float r2 = dot(d * vec2(1.12, 1.38), d * vec2(1.12, 1.38));
+        float a = clamp((exp(-r2*5.2)*0.36 + exp(-r2*2.2)*0.16) * (1.0 - smoothstep(0.62, 0.98, length(d))), 0.0, 0.46);
+        gl_FragColor = vec4(mix(vec3(0.05, 0.08, 0.13), uAccent * 0.22, uPower * 0.22), a);
+        return;
+      }
+      vec3 N = normalize(vWorldNorm), V = normalize(uCamPos - vWorldPos);
+      if (!gl_FrontFacing) N = -N;
+      vec3 albedo = pow(max(clamp(vColor, 0.0, 1.0), vec3(0.0001)), vec3(2.2));
+      vec3 emissive = vec3(0.0);
+      float clearcoat = 0.0;
+
+      if (mt < 0.5) {
+        clearcoat = (1.0 - metallic) * (1.0 - roughness) * 0.65;
+      } else if (mt < 1.5) {
+        float g = mix(sin(vWorldPos.y*260.0 + sin(vWorldPos.x*38.0)*1.4)*0.5+0.5, sin(vWorldPos.x*210.0 + vWorldPos.z*120.0)*0.5+0.5, 0.35);
+        albedo *= 0.94 + 0.12 * g;
+        roughness = clamp(roughness + (g - 0.5) * 0.09, 0.12, 0.65);
+      } else if (mt < 2.5) {
+        float ridge = smoothstep(-0.35, 0.55, sin(vUv.x * 340.0));
+        float bar = smoothstep(0.84, 0.96, abs(sin(vUv.y * 58.0)));
+        ao *= mix(0.32, 1.0, ridge);
+        albedo = mix(mix(albedo*0.72, albedo*1.18, ridge), vec3(0.62, 0.34, 0.18), bar * 0.35);
+        roughness = mix(0.58, 0.24, ridge);
+        if (uDefrost > 0.01) {
+          float frost = smoothstep(0.2, 0.9, sin(vUv.x*42.0 + vUv.y*31.0)*0.35 + 0.65) * uDefrost;
+          albedo = mix(albedo, vec3(0.84, 0.93, 1.0), frost * 0.78);
+          roughness = mix(roughness, 0.18, frost * 0.65);
+          emissive += vec3(0.08, 0.14, 0.20) * frost;
+        }
+      } else if (mt < 3.5) {
+        vec4 tex = texture2D(uScreenTex, vUv);
+        albedo = vec3(0.015, 0.02, 0.03);
+        emissive = pow(max(tex.rgb, vec3(0.0001)), vec3(2.2)) * (uPower > 0.5 ? 1.45 : 0.65);
+        roughness = 0.05; clearcoat = 1.0;
+      } else if (mt < 4.5) {
+        albedo = pow(max(texture2D(uLabelTex, vUv).rgb, vec3(0.0001)), vec3(2.2));
+        roughness = 0.30; clearcoat = 0.35;
+      } else if (mt < 5.5) {
+        vec3 gc = mix(vec3(0.45, 0.55, 0.70), uAccent, uPower);
+        emissive = gc * mix(0.28, 1.80 + 0.42 * uPulse, uPower);
+        albedo = gc * 0.3; roughness = 0.15;
+      } else if (mt < 6.5) {
+        albedo *= 0.92 + 0.14 * fract(sin(dot(floor(vWorldPos.xy * 180.0), vec2(12.9898, 78.233))) * 43758.5453);
+      }
+
+      if (uDefrost > 0.01 && mt < 1.5) {
+        albedo = mix(albedo, vec3(0.84, 0.92, 0.99), smoothstep(0.35, 0.95, N.y) * uDefrost * 0.32);
+      }
+
+      vec3 F0 = mix(vec3(0.04), albedo, metallic), Lo = vec3(0.0);
+      float nv = max(dot(N, V), 0.001);
+      vec3 L1 = normalize(vec3(-0.55, 0.72, 0.65)), C1 = vec3(2.35, 2.30, 2.22);
+      vec3 L2 = normalize(vec3(0.75, 0.38, -0.42)), C2 = mix(vec3(0.95, 1.08, 1.30), uAccent*1.15 + vec3(0.45), uPower*0.32);
+      vec3 L3 = normalize(vec3(0.35, -0.45, 0.75)), C3 = mix(vec3(0.42, 0.48, 0.56), uAccent*0.72 + vec3(0.20), uPower*0.40);
+      for (int i = 0; i < 3; i++) {
+        vec3 L = i == 0 ? L1 : (i == 1 ? L2 : L3), rad = i == 0 ? C1 : (i == 1 ? C2 : C3);
+        float nl = max(dot(N, L), 0.0);
+        if (nl > 0.0) {
+          vec3 H = normalize(V + L), F = fresnel(max(dot(H, V), 0.0), F0);
+          vec3 spec = (distGGX(N,H,roughness) * geomSchlick(nv,roughness) * geomSchlick(nl,roughness) * F) / max(4.0*nv*nl, 0.001);
+          Lo += ((1.0 - F) * (1.0 - metallic) * albedo / PI + spec) * rad * nl;
+          if (clearcoat > 0.01) {
+            float ccF = 0.04 + 0.96 * pow(max(1.0 - max(dot(H, V), 0.0), 0.0001), 5.0);
+            Lo += vec3(distGGX(N,H,0.09) * ccF * 0.28 * clearcoat) * rad * nl;
           }
         }
       }
-    }
-    function ground() {
-      const cx=xc,sy=yc+326*cP*scale;
-      ctx.clearRect(0,0,width,height);
-      const horizontal=Math.hypot(490*cY,190*sY)*scale;
-      function ellipse(x,y,rx,ry,opacity,rotation=0) {
-        ctx.save();ctx.translate(x,y);ctx.rotate(rotation);ctx.scale(rx,ry);
-        const g=ctx.createRadialGradient(0,0,0,0,0,1);
-        for(const [k,v] of [[0,1],[.47,.72],[.8,.18],[1,0]])g.addColorStop(k,'rgba(17,26,39,'+(v*opacity)+')');
-        ctx.fillStyle=g;ctx.fillRect(-1,-1,2,2);ctx.restore();
+      vec3 R = reflect(-V, N);
+      vec3 F_env = F0 + (max(vec3(1.0 - roughness), F0) - F0) * pow(max(1.0 - nv, 0.0001), 5.0);
+      vec3 envSpec = sampleEnv(R, roughness) * F_env;
+      vec3 envDiff = sampleEnv(N, 0.88) * albedo * (1.0 - metallic) * (1.0 - F_env) * 0.56;
+      if (clearcoat > 0.01) envSpec += sampleEnv(R, 0.08) * (0.04 + 0.96 * pow(max(1.0 - nv, 0.0001), 5.0)) * clearcoat * 0.55;
+
+      vec3 color = pow(max(aces((envDiff + envSpec + Lo) * ao + emissive), vec3(0.0001)), vec3(1.0 / 2.2));
+      float alpha = 1.0;
+      if (uXrayMix > 0.01) {
+        float fres = pow(max(1.0 - nv, 0.0001), 2.2);
+        color = mix(color, mix(color, vec3(0.72, 0.88, 1.0), fres * 0.55), uXrayMix);
+        alpha = lerp(1.0, clamp(0.11 + fres * 0.52, 0.10, 0.68), uXrayMix);
       }
-      const rot=Math.atan2(sY*cY*sP*6.2,1+6.2*cY*cY);
-      ellipse(cx,sy,horizontal*1.36,scale*(48+.63*245*sP/(Math.abs(cY)+.5)),.25,rot);
-      for(let x of [-354,354]) {
-        const [a,b]=project(x,-330,-139), [c,d]=project(x,-330,139);
-        ellipse((a+c)/2,(b+d)/2,Math.hypot(c-a,d-b)*.7+scale*56,scale*24,.54,Math.atan2(d-b,c-a));
-      }
-      frame=ctx.getImageData(0,0,width,height); pixels=new Uint32Array(frame.data.buffer);
-    }
-    function present(full) {
-      let [x,y,w,h]=full?[0,0,width,height]:area;
-      ctx.putImageData(frame,0,0,x,y,w,h);
-      const sx=canvas.width/width,sy=canvas.height/height;
-      output.save();
-      output.beginPath();
-      output.rect(Math.floor(x*sx)-2,Math.floor(y*sy)-2,Math.ceil(w*sx)+5,Math.ceil(h*sy)+5);
-      output.clip();
-      output.clearRect(0,0,canvas.width,canvas.height);
-      output.imageSmoothingQuality='high';
-      output.drawImage(layer,0,0,canvas.width,canvas.height);
-      output.restore();
-      // 机身中心应为实色。只在首帧和画布恢复后确认像素，避免空画布替换原生底图。
-      if (full && document.title !== 'pump-ready' &&
-          output.getImageData(canvas.width >> 1,canvas.height >> 1,1,1).data[3]) {
-        document.title = 'pump-ready';
-      }
-    }
-    function draw(w,h,yaw,pitch,ang,mode,target,run) {
-      if(w<4||h<4)return;
-      let key=[w,h,yaw,pitch,mode,target,run].join('/');
-      if(key!==savedView) {
-        savedView=key;
-        const aa=Math.min(4,1000/w);
-        width=Math.round(w*aa);height=Math.round(h*aa);
-        if(layer.width!==width||layer.height!==height) {
-          layer.width=width;layer.height=height;
-          const density=clamp(window.devicePixelRatio||1,1,aa);
-          canvas.width=Math.round(w*density);canvas.height=Math.round(h*density);
-        }
-        cY=cos(yaw);sY=sin(yaw);cP=cos(pitch);sP=sin(pitch);
-        heat=mode;
-        xc=yc=0;focal=distance;
-        let ext=[];
-        for(let x of [-510,510]) for(let z of [-196,196]) for(let y of [-276,277]) ext.push(project(x,y,z));
-        for(let x of [-407,407]) for(let z of [-179,179])ext.push(project(x,-339,z));
-        let xx=ext.map(p=>p[0]),yy=ext.map(p=>p[1]);
-        const L=Math.min(...xx),R=Math.max(...xx),T=Math.min(...yy),B=Math.max(...yy);
-        scale=Math.min(width*.925/(R-L),height*.88/(B-T),width/1020);
-        focal=distance*scale;xc=width*.50-scale*(L+R)*.5;yc=height*.483-scale*(T+B)*.5;
-        ground();
-        if(!depth||depth.length!==pixels.length)depth=new Float32Array(pixels.length);else depth.fill(0);
-        shadeAndDraw(housing);
-        if(heat && target != null) shadeAndDraw(meter(heat,target,run));
-        const corners=[];
-        for(let x of [-232,232]) for(let y of [-232,232]) for(let z of [185,254])corners.push(project(fx+x,fy+y,z));
-        let left=clamp(Math.floor(Math.min(...corners.map(p=>p[0])))-1,0,width);
-        let right=clamp(Math.ceil(Math.max(...corners.map(p=>p[0])))+1,0,width);
-        let top=clamp(Math.floor(Math.min(...corners.map(p=>p[1])))-1,0,height);
-        let bottom=clamp(Math.ceil(Math.max(...corners.map(p=>p[1])))+1,0,height);
-        area=[left,top,right-left,bottom-top];
-        if (!baseColor || baseColor.length!==pixels.length) {
-          baseColor=new Uint32Array(pixels.length);
-          baseZ=new Float32Array(pixels.length);
-        }
-        baseColor.set(pixels);
-        baseZ.set(depth);
-        shadeAndDraw(rotor,ang,true);
-        present(true);
-      } else if(cY>-.1) {
-        const [x,y,w,h]=area;
-        for(let j=y*width+x;j<(y+h)*width+x;j+=width) {
-          pixels.set(baseColor.subarray(j,j+w),j);
-          depth.set(baseZ.subarray(j,j+w),j);
-        }
-        shadeAndDraw(rotor,ang,true);
-        present(false);
-      }
-    }
-    return draw;
-  }
-  function buildUnit() {
-    const fx=-188,fy=-6;
-    const m=mesh(), {box,lathe,rod,ring,button}=m;
-    const shell=[249,251,253];
-    const face=[253,254,254];
-    const rim=[220,228,236];
-    const seam=[125,139,155];
-    const black=[10,15,23],rubber=[27,33,41],silver=[162,176,191],alloy=[99,112,128];
-    const steel=[221,226,231];
-    function screw(x,y,z,s=1,f=1) {
-      button(x,y,z,6*s,1.1,seam,.1,f,12);
-      button(x,y,z+1,4.5*s,2,silver,.66,f,10);
-      box(x,y,f*(z+3.4),6*s,1.4*s,.8,0,rubber,.09);
-      box(x,y,f*(z+3.4),1.4*s,6*s,.8,0,rubber,.09);
-    }
-    // 减振机脚、底盘和折边顶盖
-    for(let x of [-354,354]) {
-      box(x,-283,0,90,40,304,5,alloy);
-      box(x,-297,0,93,31,325,5,steel,.4);
-      box(x,-297,163,68,13,2,1,rubber);
-      box(x,-312,0,130,8,367,3,steel,.5);
-      for(let z of [-126,126]) {
-        box(x,-322,z,101,18,103,6,rubber,.13);
-        box(x,-328,z,103,5,105,2,black,.08);
-      }
-    }
-    box(0,-263,0,991,31,372,9,alloy);
-    box(0,-257,0,1003,19,382,6,rim);
-    box(0,0,-2,996,501,366,13,seam,.12);
-    box(0,0,-4,1000,493,358,12,shell);
-    box(0,246,0,1007,12,383,5,seam,.22);
-    box(0,263,0,1018,26,394,9,shell,.22);
-    box(0,250,0,1014,6,392,2,rim,.32);
-    for(let z of [-134,134])box(0,276,z,865,3.5,10,1.6,shell,.18);
-    for(let s of [-1,1]) {
-      // 侧面散热片、百叶和检修口
-      const xc=s*500,col=[69,90,106];
-      let Z=s===1?-57:-9,D=s===1?201:292;
-      box(xc,0,Z,4,440,D,2,seam,.1);
-      box(xc+s*2,1,Z,4,432,D-7,1,black,.1);
-      for(let y=-209;y<=209;y+=8)box(xc+s*4,y,Z,3,3.7,D-9,0,col,.24);
-      for(let z=Z-D/2+12;z<Z+D/2;z+=19) box(xc+s*5,0,z,2,424,1.8,0,col,.12);
-      for(let y=-195;y<=209;y+=39)box(xc+s*7,y,Z,7,6,D+1,2,rim,.24);
-      for(let z of [Z-D/2,Z,Z+D/2])box(xc+s*8,0,z,8,441,8,2,shell,.33);
-      if(s===1) {
-        box(501,-3,111,4,440,101,2,seam);
-        box(504,-3,111,6,435,95,3,shell);
-        box(508,132,111,4,39,76,2,alloy);
-        box(511,129,111,3,21,60,1,rubber,.13);
-        box(512,146,111,6,8,75,2,rim,.36);
-        for(let j=0;j<5;j++)box(508,-180+j*16,111,3,5,61,1,seam,.18);
-      }
-    }
-    box(-90,0,-186,756,440,7,3,rubber,.13);
-    for(let x=-456;x<278;x+=7)box(x,0,-192,3.5,433,5,0,[49,70,83],.14);
-    for(let y=-198;y<=212;y+=24)box(-90,y,-196,756,4,5,0,alloy,.17);
-    for(let x of [-470,-222,32,287])box(x,0,-199,12,453,10,3,steel,.39);
-    box(385,-2,-186,169,459,10,3,shell);
-    for(let y of [-125,69]){
-      button(382,y,190,42,6,rubber,.21,-1);
-      button(382,y,196,34,8,alloy,.51,-1);
-      button(382,y,204,26,30,[179,129,63],.58,-1,6);
-      button(382,y,233,22,9,[212,159,92],.38,-1);
-      button(382,y,242,16,1,black,.1,-1);
-      box(433,y,-192,13,29,3,1,y<0?[34,132,213]:[199,79,52]);
-    }
-    for(let y of [-216,216])for(let x of [318,452])screw(x,y,191,1,-1);
-    const split=116;
-    box(0,-4,178,999,491,24,10,seam);
-    box((split-501)/2,-4,183,split+498,488,20,9,face,.18);
-    box((split+503)/2,-4,184,498-split,488,22,9,face,.18);
-    for(let y of [-220,214])for(let x of [-472,split-24,split+24,472])screw(x,y,195,.82);
-    // 导风圈和固定护网
-    let profile=[
-      [0,194,0,1,[9,14,20],.012],[152,194,0,1,[16,24,35],.02],
-      [212,194,0,1,[8,14,20],.01],[218,195,-.95,.31,[26,34,42],.1],
-      [222,204,-1,0,[39,49,61],.23],[225,212,-.9,.43,[57,67,80],.28],
-      [228,216,-.59,.8,alloy,.44],[232,217,0,1,rim,.38],
-      [236,216,.50,.86,face,.36],[241,211,.76,.64,shell,.31],
-      [245,199,.92,.4,rim,.24],[249,194,.5,.86,rgb(rim,.84),.18],
-      [256,193.3,0,1,face,.15]
-    ];
-    lathe(fx,fy,profile,128);
-    for(let y=-188;y<=188;y+=10) {
-      let r=Math.sqrt(211*211-y*y);
-      box(fx,fy+y,194.6,2*r,2,1,0,[36,45,56],.06);
-    }
-    for(let a=0;a<TAU;a+=TAU/4)rod(fx,fy,196,fx+216*cos(a),fy+216*sin(a),196,6,[34,42,54],.18);
-    const wire=[143,155,168];
-    ring(fx,fy,219,231,4.5,alloy,.48,124);
-    for(let j=0;j<12;j++) {
-      let a=TAU*j/12+PI/12;
-      rod(fx+cos(a)*37,fy+sin(a)*37,239,fx+cos(a)*211,fy+sin(a)*211,231,2.65,wire,.58);
-      rod(fx+cos(a)*211,fy+sin(a)*211,231,fx+cos(a)*232,fy+sin(a)*232,219,2.65,wire,.55);
-      if(j%3===0) {
-        button(fx+cos(a)*231,fy+sin(a)*231,216,10,7,alloy,.52,1,16);
-        screw(fx+cos(a)*231,fy+sin(a)*231,222,.87);
-      }
-    }
-    for(let r=51;r<=218;r+=15)ring(fx,fy,242-(r-42)*.046,r,1.9,wire,.48,Math.max(48,Math.ceil(.52*r)),6);
-    ring(fx,fy,229,224,2.45,wire);
-    button(fx,fy,234,48,10,alloy,.41);
-    button(fx,fy,244,43,4,rim,.5);
-    button(fx,fy,248,39,2,[70,80,91],.34);
-    ring(fx,fy,250,33,1.3,silver,.47,48);
-    for(let i=-1;i<=1;i++) rod(fx-13+i*11,fy-8,251,fx-6+i*11,fy+8,251,2.6,rim);
-    // 检修面板、铭牌和温度屏
-    const sx=302,sy=110;
-    box(sx,sy-2,196,211,79,5,2,seam,.17);
-    box(sx,sy,199,207,77,9,4,alloy,.51);
-    box(sx,sy,204,201,71,8,4,[16,24,35],.18);
-    box(sx,sy+29,208,185,2,1,0,[73,84,100],.5);
-    button(sx+76,sy,208,5,1,[48,62,76],.16);
-    const lower=-163;
-    box(sx+31,lower-6,195,182,110,2,1,[203,211,221],.24);
-    box(sx+31,lower-5,197,177,104,4,2,face,.17);
-    for(let i=0;i<5;i++) {
-      const y=lower-40+i*18;
-      box(sx+31,y,200,142,8,3,1.4,alloy,.21);
-      box(sx+31,y+5,202,150,7,7,3,rim,.37);
-    }
-    const lx=sx-39,ly=-1;
-    box(lx,ly,195,101,51,3,1,[223,228,231],.08);
-    for(let j=0;j<5;j++)box(lx-9+(j%2)*7,ly+15-7*j,197,67+14*(j%2),j?2:4,1,0,alloy,.07);
-    box(lx+69,ly+2,195,22,21,2,1,[224,172,49],.16);
-    box(lx+69,ly+4,197,2,8,2,0,black);
-    box(lx+69,ly-3,197,2,2,2,0,black);
-    const housing=m.finish();
-    // 叶轮以轮轴中心为局部原点，独立于护网旋转。
-    const prop=mesh();
-    const count=3;
-    for(let blade=0;blade<count;blade++){
-      function sample(u,v) {
-        const r=38+173*u-20*Math.pow(Math.abs(v*2-1),3)*Math.pow(u,4);
-        const sweep=blade*TAU/count+.48*u-1.05*u*u;
-        const width=1.28*(.76+.28*sin(PI*u)-.35*Math.pow(u,6));
-        const a=sweep+(v-.45)*width;
-        return [cos(a)*r,sin(a)*r,205+16*(v-.5)+6*sin(PI*v)+2.3*sin(PI*u)];
-      }
-      prop.grid(14,10,(i,j,u,v)=>{
-        const q=sample(u,v),a=sample(u+.001,v),b=sample(u,v+.001);
-        const [x,y,z]=a.map((val,k)=>val-q[k]),[X,Y,Z]=b.map((val,k)=>val-q[k]);
-        const n=unit(y*Z-z*Y,z*X-x*Z,x*Y-y*X);
-        const k=(.34+.64*v+.36*sin(v*PI))*(.48+.52*smooth(u,0,.5))*(1-.37*smooth(u,.85,1));
-        const col=rgb([105,125,146],k);
-        prop.point(...q,...n,col,.12+.33*v);
-      });
-      for(let j=0;j<12;j++)prop.rod(...sample(j/12,.997),...sample((j+1)/12,.997),1.7,silver,.3,5);
-    }
-    prop.button(0,0,198,57,17,[61,71,83],.44,1,48);
-    prop.button(0,0,215,44,5,alloy,.54);
-    prop.button(0,0,220,32,2,rubber,.21);
-    const rotor=prop.finish();
-    function meter(heat,target,run) {
-      const led=mesh(),tint=heat>0?[255,167,69]:[69,206,255];
-      const pale=heat>0?[255,220,172]:[185,242,255];
-      function segment(x,y,w,h,c) {led.box(sx+x,sy+y,210,w,h,1,0,c,-1)}
-      function digit(n,x){
-        for(let [i,[u,v,w,h]] of [[0,17,17,3.8],[10,9,3.8,14],[10,-9,3.8,14],[0,-17,17,3.8],[-10,-9,3.8,14],[-10,9,3.8,14],[0,0,17,3.8]].entries()){
-          if([63,6,91,79,102,109,125,7,127,111][n]>>i&1)segment(x+u,v,w,h,pale);
-        }
-      }
-      digit(Math.floor(target/10),-33);digit(target%10,-3);
-      segment(19,13,6,6,pale);segment(34,10,13,3,pale);segment(28,0,3,20,pale);segment(34,-10,13,3,pale);
-      led.button(sx+76,sy,210,5.7,.6,run?[91,245,189]:[142,156,178],-1,1,12);
-      for(let i=0;i<4;i++)segment(-82+6*i,-5+i*3,4,9+i*6,tint);
-      return led.finish();
-    }
-    return {housing,rotor,fx,fy,meter};
-  }
+      gl_FragColor = vec4(color, alpha);
+    }`;
+
+  // GLSL1 没有内置 lerp 别名，显式替换为 mix
+  const FS_PBR_CLEAN = FS_PBR.replace('lerp(1.0,', 'mix(1.0,');
+
+  const VS_PART = `
+    precision highp float;
+    attribute vec3 aPos; attribute vec4 aColor; attribute float aSize;
+    uniform mat4 uViewProj; uniform float uScale;
+    varying vec4 vColor;
+    void main() {
+      vec4 clip = uViewProj * vec4(aPos, 1.0);
+      gl_Position = clip;
+      gl_PointSize = clamp(aSize * uScale / max(clip.w, 0.2), 2.0, 38.0);
+      vColor = aColor;
+    }`;
+
+  const FS_PART = `
+    precision highp float;
+    varying vec4 vColor;
+    void main() {
+      vec2 p = gl_PointCoord - 0.5;
+      float r2 = dot(p, p);
+      if (r2 > 0.25) discard;
+      gl_FragColor = vec4(vColor.rgb, vColor.a * exp(-r2 * 13.5) * (1.0 - smoothstep(0.16, 0.25, r2)));
+    }`;
 
   const canvas = document.querySelector('canvas');
-  const draw = renderEngine(canvas);
-  let mode = 0, target = null, rate = 0, yaw = 26, pitch = 13, running = false;
-  let angle = .48, speed = 0, lastFrame = 0, request = 0, active = true;
+  const unit = buildNordicUnit();
+  let gl = null, pbrProg = null, partProg = null, pbrLoc = null, partLoc = null;
+  let gpu = null, screenTex = null, labelTex = null, partBuf = null;
+  let screenDirty = true, contextLost = false;
+
+  const PART_N = 96;
+  const partSeeds = Array.from({ length: PART_N }, (_, i) => ({
+    phase: (i / PART_N) + ((i * 37) % 100) * 0.001,
+    ang: ((i * 137.508) % 360) * PI / 180,
+    rad: 0.22 + ((i * 53) % 100) * 0.0072,
+    speed: 0.78 + ((i * 29) % 100) * 0.0045,
+    size: 16 + ((i * 41) % 100) * 0.18
+  }));
+  const partData = new Float32Array(PART_N * 8);
+
+  function compile(type, src) {
+    const sh = gl.createShader(type);
+    gl.shaderSource(sh, src); gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh));
+    return sh;
+  }
+  function link(vs, fs) {
+    const p = gl.createProgram();
+    gl.attachShader(p, compile(gl.VERTEX_SHADER, vs));
+    gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs));
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+    return p;
+  }
+  function makeTex(srcCanvas) {
+    const t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, srcCanvas);
+    return t;
+  }
+  function upload(m) {
+    const vbo = gl.createBuffer(), ibo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo); gl.bufferData(gl.ARRAY_BUFFER, m.verts, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, m.indices, gl.STATIC_DRAW);
+    return { vbo, ibo, count: m.indices.length };
+  }
+
+  function initWebGL() {
+    gl = canvas.getContext('webgl', { antialias: true, alpha: true, premultipliedAlpha: false, powerPreference: 'high-performance' });
+    if (!gl) return false;
+    try {
+      pbrProg = link(VS_PBR, FS_PBR_CLEAN);
+      partProg = link(VS_PART, FS_PART);
+    } catch (_) {
+      gl = null;
+      return false;
+    }
+    pbrLoc = {
+      aPos: gl.getAttribLocation(pbrProg, 'aPos'), aNorm: gl.getAttribLocation(pbrProg, 'aNorm'),
+      aUv: gl.getAttribLocation(pbrProg, 'aUv'), aColor: gl.getAttribLocation(pbrProg, 'aColor'), aMat: gl.getAttribLocation(pbrProg, 'aMat'),
+      uModel: gl.getUniformLocation(pbrProg, 'uModel'), uViewProj: gl.getUniformLocation(pbrProg, 'uViewProj'),
+      uCamPos: gl.getUniformLocation(pbrProg, 'uCamPos'), uAccent: gl.getUniformLocation(pbrProg, 'uAccent'),
+      uPower: gl.getUniformLocation(pbrProg, 'uPower'), uDefrost: gl.getUniformLocation(pbrProg, 'uDefrost'),
+      uPulse: gl.getUniformLocation(pbrProg, 'uPulse'), uXrayMix: gl.getUniformLocation(pbrProg, 'uXrayMix'),
+      uScreenTex: gl.getUniformLocation(pbrProg, 'uScreenTex'), uLabelTex: gl.getUniformLocation(pbrProg, 'uLabelTex')
+    };
+    partLoc = {
+      aPos: gl.getAttribLocation(partProg, 'aPos'), aColor: gl.getAttribLocation(partProg, 'aColor'),
+      aSize: gl.getAttribLocation(partProg, 'aSize'), uViewProj: gl.getUniformLocation(partProg, 'uViewProj'),
+      uScale: gl.getUniformLocation(partProg, 'uScale')
+    };
+    gpu = {
+      solid: upload(unit.solid), shell: upload(unit.shell), internals: upload(unit.internals),
+      glow: upload(unit.glow), fan: upload(unit.fan), shadow: upload(unit.shadow)
+    };
+    screenTex = makeTex(screenCanvas);
+    labelTex = makeTex(labelCanvas);
+    partBuf = gl.createBuffer();
+    screenDirty = true;
+    return true;
+  }
+
+  function drawMesh(gm, modelMat) {
+    gl.uniformMatrix4fv(pbrLoc.uModel, false, modelMat);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gm.vbo);
+    const sb = STRIDE * 4;
+    gl.enableVertexAttribArray(pbrLoc.aPos); gl.vertexAttribPointer(pbrLoc.aPos, 3, gl.FLOAT, false, sb, 0);
+    gl.enableVertexAttribArray(pbrLoc.aNorm); gl.vertexAttribPointer(pbrLoc.aNorm, 3, gl.FLOAT, false, sb, 12);
+    gl.enableVertexAttribArray(pbrLoc.aUv); gl.vertexAttribPointer(pbrLoc.aUv, 2, gl.FLOAT, false, sb, 24);
+    gl.enableVertexAttribArray(pbrLoc.aColor); gl.vertexAttribPointer(pbrLoc.aColor, 3, gl.FLOAT, false, sb, 32);
+    gl.enableVertexAttribArray(pbrLoc.aMat); gl.vertexAttribPointer(pbrLoc.aMat, 4, gl.FLOAT, false, sb, 44);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gm.ibo);
+    gl.drawElements(gl.TRIANGLES, gm.count, gl.UNSIGNED_SHORT, 0);
+  }
+
+  const st = {
+    active: true, mode: 0, target: null, running: false, motion: true, turns: 0,
+    yaw: 26, pitch: 13, curYaw: 26, curPitch: 13,
+    defrost: false, water: null, tank: null, freq: null, xray: false,
+    fanAngle: 0.48, fanSpeed: 0, xrayMix: 0, defrostMix: 0, powerMix: 0
+  };
+  let raf = 0, lastNow = 0, lastScreenKey = '';
+
+  function syncScreenTexture() {
+    const key = [st.mode, st.target, st.running, st.defrost, st.water, st.tank, st.freq].join('|');
+    if (!screenDirty && key === lastScreenKey) return;
+    lastScreenKey = key;
+    screenDirty = false;
+    redrawScreen(st);
+    gl.bindTexture(gl.TEXTURE_2D, screenTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, screenCanvas);
+  }
+
+  function renderParticles(viewProj, nowSec) {
+    if (!st.motion || (!st.running && !st.defrost)) return;
+    const isHeat = st.mode > 0, isDefrost = st.defrost;
+    const [cx, cy, cz] = unit.center, sc = unit.normScale;
+    const freqFactor = clamp((st.freq != null ? st.freq : 55) / 70, 0.35, 1.25);
+    let count = 0;
+
+    for (let i = 0; i < PART_N; i++) {
+      const s = partSeeds[i];
+      if (isDefrost) {
+        const t = (s.phase + nowSec * 0.22 * s.speed) % 1;
+        const px = lerp(unit.bounds.minX * 0.72, unit.bounds.maxX * 0.72, ((i * 73) % 100) / 100);
+        const pz = lerp(unit.bounds.minZ * 0.9, unit.bounds.maxZ * 0.25, ((i * 37) % 100) / 100);
+        const py = lerp(unit.bounds.minY * 0.15, unit.bounds.maxY + 210, t);
+        const o = count * 8;
+        partData[o] = (px + Math.sin(nowSec * 1.4 + s.ang) * 26 * t - cx) * sc;
+        partData[o+1] = (py - cy) * sc;
+        partData[o+2] = (pz - cz) * sc;
+        partData[o+3] = 0.86; partData[o+4] = 0.94; partData[o+5] = 1.0;
+        partData[o+6] = Math.sin(t * PI) * 0.34;
+        partData[o+7] = 40 + t * 30;
+        count++;
+      } else {
+        const t = (s.phase + nowSec * 0.62 * s.speed * freqFactor) % 1;
+        const swirl = s.ang - t * 2.3, rad = 195 * s.rad * (0.85 + t * 0.55);
+        const px = unit.fx + Math.cos(swirl) * rad;
+        const py = unit.fy + Math.sin(swirl) * rad + (isHeat ? t * 44 : -t * 24);
+        const pz = 228 + t * (260 + 160 * freqFactor);
+        const o = count * 8;
+        partData[o] = (px - cx) * sc; partData[o+1] = (py - cy) * sc; partData[o+2] = (pz - cz) * sc;
+        if (isHeat) { partData[o+3] = 1.0; partData[o+4] = lerp(0.56, 0.78, t); partData[o+5] = lerp(0.18, 0.42, t); }
+        else { partData[o+3] = 0.28; partData[o+4] = lerp(0.78, 0.94, t); partData[o+5] = 1.0; }
+        partData[o+6] = Math.sin(t * PI) * 0.40;
+        partData[o+7] = s.size * (0.75 + t * 0.85);
+        count++;
+      }
+    }
+    if (!count) return;
+    gl.useProgram(partProg);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE); gl.depthMask(false);
+    gl.uniformMatrix4fv(partLoc.uViewProj, false, viewProj);
+    gl.uniform1f(partLoc.uScale, canvas.height * 0.48);
+    gl.bindBuffer(gl.ARRAY_BUFFER, partBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, partData.subarray(0, count * 8), gl.DYNAMIC_DRAW);
+    gl.enableVertexAttribArray(partLoc.aPos); gl.vertexAttribPointer(partLoc.aPos, 3, gl.FLOAT, false, 32, 0);
+    gl.enableVertexAttribArray(partLoc.aColor); gl.vertexAttribPointer(partLoc.aColor, 4, gl.FLOAT, false, 32, 12);
+    gl.enableVertexAttribArray(partLoc.aSize); gl.vertexAttribPointer(partLoc.aSize, 1, gl.FLOAT, false, 32, 28);
+    gl.drawArrays(gl.POINTS, 0, count);
+    gl.depthMask(true); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  }
 
   function schedule() {
-    if (!request && (active || document.title === 'pump-lost')) request = requestAnimationFrame(render);
+    if (!raf && gl && !contextLost && (st.active || document.title === 'pump-lost')) {
+      raf = requestAnimationFrame(render);
+    }
   }
 
   function render(now) {
-    request = 0;
-    const dt = Math.min((now - lastFrame) / 1000, .08);
-    lastFrame = now;
-    speed += (rate - speed) * (1 - Math.exp(-dt * (rate ? 2.25 : 2.7)));
-    if (!rate && speed < .004) speed = 0;
-    angle = (angle + TAU * speed * dt) % TAU;
-    draw(canvas.clientWidth, canvas.clientHeight, yaw * PI / 180, pitch * PI / 180,
-      angle, mode, target, running);
-    // 背面看不到叶片，静止时也不再申请帧。
-    if (speed && cos(yaw * PI / 180) > -.1) schedule();
+    raf = 0;
+    if (!gl || contextLost) return;
+    const cw = canvas.clientWidth, ch = canvas.clientHeight;
+    if (cw < 4 || ch < 4) return;
+    const dpr = clamp(window.devicePixelRatio || 1, 1, 2.25);
+    const pw = Math.round(cw * dpr), ph = Math.round(ch * dpr);
+    if (canvas.width !== pw || canvas.height !== ph) { canvas.width = pw; canvas.height = ph; }
+
+    const dt = lastNow ? Math.min((now - lastNow) / 1000, 0.06) : 0.016;
+    lastNow = now;
+
+    // 减弱动效时瞬时到位，否则物理平滑插值
+    const targetSpeed = (st.running && st.motion) ? (1.2 + clamp(st.turns, 0, 1.5) * 4.5) : 0;
+    const targetPower = (st.mode !== 0 || st.defrost) ? 1 : 0;
+    const targetDefrost = st.defrost ? 1 : 0;
+    const targetXray = st.xray ? 1 : 0;
+
+    if (!st.motion) {
+      st.curYaw = st.yaw; st.curPitch = st.pitch;
+      st.fanSpeed = 0; st.powerMix = targetPower; st.defrostMix = targetDefrost; st.xrayMix = targetXray;
+    } else {
+      const camK = 1 - Math.exp(-dt * 18);
+      // 最短角度差避免跨 360° 甩头（使用正取模防止负角度异常）
+      const dy = ((((st.yaw - st.curYaw) % 360) + 540) % 360) - 180;
+      st.curYaw = Math.abs(dy) <= 0.08 ? st.yaw : (st.curYaw + dy * camK);
+      const dp = st.pitch - st.curPitch;
+      st.curPitch = Math.abs(dp) <= 0.08 ? st.pitch : (st.curPitch + dp * camK);
+      st.fanSpeed += (targetSpeed - st.fanSpeed) * (1 - Math.exp(-dt * (targetSpeed ? 2.4 : 2.2)));
+      if (!targetSpeed && st.fanSpeed < 0.008) st.fanSpeed = 0;
+      st.fanAngle = (st.fanAngle + st.fanSpeed * TAU * dt) % TAU;
+      st.powerMix += (targetPower - st.powerMix) * (1 - Math.exp(-dt * 6));
+      st.defrostMix += (targetDefrost - st.defrostMix) * (1 - Math.exp(-dt * 4));
+      st.xrayMix += (targetXray - st.xrayMix) * (1 - Math.exp(-dt * 7));
+      if (Math.abs(st.powerMix - targetPower) < 0.004) st.powerMix = targetPower;
+      if (Math.abs(st.defrostMix - targetDefrost) < 0.004) st.defrostMix = targetDefrost;
+      if (Math.abs(st.xrayMix - targetXray) < 0.004) st.xrayMix = targetXray;
+    }
+
+    syncScreenTexture();
+
+    gl.viewport(0, 0, pw, ph);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+
+    const aspect = pw / Math.max(1, ph);
+    // 按纵横比自动适配镜头距离，保证宽屏与窄屏卡片皆饱满居中不裁切
+    const dist = Math.max(2.92, 4.78 / Math.max(aspect, 0.92));
+    const yawR = deg2rad(st.curYaw), pitchR = deg2rad(st.curPitch);
+    const camPos = [
+      Math.sin(yawR) * Math.cos(pitchR) * dist,
+      Math.sin(pitchR) * dist + 0.04,
+      Math.cos(yawR) * Math.cos(pitchR) * dist
+    ];
+    const viewProj = mat4Mul(mat4Perspective(deg2rad(34), aspect, 0.1, 30), mat4LookAt(camPos, [0, -0.02, 0], [0, 1, 0]));
+    const [cx, cy, cz] = unit.center, baseModel = mat4Mul(mat4Scale(unit.normScale), mat4Translate(-cx, -cy, -cz));
+    const accent = st.defrost ? [0.65, 0.90, 1.0] : st.mode > 0 ? [1.0, 0.54, 0.16] : st.mode < 0 ? [0.16, 0.74, 1.0] : [0.45, 0.56, 0.72];
+
+    gl.useProgram(pbrProg);
+    gl.uniformMatrix4fv(pbrLoc.uViewProj, false, viewProj);
+    gl.uniform3fv(pbrLoc.uCamPos, camPos);
+    gl.uniform3fv(pbrLoc.uAccent, accent);
+    gl.uniform1f(pbrLoc.uPower, st.powerMix);
+    gl.uniform1f(pbrLoc.uDefrost, st.defrostMix);
+    gl.uniform1f(pbrLoc.uPulse, st.motion ? (0.5 + 0.5 * Math.sin(now * 0.0032)) : 0.5);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, screenTex); gl.uniform1i(pbrLoc.uScreenTex, 0);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, labelTex); gl.uniform1i(pbrLoc.uLabelTex, 1);
+
+    // 地面接触软阴影
+    gl.uniform1f(pbrLoc.uXrayMix, 0.0);
+    gl.depthMask(false); drawMesh(gpu.shadow, baseModel); gl.depthMask(true);
+
+    // 非透视态外壳直接不透明渲染
+    if (st.xrayMix <= 0.01) drawMesh(gpu.shell, baseModel);
+
+    // 机架、翅片、格栅、屏幕、水路、风轮与状态光带
+    drawMesh(gpu.solid, baseModel);
+    drawMesh(gpu.glow, baseModel);
+    const fanMat = mat4Mul(baseModel, mat4Mul(mat4Translate(unit.fx, unit.fy, unit.fz), mat4RotateZ(-st.fanAngle)));
+    drawMesh(gpu.fan, fanMat);
+
+    // 透视态：绘制内部压缩机/紫铜盘管/PCB，并叠加高透菲涅尔玻璃外壳
+    if (st.xrayMix > 0.01) {
+      drawMesh(gpu.internals, baseModel);
+      gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK); gl.depthMask(false);
+      gl.uniform1f(pbrLoc.uXrayMix, st.xrayMix);
+      drawMesh(gpu.shell, baseModel);
+      gl.depthMask(true); gl.disable(gl.CULL_FACE);
+    }
+
+    renderParticles(viewProj, now * 0.001);
+
+    // 首次绘制确认中心区域存在实色像素后，再通知原生端显示 WebView（彻底防闪屏）
+    if (document.title !== 'pump-ready') {
+      const px = new Uint8Array(4);
+      gl.readPixels(pw >> 1, ph >> 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      if (px[3] > 0) document.title = 'pump-ready';
+    }
+
+    // 静止收敛后自动暂停 RAF 省电
+    const yawDiff = Math.abs(((((st.yaw - st.curYaw) % 360) + 540) % 360) - 180);
+    const animating = st.motion && (
+      st.fanSpeed > 0 || st.defrost ||
+      yawDiff > 0.08 ||
+      Math.abs(st.pitch - st.curPitch) > 0.08 ||
+      st.powerMix !== targetPower || st.defrostMix !== targetDefrost || st.xrayMix !== targetXray
+    );
+    if (st.active && animating) schedule();
   }
 
-  window.setPump = (enabled, heat, setPoint, spinning, motion, turns, azimuth, tilt) => {
-    active = enabled;
-    mode = heat;
-    target = setPoint;
-    running = spinning;
-    rate = running && motion ? turns : 0;
-    yaw = azimuth;
-    pitch = tilt;
-    if (!motion || !active) speed = 0;
-    if (!active) {
-      cancelAnimationFrame(request);
-      request = 0;
+  canvas.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();
+    contextLost = true;
+    document.title = 'pump-lost';
+    if (raf) { cancelAnimationFrame(raf); raf = 0; }
+  });
+  canvas.addEventListener('webglcontextrestored', () => {
+    contextLost = false;
+    if (initWebGL()) schedule();
+  });
+
+  window.setPump = (enabled, heat, setPoint, spinning, motion, turns, azimuth, tilt, defrost, water, tank, freq, xray) => {
+    st.active = Boolean(enabled);
+    st.mode = Number(heat) || 0;
+    st.target = setPoint != null ? Number(setPoint) : null;
+    st.running = Boolean(spinning);
+    st.motion = Boolean(motion);
+    st.turns = Number(turns) || 0;
+    st.yaw = Number(azimuth) || 0;
+    st.pitch = Number(tilt) || 0;
+    st.defrost = Boolean(defrost);
+    st.water = water != null ? Number(water) : null;
+    st.tank = tank != null ? Number(tank) : null;
+    st.freq = freq != null ? Number(freq) : null;
+    st.xray = Boolean(xray);
+    if (!st.motion || !st.active) st.fanSpeed = 0;
+    if (!st.active) {
+      if (raf) { cancelAnimationFrame(raf); raf = 0; }
       return;
     }
+    lastNow = 0;
     schedule();
   };
+
   window.addEventListener('resize', schedule);
   if (window.ResizeObserver) new ResizeObserver(schedule).observe(canvas);
-  // WebView 可能先加载页面再测量。尺寸可用时先画静止机身，无需等待设备状态。
-  schedule();
+  if (initWebGL()) schedule();
 })();
 </script>
 </body>

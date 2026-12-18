@@ -173,6 +173,11 @@ internal fun HeatPumpScreen(
 @Composable
 private fun PumpOverview(state: HeatPumpState, status: PumpStatus, onControl: (PumpCommand) -> Unit) {
     var expanded by rememberSaveable { mutableStateOf(false) }
+    var xray by rememberSaveable { mutableStateOf(false) }
+    val toggleExpanded = {
+        expanded = !expanded
+        if (!expanded) xray = false
+    }
     val powered = state.error == null && status.online && status.power == true && (status.fault ?: 0) == 0
     val accent = when {
         !powered || status.defrost -> ColorTokens.Blue
@@ -194,9 +199,19 @@ private fun PumpOverview(state: HeatPumpState, status: PumpStatus, onControl: (P
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.size(8.dp).background(dot, CircleShape))
                 Text(state.label, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+                if (expanded) {
+                    val colors = MaterialTheme.colorScheme
+                    AppHeaderIconButton(
+                        Icons.Outlined.Layers,
+                        if (xray) "关闭内部透视" else "开启内部透视",
+                        { xray = !xray },
+                        iconTint = if (xray) colors.onPrimary else colors.onSurface,
+                        containerColor = if (xray) colors.primary else null,
+                    )
+                }
                 AppHeaderIconButton(
                     if (expanded) Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen,
-                    if (expanded) "收起热泵模型" else "放大热泵模型", { expanded = !expanded },
+                    if (expanded) "收起热泵模型" else "放大热泵模型", toggleExpanded,
                 )
                 PumpPower(state, onControl, compact = false)
             }
@@ -210,7 +225,7 @@ private fun PumpOverview(state: HeatPumpState, status: PumpStatus, onControl: (P
                             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                HeatPumpModel(status, powered, expanded, { expanded = !expanded }, Modifier.weight(1f))
+                HeatPumpModel(status, powered, expanded, xray, toggleExpanded, Modifier.weight(1f))
             }
             if (expanded) {
                 FlowRow(
@@ -225,7 +240,7 @@ private fun PumpOverview(state: HeatPumpState, status: PumpStatus, onControl: (P
                     AppMetricCell("水箱温度", status.sensors["水箱温度"].reading("℃"), Modifier.weight(1f))
                     AppMetricCell("水箱设温", status.tankTarget.degrees(), Modifier.weight(1f))
                 }
-                Text("拖动旋转，轻点收起。风扇动画按主机运行频率示意。",
+                Text("拖动旋转，轻点收起。可点击顶栏图层图标透视内部结构，风扇动画按主机运行频率示意。",
                     Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }

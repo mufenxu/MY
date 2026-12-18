@@ -42,6 +42,7 @@ import cn.pxyb.mycontrol.ui.components.interaction.pressFeedback
 import cn.pxyb.mycontrol.ui.theme.isReduceMotionEnabled
 
 private const val PumpModelUrl = "file:///android_asset/heat-pump.html"
+private fun Double?.jsNumber() = this?.takeIf(Double::isFinite)?.toString() ?: "null"
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -49,6 +50,7 @@ internal fun HeatPumpModel(
     status: PumpStatus,
     powered: Boolean,
     expanded: Boolean,
+    xray: Boolean,
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -64,8 +66,13 @@ internal fun HeatPumpModel(
     // 设备仅上报主机运行频率，动画按频率示意，不推算或展示风机转速。
     val frequency = status.frequency ?: 0.0
     val running = powered && !status.defrost && frequency > 0
+    val defrost = powered && status.defrost
     val turns = .4 + .55 * (frequency / 90).coerceIn(0.0, 1.0)
     val target = status.target?.takeIf { it in 0..99 }
+    val water = status.water.jsNumber()
+    val tank = status.sensors["水箱温度"].jsNumber()
+    val freq = status.frequency.jsNumber()
+    val showXray = expanded && xray
     var available by remember { mutableStateOf(WebView.getCurrentWebViewPackage() != null) }
     var frameReady by remember { mutableStateOf(false) }
     var yaw by remember { mutableFloatStateOf(26f) }
@@ -122,7 +129,8 @@ internal fun HeatPumpModel(
                 if (frameReady) {
                     // 只传数字和布尔值，模型不持有设备接口或控制权限。
                     view.evaluateJavascript(
-                        "window.setPump($active,$mode,$target,$running,$motion,$turns,$yaw,$pitch)", null,
+                        "window.setPump($active,$mode,$target,$running,$motion,$turns,$yaw,$pitch,$defrost,$water,$tank,$freq,$showXray)",
+                        null,
                     )
                 }
             },
@@ -138,7 +146,7 @@ internal fun HeatPumpModel(
         val drag = if (expanded) {
             Modifier.draggable2D(rememberDraggable2DState { delta ->
                 rotate(delta.x)
-                pitch = (pitch + delta.y * 53f / size.height.coerceAtLeast(1)).coerceIn(2f, 43f)
+                pitch = (pitch + delta.y * 58f / size.height.coerceAtLeast(1)).coerceIn(-6f, 56f)
             })
         } else {
             Modifier.draggable(rememberDraggableState { rotate(it) }, Orientation.Horizontal)
