@@ -2306,24 +2306,22 @@ class AppViewModel(
         }
     }
 
-    fun updateCacheStorageInfo() {
-        viewModelScope.launch(Dispatchers.IO) {
-            val snapshotBytes = snapshotStore.sizeInBytes()
-            val workspaceBytes = personalStore.sizeInBytes()
-            val cacheDirBytes = directorySize(getApplication<Application>().cacheDir)
-            val total = snapshotBytes + workspaceBytes + cacheDirBytes
-            val formatted = formatBytes(total)
-            mutableState.update {
-                it.copy(
-                    cacheStorageInfo = CacheStorageInfo(
-                        snapshotSizeBytes = snapshotBytes,
-                        workspaceSizeBytes = workspaceBytes,
-                        cacheDirSizeBytes = cacheDirBytes,
-                        totalFormatted = formatted,
-                        lastCleanedAtMillis = it.cacheStorageInfo.lastCleanedAtMillis,
-                    )
+    private fun updateCacheStorageInfo() {
+        viewModelScope.launch(Dispatchers.IO) { measureCacheStorage() }
+    }
+
+    private fun measureCacheStorage(cleaned: Boolean = false) {
+        val snapshotBytes = snapshotStore.sizeInBytes()
+        val cacheDirBytes = directorySize(getApplication<Application>().cacheDir)
+        mutableState.update {
+            it.copy(
+                cacheStorageInfo = CacheStorageInfo(
+                    snapshotSizeBytes = snapshotBytes,
+                    cacheDirSizeBytes = cacheDirBytes,
+                    measured = true,
+                    lastCleanedAtMillis = if (cleaned) System.currentTimeMillis() else it.cacheStorageInfo.lastCleanedAtMillis,
                 )
-            }
+            )
         }
     }
 
@@ -2339,26 +2337,12 @@ class AppViewModel(
             }
         }
 
-    fun clearLocalCache() {
-        viewModelScope.launch(Dispatchers.IO) {
+    fun clearLocalCache() = actions.run("clear-cache", successMessage = "本地缓存已清理") {
+        withContext(Dispatchers.IO) {
             snapshotStore.clear()
-            getApplication<Application>().cacheDir?.deleteRecursively()
-            val snapshotBytes = snapshotStore.sizeInBytes()
-            val workspaceBytes = personalStore.sizeInBytes()
-            val cacheDirBytes = directorySize(getApplication<Application>().cacheDir)
-            val total = snapshotBytes + workspaceBytes + cacheDirBytes
-            mutableState.update {
-                it.copy(
-                    cacheStorageInfo = CacheStorageInfo(
-                        snapshotSizeBytes = snapshotBytes,
-                        workspaceSizeBytes = workspaceBytes,
-                        cacheDirSizeBytes = cacheDirBytes,
-                        totalFormatted = formatBytes(total),
-                        lastCleanedAtMillis = System.currentTimeMillis(),
-                    ),
-                    message = "本地缓存已清理完毕",
-                )
-            }
+            val cleared = getApplication<Application>().cacheDir?.deleteRecursively() != false
+            measureCacheStorage(cleaned = cleared)
+            check(cleared) { "部分缓存未能清理，请稍后重试。" }
         }
     }
 

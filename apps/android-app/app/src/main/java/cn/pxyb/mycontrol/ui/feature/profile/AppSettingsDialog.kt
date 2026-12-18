@@ -1,19 +1,15 @@
 package cn.pxyb.mycontrol.ui.feature.profile
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Cancel
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -24,7 +20,6 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -33,17 +28,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import cn.pxyb.mycontrol.data.AppThemePreference
-import cn.pxyb.mycontrol.ui.SectionLoadState
 import cn.pxyb.mycontrol.ui.components.button.AppDialogPrimaryButton
 import cn.pxyb.mycontrol.ui.components.button.AppSecondaryButton
 import cn.pxyb.mycontrol.ui.components.dialog.AppDialog
@@ -59,7 +50,7 @@ import cn.pxyb.mycontrol.ui.components.layout.useTwoPaneLayout
 import cn.pxyb.mycontrol.ui.components.filter.AppSegmentedControl
 import cn.pxyb.mycontrol.util.DateTimeUtils.formatRelativeSyncTime
 
-private enum class SettingsSection(val title: String, val icon: ImageVector) {
+internal enum class SettingsSection(val title: String, val icon: ImageVector) {
     Appearance("外观", Icons.Outlined.DarkMode),
     Notifications("通知", Icons.Outlined.NotificationsActive),
     Sync("数据同步", Icons.Outlined.CloudSync),
@@ -72,16 +63,13 @@ internal fun AppSettingsDialog(
     notificationsEnabled: Boolean,
     themePreference: AppThemePreference,
     initialSetup: Boolean,
+    initialSection: SettingsSection,
     onRequestNotifications: () -> Unit,
     onForceFullSync: () -> Unit,
     onThemePreferenceChange: (AppThemePreference) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val syncStates = profile.sectionLoadStates.values
-    val refreshingCount = syncStates.count(SectionLoadState::refreshing)
-    val failedCount = syncStates.count { !it.error.isNullOrBlank() }
-    val latestSync = syncStates.mapNotNull(SectionLoadState::updatedAtMillis).maxOrNull()
-    var selectedSection by rememberSaveable { mutableStateOf(SettingsSection.Appearance) }
+    var selectedSection by rememberSaveable(initialSection) { mutableStateOf(initialSection) }
     val sections = if (initialSetup) {
         listOf(SettingsSection.Appearance, SettingsSection.Notifications, SettingsSection.Sync)
     } else {
@@ -94,13 +82,7 @@ internal fun AppSettingsDialog(
                 options = AppThemePreference.entries,
                 selected = themePreference,
                 onSelect = onThemePreferenceChange,
-                label = {
-                    when (it) {
-                        AppThemePreference.System -> "跟随系统"
-                        AppThemePreference.Light -> "浅色"
-                        AppThemePreference.Dark -> "深色"
-                    }
-                },
+                label = { it.displayName },
             )
             SettingsSection.Notifications -> SettingsStatusRow(
                 title = "系统通知权限",
@@ -110,18 +92,20 @@ internal fun AppSettingsDialog(
                 onAction = onRequestNotifications,
             )
             SettingsSection.Sync -> SettingsStatusRow(
-                title = when {
-                    refreshingCount > 0 -> "$refreshingCount 个模块正在同步"
-                    failedCount > 0 -> "$failedCount 个模块同步异常"
-                    else -> "后台同步正常"
-                },
+                title = profile.syncLabel,
                 detail = listOfNotNull(
-                    latestSync?.let(::formatRelativeSyncTime),
-                    profile.pendingTodoMutations.takeIf { it > 0 }?.let { "$it 项待办等待上传" },
-                    if (profile.offlineMode) "当前使用离线数据" else null,
-                ).ifEmpty { listOf("等待首次同步记录") }.joinToString(" · "),
-                healthy = failedCount == 0 && !profile.offlineMode,
-                actionLabel = if (refreshingCount == 0) "立即同步" else null,
+                    profile.latestSync?.let(::formatRelativeSyncTime),
+                    if (profile.offlineMode) "部分数据来自本地缓存" else null,
+                    profile.pendingTodoMutations.takeIf { it > 0 && (profile.offlineMode || profile.failedCount > 0 || profile.syncingCount > 0) }
+                        ?.let { "$it 项待办尚未上传" },
+                ).joinToString(" · "),
+                healthy = when {
+                    profile.syncingCount > 0 -> null
+                    profile.failedCount > 0 || profile.offlineMode -> false
+                    profile.latestSync == null || profile.pendingTodoMutations > 0 -> null
+                    else -> true
+                },
+                actionLabel = if (profile.syncingCount == 0) "立即同步" else null,
                 onAction = onForceFullSync,
             )
             SettingsSection.Keyboard -> {
@@ -190,7 +174,8 @@ internal fun AppSettingsDialog(
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                sections.forEach { sectionContent(it) }
+                val ordered = if (initialSetup) sections else listOf(initialSection) + (sections - initialSection)
+                ordered.forEach { sectionContent(it) }
             }
         }
     }
@@ -200,7 +185,7 @@ internal fun AppSettingsDialog(
 private fun SettingsStatusRow(
     title: String,
     detail: String,
-    healthy: Boolean,
+    healthy: Boolean?,
     actionLabel: String?,
     onAction: () -> Unit,
 ) {
@@ -211,14 +196,24 @@ private fun SettingsStatusRow(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Icon(
-                if (healthy) Icons.Outlined.CheckCircle else Icons.Outlined.Cancel,
+                when (healthy) {
+                    true -> Icons.Outlined.CheckCircle
+                    false -> Icons.Outlined.Cancel
+                    null -> Icons.Outlined.CloudSync
+                },
                 contentDescription = null,
-                tint = if (healthy) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error,
+                tint = when (healthy) {
+                    true -> MaterialTheme.colorScheme.secondary
+                    false -> MaterialTheme.colorScheme.error
+                    null -> MaterialTheme.colorScheme.primary
+                },
                 modifier = Modifier.size(20.dp),
             )
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (detail.isNotBlank()) {
+                    Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
             actionLabel?.let { label ->
                 AppSecondaryButton(text = label, onClick = onAction, compact = true, height = 36.dp)

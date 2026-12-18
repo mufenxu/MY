@@ -5,6 +5,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -26,7 +28,6 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import cn.pxyb.mycontrol.ui.components.input.AppSwitch
 import cn.pxyb.mycontrol.ui.components.interaction.pressFeedback
 import cn.pxyb.mycontrol.ui.components.layout.AppPanel
@@ -42,6 +43,7 @@ import cn.pxyb.mycontrol.ui.theme.isAppInDarkTheme
  * - 支持右侧插槽（默认展示精致的向右小箭头）；
  * - 结合 AppHaptics.tick 提供物理触觉微反馈。
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AppActionRow(
     title: String,
@@ -52,6 +54,7 @@ fun AppActionRow(
     enabled: Boolean = true,
     onClick: (() -> Unit)? = null,
     leadingContent: (@Composable () -> Unit)? = null,
+    value: String? = null,
     trailingContent: (@Composable () -> Unit)? = {
         Icon(
             imageVector = Icons.AutoMirrored.Outlined.ArrowForwardIos,
@@ -105,15 +108,30 @@ fun AppActionRow(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge.copy(
-                    fontWeight = FontWeight.Medium,
-                ),
-                color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+            val titleStyle = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium)
+            val titleColor = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+            if (value == null) {
+                Text(title, style = titleStyle, color = titleColor, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            } else {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        title,
+                        modifier = Modifier.padding(end = 8.dp).align(Alignment.CenterVertically),
+                        style = titleStyle,
+                        color = titleColor,
+                    )
+                    Text(
+                        value,
+                        modifier = Modifier.align(Alignment.CenterVertically),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
             if (!subtitle.isNullOrBlank()) {
                 Text(
                     text = subtitle,
@@ -125,7 +143,7 @@ fun AppActionRow(
             }
         }
 
-        if (trailingContent != null) {
+        if (trailingContent != null && (enabled || value == null)) {
             trailingContent()
         }
     }

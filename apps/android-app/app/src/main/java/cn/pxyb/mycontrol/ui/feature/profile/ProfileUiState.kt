@@ -2,6 +2,7 @@ package cn.pxyb.mycontrol.ui.feature.profile
 
 import androidx.compose.runtime.Immutable
 import cn.pxyb.mycontrol.data.AlertPreferences
+import cn.pxyb.mycontrol.data.AppThemePreference
 import cn.pxyb.mycontrol.data.PlatformUser
 import cn.pxyb.mycontrol.data.SecurityData
 import cn.pxyb.mycontrol.data.WebLoginLink
@@ -10,6 +11,7 @@ import cn.pxyb.mycontrol.ui.AppUiState
 import cn.pxyb.mycontrol.ui.feature.workspace.PersonalWorkspaceUiState
 import cn.pxyb.mycontrol.ui.DataSection
 import cn.pxyb.mycontrol.ui.SectionLoadState
+import cn.pxyb.mycontrol.ui.formatBytes
 import cn.pxyb.mycontrol.ui.isRefreshing
 import cn.pxyb.mycontrol.ui.sectionError
 import cn.pxyb.mycontrol.ui.state.actionResources
@@ -38,9 +40,8 @@ data class NetworkCheckResult(
 @Immutable
 data class CacheStorageInfo(
     val snapshotSizeBytes: Long = 0L,
-    val workspaceSizeBytes: Long = 0L,
     val cacheDirSizeBytes: Long = 0L,
-    val totalFormatted: String = "0 B",
+    val measured: Boolean = false,
     val lastCleanedAtMillis: Long? = null,
 )
 
@@ -49,6 +50,7 @@ data class ProfileUiState(
     val refreshing: Boolean,
     val sectionError: String?,
     val busyAction: String?,
+    val clearingCache: Boolean,
     val user: PlatformUser?,
     val security: SecurityData?,
     val alertPreferences: AlertPreferences = AlertPreferences(),
@@ -60,12 +62,43 @@ data class ProfileUiState(
     val offlineMode: Boolean = false,
     val pendingTodoMutations: Int = 0,
     val sectionLoadStates: Map<DataSection, SectionLoadState> = emptyMap(),
-)
+) {
+    val cacheLabel: String
+        get() = when {
+            clearingCache -> "清理中"
+            !cacheStorageInfo.measured -> "统计中"
+            else -> formatBytes(cacheStorageInfo.snapshotSizeBytes + cacheStorageInfo.cacheDirSizeBytes)
+        }
+
+    val syncingCount = sectionLoadStates.values.count { it.refreshing }
+    val failedCount = sectionLoadStates.values.count { !it.error.isNullOrBlank() }
+    val latestSync = sectionLoadStates.values.asSequence()
+        .filterNot { it.fromCache }
+        .mapNotNull { it.updatedAtMillis }
+        .maxOrNull()
+    val syncLabel: String
+        get() = when {
+            syncingCount > 0 -> "$syncingCount 个模块同步中"
+            failedCount > 0 -> "$failedCount 个模块同步失败"
+            offlineMode -> "正在使用离线数据"
+            pendingTodoMutations > 0 -> "$pendingTodoMutations 项待办等待上传"
+            latestSync == null -> "等待首次同步"
+            else -> "同步正常"
+        }
+}
+
+internal val AppThemePreference.displayName: String
+    get() = when (this) {
+        AppThemePreference.System -> "跟随系统"
+        AppThemePreference.Light -> "浅色"
+        AppThemePreference.Dark -> "深色"
+    }
 
 internal fun AppUiState.toProfileUiState(personal: PersonalWorkspaceUiState) = ProfileUiState(
     refreshing = isRefreshing(DataSection.Security),
     sectionError = sectionError(DataSection.Security),
     busyAction = busyAction ?: actions.running.firstOrNull { "security" in actionResources(it) },
+    clearingCache = "clear-cache" in actions.running,
     user = user,
     security = security,
     alertPreferences = personal.alertPreferences,

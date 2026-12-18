@@ -124,6 +124,7 @@ import cn.pxyb.mycontrol.ui.feature.notifications.NotificationSettingsScreen
 import cn.pxyb.mycontrol.ui.feature.operations.OperationsScreen
 import cn.pxyb.mycontrol.ui.feature.overview.OverviewScreen
 import cn.pxyb.mycontrol.ui.feature.profile.AppSettingsDialog
+import cn.pxyb.mycontrol.ui.feature.profile.SettingsSection
 import cn.pxyb.mycontrol.ui.feature.profile.ProfileScreen
 import cn.pxyb.mycontrol.ui.feature.scenes.ScenesScreen
 import cn.pxyb.mycontrol.ui.feature.search.GlobalSearchScreen
@@ -162,7 +163,8 @@ internal fun AuthenticatedShell(
     var toastError by remember { mutableStateOf(false) }
     var toastDragOffset by remember { mutableFloatStateOf(0f) }
     var toastDragging by remember { mutableStateOf(false) }
-    var settingsOpen by remember { mutableStateOf(false) }
+    var settingsSection by rememberSaveable { mutableStateOf<SettingsSection?>(null) }
+    val settingsOpen = settingsSection != null
     var quickJumpRequest by remember { mutableStateOf<QuickJumpRequest?>(null) }
     var recentQuickRoutes by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
     var searchFocusRequest by remember { mutableIntStateOf(0) }
@@ -451,7 +453,7 @@ internal fun AuthenticatedShell(
                         Key.Two -> navigateToTab(MainTab.Operations)
                         Key.Three -> navigateToTab(MainTab.Tools)
                         Key.Four -> navigateToTab(MainTab.Profile)
-                        Key.Comma -> settingsOpen = true
+                        Key.Comma -> settingsSection = SettingsSection.Appearance
                         else -> return@onPreviewKeyEvent false
                     }
                     true
@@ -496,7 +498,7 @@ internal fun AuthenticatedShell(
                         navigateToSubScreen(AppRoute.Search)
                     },
                     onOpenQrLogin = viewModel::openQrScanner,
-                    onOpenSettings = { settingsOpen = true },
+                    onOpenSettings = { settingsSection = SettingsSection.Appearance },
                     contentPadding = PaddingValues(
                         top = padding.calculateTopPadding(),
                         bottom = padding.calculateBottomPadding(),
@@ -796,8 +798,8 @@ internal fun AuthenticatedShell(
                         onInstallDownloadedUpdate = viewModel::installDownloadedAppUpdate,
                         onOpenReleases = viewModel::openAppReleasesPage,
                         onOpenNotifications = { viewModel.openWorkspace(WorkspaceDestination.Notifications) },
-                        onOpenSettings = { settingsOpen = true },
-                        assistantButtonVisible = profileState.assistantButtonVisible,
+                        onOpenSettings = { settingsSection = it },
+                        themePreference = themePreference,
                         onAssistantButtonVisibleChange = viewModel::setAssistantButtonVisible,
                     )
                 }
@@ -1013,13 +1015,14 @@ internal fun AuthenticatedShell(
                     notificationsEnabled = notificationsEnabled,
                     themePreference = themePreference,
                     initialSetup = initialSetupOpen,
+                    initialSection = settingsSection ?: SettingsSection.Appearance,
                     onRequestNotifications = onRequestNotifications,
                     onForceFullSync = viewModel::forceFullSync,
                     onThemePreferenceChange = onThemePreferenceChange,
                     onDismiss = {
                         if (initialSetupOpen) onInitialSetupComplete()
                         initialSetupOpen = false
-                        settingsOpen = false
+                        settingsSection = null
                     },
                 )
             }
