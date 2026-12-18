@@ -1,8 +1,10 @@
 package cn.pxyb.mycontrol.ui.feature.pickup
 
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.SystemClock
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -29,14 +31,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -44,14 +50,17 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import cn.pxyb.mycontrol.R
-import cn.pxyb.mycontrol.ui.components.button.AppSecondaryButton
-import cn.pxyb.mycontrol.ui.components.display.AppDivider
+import cn.pxyb.mycontrol.ui.components.button.AppButton
 import cn.pxyb.mycontrol.ui.components.display.AppStatusBadge
 import cn.pxyb.mycontrol.ui.components.display.AppStatusSemantic
+import cn.pxyb.mycontrol.ui.components.feedback.AppErrorState
+import cn.pxyb.mycontrol.ui.components.feedback.AppLoadingState
 import cn.pxyb.mycontrol.ui.components.feedback.LocalAppFeedback
 import cn.pxyb.mycontrol.ui.components.layout.AppPanel
 import cn.pxyb.mycontrol.ui.components.layout.AppSubPage
+import cn.pxyb.mycontrol.ui.theme.AppHaptics
 import cn.pxyb.mycontrol.ui.theme.ColorTokens
+import java.time.Duration
 import java.time.LocalTime
 import java.time.ZoneId
 import kotlinx.coroutines.delay
@@ -152,12 +161,20 @@ private val pickupStations = listOf(
 )
 
 @Composable
-internal fun PickupIdentityCodeScreen(contentPadding: PaddingValues, onBack: () -> Unit) {
+internal fun PickupIdentityCodeScreen(contentPadding: PaddingValues, onBack: () -> Unit, accountKey: String) {
     val context = LocalContext.current
     val feedback = LocalAppFeedback.current
-    var stationId by rememberSaveable { mutableIntStateOf(pickupStations.first().id) }
+    val preferences = remember(context) { context.getSharedPreferences("pickup_navigation", Context.MODE_PRIVATE) }
+    val stationKey = "station:$accountKey"
+    var stationId by rememberSaveable(accountKey) {
+        val saved = preferences.getInt(stationKey, pickupStations.first().id)
+        mutableIntStateOf(pickupStations.firstOrNull { it.id == saved }?.id ?: pickupStations.first().id)
+    }
     val station = pickupStations.first { it.id == stationId }
-    val layouts by rememberPickupShelfLayouts()
+    val mapStates = rememberSaveableStateHolder()
+    var retry by remember { mutableIntStateOf(0) }
+    val layouts by key(retry) { rememberPickupShelfLayouts() }
+    var lastLaunch by remember { mutableStateOf<Long?>(null) }
     val campusTime by produceState(initialValue = LocalTime.now(campusTimeZone)) {
         while (true) {
             value = LocalTime.now(campusTimeZone)
@@ -175,9 +192,17 @@ internal fun PickupIdentityCodeScreen(contentPadding: PaddingValues, onBack: () 
                     modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    PickupStationSelector(stationId, onSelect = { stationId = it })
+                    PickupStationSelector(stationId) { id ->
+                        if (id != stationId) {
+                            stationId = id
+                            preferences.edit().putInt(stationKey, id).apply()
+                        }
+                    }
                     AppPanel {
                         PickupStationRow(station, campusTime) {
+                            val now = SystemClock.elapsedRealtime()
+                            if (lastLaunch?.let { now - it < 800L } == true) return@PickupStationRow
+                            lastLaunch = now
                             try {
                                 context.startActivity(
                                     Intent(Intent.ACTION_VIEW, station.identityLink).setPackage(station.packageName),
@@ -188,25 +213,41 @@ internal fun PickupIdentityCodeScreen(contentPadding: PaddingValues, onBack: () 
                                 feedback.show("${station.appName}暂时无法打开此身份码页面。", error = true)
                             }
                         }
-                        AppDivider()
-                        val stationBrandColor = when (station.id) {
-                            2 -> ColorTokens.Blue.foreground
-                            4 -> ColorTokens.Amber.foreground
-                            else -> ColorTokens.Red.foreground
-                        }
-                        key(station.id) {
-                            PickupShelfMap(
-                                stationName = station.name,
-                                stationBrandColor = stationBrandColor,
-                                layout = layouts?.get(station.id),
-                                loading = layouts == null,
-                                modifier = Modifier.padding(12.dp),
+                    }
+                    AppPanel {
+                        val layout = layouts?.get(station.id)
+                        when {
+                            layouts == null -> AppLoadingState("正在读取货架地图…")
+                            layout == null -> AppErrorState(
+                                title = "货架地图暂不可用",
+                                message = "无法读取本站布局，仍可打开取件身份码。",
+                                onRetry = { retry++ },
                             )
+                            else -> mapStates.SaveableStateProvider("$accountKey:${station.id}") {
+                                val historyKey = "recent:$accountKey:${station.id}"
+                                var recent by remember(historyKey) {
+                                    mutableStateOf(preferences.getString(historyKey, null)?.split(',').orEmpty())
+                                }
+                                PickupShelfMap(
+                                    stationName = station.name,
+                                    stationBrandColor = when (station.id) {
+                                        2 -> ColorTokens.Blue.foreground
+                                        4 -> ColorTokens.Amber.foreground
+                                        else -> ColorTokens.Red.foreground
+                                    },
+                                    layout = layout,
+                                    recent = recent,
+                                    onHistoryChange = { codes ->
+                                        recent = codes
+                                        preferences.edit().putString(historyKey, codes.takeIf { it.isNotEmpty() }?.joinToString(",")).apply()
+                                    },
+                                    modifier = Modifier.padding(16.dp),
+                                )
+                            }
                         }
                     }
                     Text(
-                        if (station.id == 4) "货架布局和营业时间参考河地大几何地图。顺丰身份码在支付宝小程序中打开。"
-                        else "货架布局和营业时间参考河地大几何地图。",
+                        "营业时间和货架布局参考河地大几何地图，路线与距离为估算，请以现场为准。",
                         modifier = Modifier.padding(horizontal = 4.dp),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -220,6 +261,7 @@ internal fun PickupIdentityCodeScreen(contentPadding: PaddingValues, onBack: () 
 @Composable
 private fun PickupStationSelector(stationId: Int, onSelect: (Int) -> Unit) {
     val colors = MaterialTheme.colorScheme
+    val haptics = LocalHapticFeedback.current
     Row(
         modifier = Modifier.fillMaxWidth().selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -233,7 +275,12 @@ private fun PickupStationSelector(stationId: Int, onSelect: (Int) -> Unit) {
                     .heightIn(min = 64.dp)
                     .clip(MaterialTheme.shapes.medium)
                     .background(if (selected) colors.primaryContainer else colors.surface)
-                    .selectable(selected = selected, role = Role.Tab, onClick = { onSelect(station.id) })
+                    .selectable(selected = selected, role = Role.Tab) {
+                        if (!selected) {
+                            AppHaptics.tick(haptics)
+                            onSelect(station.id)
+                        }
+                    }
                     .padding(horizontal = 2.dp, vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
@@ -264,42 +311,43 @@ private fun PickupStationRow(station: PickupStation, now: LocalTime, onOpen: () 
         now >= station.closesAt.minusMinutes(30) -> "即将关门" to AppStatusSemantic.Warning
         else -> "营业中" to AppStatusSemantic.Success
     }
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    fun remaining(until: LocalTime): String {
+        val minutes = Duration.between(now.withSecond(0).withNano(0), until).toMinutes()
+        val hours = minutes / 60
+        return when {
+            hours == 0L -> "${minutes} 分钟"
+            minutes % 60 == 0L -> "${hours} 小时"
+            else -> "${hours} 小时 ${minutes % 60} 分钟"
+        }
+    }
+    val timeHint = when {
+        now >= station.closesAt -> "明天 ${station.opensAt} 开门"
+        now < station.opensAt -> "距开门 ${remaining(station.opensAt)}"
+        else -> "距关门 ${remaining(station.closesAt)}"
+    }
+    val colors = MaterialTheme.colorScheme
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Text(
-                    station.name,
-                    modifier = Modifier.align(Alignment.CenterVertically),
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                AppStatusBadge(
-                    status,
-                    semantic,
-                    modifier = Modifier.align(Alignment.CenterVertically),
-                )
-                Text(
-                    "营业 ${station.opensAt}–${station.closesAt}",
-                    modifier = Modifier.align(Alignment.CenterVertically),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    softWrap = false,
-                )
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(station.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                AppStatusBadge(status, semantic)
             }
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "${station.opensAt}–${station.closesAt}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.onSurfaceVariant,
+                )
+                Text(timeHint, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(
-                    modifier = Modifier.align(Alignment.CenterVertically),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     station.carrierIcons.forEach { icon ->
                         Image(
                             painter = painterResource(icon),
@@ -309,20 +357,26 @@ private fun PickupStationRow(station: PickupStation, now: LocalTime, onOpen: () 
                         )
                     }
                 }
-                Text(
-                    station.carriers,
-                    modifier = Modifier.align(Alignment.CenterVertically),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Text(station.carriers, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             }
         }
-        AppSecondaryButton(
-            text = "身份码",
-            onClick = onOpen,
-            modifier = Modifier.semantics { contentDescription = "在${station.appName}打开${station.name}身份码" },
-            icon = Icons.Outlined.QrCode,
-            compact = true,
-        )
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            AppButton(
+                text = "打开取件身份码",
+                onClick = onOpen,
+                modifier = Modifier.fillMaxWidth().semantics {
+                    contentDescription = "在${station.appName}打开${station.name}身份码"
+                },
+                icon = Icons.Outlined.QrCode,
+            )
+            Text(
+                if (station.id == 4) "将在支付宝小程序中打开" else "将在${station.appName}中打开",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+            )
+        }
     }
 }

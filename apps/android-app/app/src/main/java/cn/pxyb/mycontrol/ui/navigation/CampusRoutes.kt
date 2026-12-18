@@ -87,7 +87,8 @@ internal fun NavGraphBuilder.campusRoutes(shell: ShellRouteContext) = with(shell
         }
     }
     composable(AppRoute.PickupIdentity) {
-        PickupIdentityCodeScreen(contentPadding, navigateBackFromSubScreen)
+        val account = state.user ?: return@composable
+        PickupIdentityCodeScreen(contentPadding, navigateBackFromSubScreen, account.id.ifBlank { account.username })
     }
     composable(AppRoute.Campus) {
         val todayState by viewModel.todayState.collectAsStateWithLifecycle()

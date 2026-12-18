@@ -6,9 +6,9 @@ import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.PowerManager
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -26,32 +26,37 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.CenterFocusStrong
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloseFullscreen
-import androidx.compose.material.icons.outlined.Layers
-import androidx.compose.material.icons.outlined.LayersClear
+import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.OpenInFull
-import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.Remove
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -61,11 +66,15 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
@@ -76,9 +85,13 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import cn.pxyb.mycontrol.ui.components.button.AppSecondaryButton
+import cn.pxyb.mycontrol.ui.components.button.AppTextAction
+import cn.pxyb.mycontrol.ui.components.dialog.AppDialog
+import cn.pxyb.mycontrol.ui.components.feedback.AppErrorState
+import cn.pxyb.mycontrol.ui.components.feedback.AppLoadingState
+import cn.pxyb.mycontrol.ui.components.filter.AppFilterChip
 import cn.pxyb.mycontrol.ui.components.filter.AppSegmentedControl
-import cn.pxyb.mycontrol.ui.components.input.AppSelectField
-import cn.pxyb.mycontrol.ui.components.input.AppSelectOption
+import cn.pxyb.mycontrol.ui.components.input.AppTextField
 import cn.pxyb.mycontrol.ui.components.layout.AppHeaderIconButton
 import cn.pxyb.mycontrol.ui.components.layout.AppInsetPanel
 import cn.pxyb.mycontrol.ui.theme.AppHaptics
@@ -87,6 +100,8 @@ import cn.pxyb.mycontrol.ui.theme.isAppInDarkTheme
 import cn.pxyb.mycontrol.ui.theme.isReduceMotionEnabled
 import kotlin.math.abs
 import kotlin.math.max
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private const val MapZoomStep = 1.32f
 
@@ -95,23 +110,11 @@ private const val MapZoomStep = 1.32f
 internal fun PickupShelfMap(
     stationName: String,
     stationBrandColor: Color,
-    layout: PickupShelfLayout?,
-    loading: Boolean,
+    layout: PickupShelfLayout,
+    recent: List<String>,
+    onHistoryChange: (List<String>) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    if (layout == null) {
-        AppInsetPanel(modifier) {
-            Box(Modifier.fillMaxWidth().height(360.dp), contentAlignment = Alignment.Center) {
-                Text(
-                    if (loading) "正在读取货架地图…" else "暂无货架地图",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        return
-    }
-
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val haptics = LocalHapticFeedback.current
@@ -144,25 +147,53 @@ internal fun PickupShelfMap(
             sky = shelfColors,
         )
     }
-    val sceneData = remember(parsed, palette) { buildDioramaScene3D(parsed, palette) }
-
-    val controller = remember(parsed) { PickupShelf3DController(parsed, sceneData) }
+    var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
+    var cameraPreset by rememberSaveable { mutableStateOf<ShelfCameraPreset?>(ShelfCameraPreset.Overview) }
+    var closeUp by rememberSaveable { mutableStateOf(false) }
+    var cutawayEnabled by rememberSaveable { mutableStateOf(true) }
+    var buildAttempt by remember { mutableIntStateOf(0) }
+    val scene by key(parsed, palette, buildAttempt) {
+        produceState<Result<DioramaSceneData3D>?>(null) {
+            value = withContext(Dispatchers.Default) { runCatching { buildDioramaScene3D(parsed, palette) } }
+        }
+    }
+    val sceneData = scene?.getOrNull()
+    if (sceneData == null) {
+        if (scene == null) AppLoadingState("正在准备货架导航…")
+        else AppErrorState(
+            title = "货架地图生成失败",
+            message = "仍可打开取件身份码。",
+            onRetry = { buildAttempt++ },
+        )
+        return
+    }
+    val controller = remember(parsed, sceneData) {
+        PickupShelf3DController(parsed, sceneData).apply {
+            selectShelf(selectedId)
+            if (closeUp) showCloseUp() else applyPreset(cameraPreset ?: ShelfCameraPreset.Overview, instant = true)
+        }
+    }
     var snapshot by remember(parsed) { mutableStateOf<ShelfCameraSnapshot?>(null) }
-    var selectedId by remember(parsed) { mutableStateOf<String?>(null) }
-    var activeRoute by remember(parsed) { mutableStateOf<ShelfRouteResult?>(null) }
-    var cameraPreset by remember(parsed) { mutableStateOf<ShelfCameraPreset?>(ShelfCameraPreset.Overview) }
-    var closeUp by remember(parsed) { mutableStateOf(false) }
-    var cutawayEnabled by remember { mutableStateOf(true) }
-    var pickerOpen by remember(parsed) { mutableStateOf(false) }
+    var activeRoute by remember(controller) { mutableStateOf(controller.routeResult) }
+    var query by remember { mutableStateOf("") }
+    var toolsOpen by remember { mutableStateOf(false) }
+    var searchOpen by remember { mutableStateOf(false) }
+    val latestRecent by rememberUpdatedState(recent)
+    val focus = LocalFocusManager.current
+    val mapPosition = remember { BringIntoViewRequester() }
+    var locateRequest by remember { mutableIntStateOf(0) }
     var fullscreenOpen by remember(parsed) { mutableStateOf(false) }
     var renderUnsupported by remember(parsed) { mutableStateOf(false) }
     val activeTextureView = remember(parsed) { arrayOfNulls<PickupShelf3DTextureView>(1) }
 
-    LaunchedEffect(parsed, sceneData) {
-        controller.updateScene(parsed, sceneData, resetCamera = false)
+    LaunchedEffect(locateRequest) {
+        if (locateRequest > 0) {
+            withFrameNanos { }
+            mapPosition.bringIntoView()
+        }
     }
 
-    LaunchedEffect(reduceMotion, powerSaveMode, cutawayEnabled) {
+    LaunchedEffect(controller, reduceMotion, powerSaveMode, cutawayEnabled) {
         controller.updatePreferences(
             reduceMotion = reduceMotion,
             powerSaveMode = powerSaveMode,
@@ -178,9 +209,27 @@ internal fun PickupShelfMap(
         }
     }
     val onResetView = { onSelectPreset(ShelfCameraPreset.Overview) }
+    val onToggleCloseUp = {
+        if (closeUp) {
+            onResetView()
+        } else {
+            cameraPreset = null
+            closeUp = true
+            controller.showCloseUp()
+        }
+    }
     val onSelectShelf: (String) -> Unit = { id ->
+        focus.clearFocus()
+        query = ""
+        searchOpen = false
+        toolsOpen = false
+        if (!fullscreenOpen) locateRequest++
         selectedId = id
         activeRoute = controller.selectShelf(id)
+        parsed.regionById(id)?.region?.code?.let { code ->
+            val updated = (listOf(code) + latestRecent).distinct().take(3)
+            if (updated != latestRecent) onHistoryChange(updated)
+        }
         if (cameraPreset != ShelfCameraPreset.Overview && cameraPreset != ShelfCameraPreset.TopDown) {
             onResetView()
         }
@@ -204,7 +253,10 @@ internal fun PickupShelfMap(
         controller.onUserCameraGesture = {
             if (cameraPreset != null) cameraPreset = null
         }
-        controller.onRenderError = { renderUnsupported = true }
+        controller.onRenderError = {
+            fullscreenOpen = false
+            renderUnsupported = true
+        }
         onDispose {
             controller.onSnapshotUpdated = null
             controller.onShelfPicked = null
@@ -232,7 +284,6 @@ internal fun PickupShelfMap(
         layout.regions
             .filter { it.kind == PickupShelfKind.Shelf }
             .sortedWith(compareBy<PickupShelfRegion> { it.code.toIntOrNull() ?: Int.MAX_VALUE }.thenBy { it.code })
-            .map { AppSelectOption(it.id, it.name) }
     }
     val kinds = remember(layout) {
         PickupShelfKind.entries.filter { kind -> layout.regions.any { it.kind == kind } }
@@ -248,7 +299,6 @@ internal fun PickupShelfMap(
     val canZoomIn = snapshot?.canZoomIn ?: true
     val canZoomOut = snapshot?.canZoomOut ?: true
     val selectedRegion = remember(parsed, selectedId) { parsed.regionById(selectedId) }
-    val showCutawayHint = cutawayEnabled && cameraPreset != ShelfCameraPreset.TopDown
 
     val overlayStyle = remember(colors, darkTheme, doorColors, counterColors, deskColors) {
         ShelfLabelOverlayStyle(
@@ -269,226 +319,189 @@ internal fun PickupShelfMap(
         )
     }
 
-    val mapTools: @Composable () -> Unit = {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-        ) {
-            if (selectedRegion != null) {
-                AppSecondaryButton(
-                    text = if (closeUp) "回到全景" else "查看近景",
-                    onClick = {
-                        if (closeUp) {
-                            onResetView()
-                        } else {
-                            cameraPreset = null
-                            closeUp = true
-                            controller.showCloseUp()
-                        }
-                    },
-                    modifier = Modifier.padding(end = 8.dp),
-                    compact = true,
-                )
-            }
-            Shelf3DFloatingToolCapsule(
-                canZoomIn = canZoomIn,
-                canZoomOut = canZoomOut,
-                cutawayEnabled = cutawayEnabled,
-                showCutawayHint = showCutawayHint,
-                onZoomIn = {
-                    cameraPreset = null
-                    controller.zoomBy(MapZoomStep)
-                },
-                onZoomOut = {
-                    cameraPreset = null
-                    controller.zoomBy(1f / MapZoomStep)
-                },
-                onToggleCutaway = { cutawayEnabled = !cutawayEnabled },
-            )
-        }
-    }
-
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        // 顶部精简标题栏：标题与高频「全屏 / 复位」入口，把首屏空间还给 3D 画面
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("货架地图", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    "${options.size} 个货架 · 3D 沙盘 · ${zoomLabel}%",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.onSurfaceVariant,
-                )
-            }
-            AppHeaderIconButton(
-                icon = Icons.Outlined.CenterFocusStrong,
-                contentDescription = "复位 3D 视角",
-                onClick = onResetView,
-                enabled = !renderUnsupported,
-                iconSize = 20.dp,
-                useTopBarIcon = false,
-            )
-            AppHeaderIconButton(
-                icon = Icons.Outlined.OpenInFull,
-                contentDescription = "全屏查看 3D 货架地图",
-                onClick = { fullscreenOpen = true },
-                enabled = !renderUnsupported,
-                iconSize = 20.dp,
-                iconTint = colors.primary,
-                useTopBarIcon = false,
-            )
-        }
-
-        // 视角快捷切换（全景 / 立体 / 俯视 / 入口）
-        AppSegmentedControl<ShelfCameraPreset?>(
-            options = ShelfCameraPreset.entries,
-            selected = cameraPreset,
-            onSelect = onSelectPreset,
-            label = { it?.label.orEmpty() },
-            enabled = !renderUnsupported,
-            singleLineLabels = true,
-        )
-
-        // 为地图单独保留完整视口，避免浮动按钮遮住边缘货架。
-        AppInsetPanel {
-            BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(MaterialTheme.shapes.small),
-            ) {
-                val mapHeight = (maxWidth * 1.16f).coerceIn(360.dp, 460.dp)
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(mapHeight)
-                        .clipToBounds()
-                        .semantics {
-                            contentDescription = "${stationName}3D 写实货架地图"
-                            stateDescription = "${zoomLabel}%"
-                        },
-                ) {
-                    if (renderUnsupported) {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text(
-                                "当前设备暂不支持 OpenGL ES 3.0 3D 渲染",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.onSurfaceVariant,
-                            )
-                        }
-                    } else if (fullscreenOpen) {
-                        // 全屏展开期间仅保留全屏内的单一 TextureView 渲染线程，避免双视图争抢控制器
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text(
-                                "正在全屏浏览 3D 沙盘…",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.onSurfaceVariant,
-                            )
-                        }
-                    } else {
-                        Shelf3DViewportCanvas(
-                            stationName = stationName,
-                            parsed = parsed,
-                            sceneData = sceneData,
-                            controller = controller,
-                            snapshot = snapshot,
-                            selectedId = selectedId,
-                            overlayStyle = overlayStyle,
-                            activeTextureView = activeTextureView,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
-                }
-            }
-        }
-
-        if (!renderUnsupported && !fullscreenOpen) mapTools()
-
-        // 选中货架后的室内取件与出库导引卡片
-        if (selectedRegion != null) {
-            SelectedShelfRouteBanner(
-                selectedRegion = selectedRegion,
-                activeRoute = activeRoute,
-                onClear = onClearSelection,
-            )
-        }
-
-        // 图例
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            kinds.forEach { kind ->
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(Modifier.size(8.dp).background(legendColors.getValue(kind), CircleShape))
-                    Text(kind.label, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
-                }
-            }
-            if (selectedRegion != null) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(Modifier.size(8.dp).background(blueColors.foreground, CircleShape))
-                    Text("取件路线", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
-                }
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(Modifier.size(8.dp).background(doorColors.foreground, CircleShape))
-                    Text("出库路线", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
-                }
-            }
-        }
-
-        Text(
-            "全景下方是大门 · 点货架看路线 · 双指缩放平移 · 双击回全景",
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.onSurfaceVariant,
-        )
-
-        AppSelectField(
-            label = "定位货架",
-            value = selectedId,
-            options = options,
-            onValueChange = onSelectShelf,
-            expanded = pickerOpen,
-            onExpandedChange = { pickerOpen = it },
-            placeholder = "点模型或选择编号",
-            icon = Icons.Outlined.Place,
-            compact = true,
-        )
-    }
-
-    if (fullscreenOpen && !renderUnsupported) {
-        FullscreenShelfMapDialog(
+    val viewport: @Composable (Modifier) -> Unit = { viewportModifier ->
+        Shelf3DViewportCanvas(
             stationName = stationName,
             parsed = parsed,
             sceneData = sceneData,
             controller = controller,
             snapshot = snapshot,
             selectedId = selectedId,
-            selectedRegion = selectedRegion,
-            activeRoute = activeRoute,
-            cameraPreset = cameraPreset,
-            mapTools = mapTools,
-            zoomLabel = zoomLabel,
-            options = options,
             overlayStyle = overlayStyle,
             activeTextureView = activeTextureView,
-            onSelectPreset = onSelectPreset,
-            onSelectShelf = onSelectShelf,
-            onClearSelection = onClearSelection,
-            onResetView = onResetView,
-            onDismiss = { fullscreenOpen = false },
+            modifier = viewportModifier.clipToBounds().semantics {
+                contentDescription = "${stationName}3D 货架地图"
+                stateDescription = selectedRegion?.region?.name ?: "未定位货架"
+            },
         )
+    }
+
+    val mapFooter: @Composable () -> Unit = {
+        if (!renderUnsupported) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                AppSegmentedControl<ShelfCameraPreset?>(
+                    options = listOf(ShelfCameraPreset.Overview, ShelfCameraPreset.TopDown, ShelfCameraPreset.Isometric),
+                    selected = cameraPreset,
+                    onSelect = onSelectPreset,
+                    label = { it?.label.orEmpty() },
+                    modifier = Modifier.weight(1f),
+                    singleLineLabels = true,
+                )
+                AppHeaderIconButton(
+                    icon = Icons.Outlined.MoreHoriz,
+                    contentDescription = if (toolsOpen) "收起地图工具" else "更多地图工具和图例",
+                    onClick = { toolsOpen = !toolsOpen },
+                    iconTint = if (toolsOpen) colors.primary else colors.onSurfaceVariant,
+                    useTopBarIcon = false,
+                )
+            }
+            if (toolsOpen) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        AppHeaderIconButton(
+                            icon = Icons.Outlined.Remove,
+                            contentDescription = "缩小地图",
+                            onClick = {
+                                cameraPreset = null
+                                controller.zoomBy(1f / MapZoomStep)
+                            },
+                            enabled = canZoomOut,
+                            useTopBarIcon = false,
+                        )
+                        Text("$zoomLabel%", style = MaterialTheme.typography.labelMedium)
+                        AppHeaderIconButton(
+                            icon = Icons.Outlined.Add,
+                            contentDescription = "放大地图",
+                            onClick = {
+                                cameraPreset = null
+                                controller.zoomBy(MapZoomStep)
+                            },
+                            enabled = canZoomIn,
+                            useTopBarIcon = false,
+                        )
+                    }
+                    AppFilterChip(
+                        label = "入口视角",
+                        selected = cameraPreset == ShelfCameraPreset.Entrance,
+                        onClick = { onSelectPreset(ShelfCameraPreset.Entrance) },
+                    )
+                    AppFilterChip("智能剖墙", cutawayEnabled, onClick = { cutawayEnabled = !cutawayEnabled })
+                }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    kinds.forEach { kind -> ShelfLegendItem(kind.label, legendColors.getValue(kind)) }
+                    ShelfLegendItem("取件路线", blueColors.foreground)
+                    ShelfLegendItem("出库路线", doorColors.foreground)
+                }
+                Text(
+                    "全景下方是大门。点货架看路线，单指旋转，双指缩放或平移，双击回到全景。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+        }
+        if (selectedRegion != null) {
+            SelectedShelfRouteBanner(
+                selectedRegion = selectedRegion,
+                activeRoute = activeRoute,
+                closeUp = closeUp,
+                onToggleCloseUp = if (renderUnsupported) null else onToggleCloseUp,
+                onClear = onClearSelection,
+            )
+        }
+    }
+
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("货架导航", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            AppTextAction(
+                text = "全部 ${options.size} 个",
+                onClick = {
+                    focus.clearFocus()
+                    searchOpen = true
+                },
+                showChevron = true,
+            )
+            AppHeaderIconButton(
+                icon = Icons.Outlined.OpenInFull,
+                contentDescription = "全屏查看货架地图",
+                onClick = {
+                    focus.clearFocus()
+                    fullscreenOpen = true
+                },
+                enabled = !renderUnsupported,
+                iconTint = colors.primary,
+                useTopBarIcon = false,
+            )
+        }
+        ShelfSearch(
+            options = options,
+            selectedId = selectedId,
+            query = query,
+            onQueryChange = { query = it },
+            recent = recent,
+            onClearRecent = { onHistoryChange(emptyList()) },
+            onSelect = onSelectShelf,
+        )
+
+        Column(
+            modifier = Modifier.fillMaxWidth().bringIntoViewRequester(mapPosition),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (renderUnsupported) {
+                AppErrorState(
+                    title = "暂时无法显示 3D 地图",
+                    message = "仍可搜索货架查看文字路线，或直接打开取件身份码。",
+                    onRetry = { renderUnsupported = false },
+                )
+            } else {
+                AppInsetPanel {
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        val mapHeight = (maxWidth * 1.16f).coerceIn(360.dp, 460.dp)
+                        // 全屏时保留原页面占位，同一时间只让一个 TextureView 驱动控制器。
+                        Box(Modifier.fillMaxWidth().height(mapHeight)) {
+                            if (!fullscreenOpen) viewport(Modifier.fillMaxSize())
+                        }
+                    }
+                }
+            }
+            if (!fullscreenOpen) mapFooter()
+        }
+    }
+
+    if (fullscreenOpen && !renderUnsupported) {
+        FullscreenShelfMapDialog(
+            stationName = stationName,
+            onSearch = { searchOpen = true },
+            onDismiss = { fullscreenOpen = false },
+            viewport = viewport,
+            mapFooter = mapFooter,
+        )
+    }
+    if (searchOpen) {
+        var dialogQuery by remember { mutableStateOf("") }
+        AppDialog(
+            title = "$stationName · 查找货架",
+            onDismissRequest = { searchOpen = false },
+        ) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ShelfSearch(
+                    options = options,
+                    selectedId = selectedId,
+                    query = dialogQuery,
+                    onQueryChange = { dialogQuery = it },
+                    recent = recent,
+                    onClearRecent = { onHistoryChange(emptyList()) },
+                    onSelect = onSelectShelf,
+                    showAll = true,
+                )
+            }
+        }
     }
 }
 
@@ -550,112 +563,162 @@ private fun Shelf3DViewportCanvas(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Shelf3DFloatingToolCapsule(
-    canZoomIn: Boolean,
-    canZoomOut: Boolean,
-    cutawayEnabled: Boolean,
-    showCutawayHint: Boolean,
-    onZoomIn: () -> Unit,
-    onZoomOut: () -> Unit,
-    onToggleCutaway: () -> Unit,
-    modifier: Modifier = Modifier,
+private fun ShelfSearch(
+    options: List<PickupShelfRegion>,
+    selectedId: String?,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    recent: List<String>,
+    onClearRecent: () -> Unit,
+    onSelect: (String) -> Unit,
+    showAll: Boolean = false,
 ) {
-    val colors = MaterialTheme.colorScheme
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(24.dp),
-        color = colors.surface.copy(alpha = 0.90f),
-        border = BorderStroke(0.6.dp, colors.outlineVariant),
-        shadowElevation = 0.dp,
+    val numeric = remember(options) { options.all { it.code.toIntOrNull() != null } }
+    val maxLength = remember(options) { options.maxOfOrNull { it.code.length } ?: 0 }
+    val matches = remember(options, query) { options.filter { it.code.startsWith(query) } }
+    val exact = matches.firstOrNull { it.code == query }
+    val focus = LocalFocusManager.current
+    val recentShelves = remember(options, recent) {
+        recent.mapNotNull { code -> options.firstOrNull { it.code == code } }
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
+        AppTextField(
+            value = query,
+            onValueChange = { value ->
+                if (value.length <= maxLength && value.all { if (numeric) it.isDigit() else it.isLetter() }) {
+                    onQueryChange(value.uppercase())
+                }
+            },
+            modifier = Modifier.weight(1f),
+            placeholder = if (numeric) "输入货架编号" else "输入区域字母",
+            leadingIcon = Icons.Outlined.Search,
+            errorMessage = if (query.isNotEmpty() && matches.isEmpty()) "本站没有这个货架" else null,
+            keyboardOptions = KeyboardOptions(
+                keyboardType = if (numeric) KeyboardType.Number else KeyboardType.Ascii,
+                capitalization = if (numeric) KeyboardCapitalization.None else KeyboardCapitalization.Characters,
+                imeAction = ImeAction.Search,
+            ),
+            keyboardActions = KeyboardActions(onSearch = {
+                focus.clearFocus()
+                if (exact != null) onSelect(exact.id)
+            }),
+        )
+        AppSecondaryButton(
+            text = "定位",
+            onClick = { if (exact != null) onSelect(exact.id) },
+            enabled = exact != null,
+            height = 40.dp,
+            compact = true,
+        )
+    }
+    if (query.isEmpty() && recentShelves.isNotEmpty()) {
         Row(
-            modifier = Modifier.padding(horizontal = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            AppHeaderIconButton(
-                icon = Icons.Outlined.Add,
-                contentDescription = "放大 3D 地图",
-                onClick = onZoomIn,
-                enabled = canZoomIn,
-                size = 38.dp,
-                iconSize = 18.dp,
-                useTopBarIcon = false,
-            )
-            AppHeaderIconButton(
-                icon = Icons.Outlined.Remove,
-                contentDescription = "缩小 3D 地图",
-                onClick = onZoomOut,
-                enabled = canZoomOut,
-                size = 38.dp,
-                iconSize = 18.dp,
-                useTopBarIcon = false,
-            )
-            AppHeaderIconButton(
-                icon = if (cutawayEnabled) Icons.Outlined.Layers else Icons.Outlined.LayersClear,
-                contentDescription = if (cutawayEnabled) "关闭智能剖墙" else "开启智能剖墙",
-                onClick = onToggleCutaway,
-                size = 38.dp,
-                iconSize = 18.dp,
-                iconTint = if (showCutawayHint) colors.primary else colors.onSurfaceVariant,
-                useTopBarIcon = false,
-            )
+            Text("最近查找", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(
+                modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                recentShelves.forEach { shelf ->
+                    ShelfCodeChip(shelf, selectedId, onSelect)
+                }
+            }
+            AppTextAction("清空", onClick = onClearRecent)
+        }
+    }
+    if (matches.isNotEmpty() && (query.isNotEmpty() || showAll || !numeric)) {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            matches.forEach { shelf -> ShelfCodeChip(shelf, selectedId, onSelect) }
         }
     }
 }
 
 @Composable
+private fun ShelfCodeChip(shelf: PickupShelfRegion, selectedId: String?, onSelect: (String) -> Unit) {
+    AppFilterChip(
+        label = shelf.code,
+        selected = selectedId == shelf.id,
+        onClick = { onSelect(shelf.id) },
+        modifier = Modifier.semantics { contentDescription = shelf.name },
+    )
+}
+
+@Composable
+private fun ShelfLegendItem(label: String, color: Color) {
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(8.dp).background(color, CircleShape))
+        Text(label, style = MaterialTheme.typography.labelMedium)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 private fun SelectedShelfRouteBanner(
     selectedRegion: ShelfRegion3D,
     activeRoute: ShelfRouteResult?,
+    closeUp: Boolean,
+    onToggleCloseUp: (() -> Unit)?,
     onClear: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    AppInsetPanel(modifier = modifier, containerColor = colors.primaryContainer) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 12.dp, top = 8.dp, end = 4.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+    AppInsetPanel(containerColor = colors.primaryContainer) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     selectedRegion.region.name,
-                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleSmall,
                     color = colors.onPrimaryContainer,
                 )
-                if (activeRoute != null) {
-                    Text(
-                        activeRoute.location,
-                        style = MaterialTheme.typography.labelMedium,
+                if (onToggleCloseUp != null) {
+                    AppTextAction(
+                        text = if (closeUp) "回到全景" else "查看近景",
+                        onClick = onToggleCloseUp,
                         color = colors.onPrimaryContainer,
                     )
                 }
-                val routeText = if (activeRoute != null && activeRoute.toShelfMeters > 0) {
-                    buildString {
-                        append("从大门出发，${activeRoute.directions}\n")
-                        append("蓝线取件约 ${activeRoute.toShelfMeters} 米")
-                        if (activeRoute.toCounterMeters > 0) append(" · 绿线出库约 ${activeRoute.toCounterMeters} 米")
-                    }
-                } else {
-                    "暂无步行路线，请对照高亮货架和周围编号"
-                }
-                Text(
-                    routeText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onPrimaryContainer,
+                AppHeaderIconButton(
+                    icon = Icons.Outlined.Close,
+                    contentDescription = "取消定位货架",
+                    onClick = onClear,
+                    iconSize = 18.dp,
+                    iconTint = colors.onPrimaryContainer,
+                    useTopBarIcon = false,
                 )
             }
-            AppHeaderIconButton(
-                icon = Icons.Outlined.Close,
-                contentDescription = "取消定位货架",
-                onClick = onClear,
-                iconSize = 18.dp,
-                iconTint = colors.onPrimaryContainer,
-                useTopBarIcon = false,
-            )
+            if (activeRoute != null) {
+                Text(activeRoute.location, style = MaterialTheme.typography.labelMedium, color = colors.onPrimaryContainer)
+            }
+            if (activeRoute != null && activeRoute.toShelfMeters > 0) {
+                Text(
+                    "大门出发  ${activeRoute.directions}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onPrimaryContainer,
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    ShelfLegendItem("取件约 ${activeRoute.toShelfMeters} 米", ColorTokens.Blue.foreground)
+                    if (activeRoute.toCounterMeters > 0) {
+                        ShelfLegendItem("出库约 ${activeRoute.toCounterMeters} 米", ColorTokens.Green.foreground)
+                    }
+                }
+            } else {
+                Text("暂无步行路线，请对照周围编号。", style = MaterialTheme.typography.bodySmall, color = colors.onPrimaryContainer)
+            }
         }
     }
 }
@@ -663,27 +726,11 @@ private fun SelectedShelfRouteBanner(
 @Composable
 private fun FullscreenShelfMapDialog(
     stationName: String,
-    parsed: ParsedShelf3DLayout,
-    sceneData: DioramaSceneData3D,
-    controller: PickupShelf3DController,
-    snapshot: ShelfCameraSnapshot?,
-    selectedId: String?,
-    selectedRegion: ShelfRegion3D?,
-    activeRoute: ShelfRouteResult?,
-    cameraPreset: ShelfCameraPreset?,
-    mapTools: @Composable () -> Unit,
-    zoomLabel: Int,
-    options: List<AppSelectOption<String>>,
-    overlayStyle: ShelfLabelOverlayStyle,
-    activeTextureView: Array<PickupShelf3DTextureView?>,
-    onSelectPreset: (ShelfCameraPreset?) -> Unit,
-    onSelectShelf: (String) -> Unit,
-    onClearSelection: () -> Unit,
-    onResetView: () -> Unit,
+    onSearch: () -> Unit,
     onDismiss: () -> Unit,
+    viewport: @Composable (Modifier) -> Unit,
+    mapFooter: @Composable () -> Unit,
 ) {
-    var fullscreenPickerOpen by remember { mutableStateOf(false) }
-
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
@@ -718,87 +765,26 @@ private fun FullscreenShelfMapDialog(
                 .navigationBarsPadding(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Column(
-                modifier = Modifier
-                    .widthIn(max = 560.dp)
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+            Row(
+                modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(start = 16.dp, end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = colors.surface.copy(alpha = 0.92f),
-                    border = BorderStroke(0.6.dp, colors.outlineVariant),
-                    shadowElevation = 0.dp,
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 16.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                "${stationName} · 3D 沙盘",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = colors.onSurface,
-                            )
-                            Text(
-                                "${options.size} 个货架 · 缩放 ${zoomLabel}%",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colors.onSurfaceVariant,
-                            )
-                        }
-                        AppHeaderIconButton(
-                            icon = Icons.Outlined.CenterFocusStrong,
-                            contentDescription = "复位 3D 视角",
-                            onClick = onResetView,
-                            size = 40.dp,
-                            iconSize = 20.dp,
-                            useTopBarIcon = false,
-                        )
-                        AppHeaderIconButton(
-                            icon = Icons.Outlined.CloseFullscreen,
-                            contentDescription = "退出全屏",
-                            onClick = onDismiss,
-                            size = 40.dp,
-                            iconSize = 20.dp,
-                            useTopBarIcon = false,
-                        )
-                    }
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(28.dp),
-                    color = colors.surface.copy(alpha = 0.90f),
-                    border = BorderStroke(0.6.dp, colors.outlineVariant),
-                    shadowElevation = 0.dp,
-                ) {
-                    Box(Modifier.padding(4.dp)) {
-                        AppSegmentedControl<ShelfCameraPreset?>(
-                            options = ShelfCameraPreset.entries,
-                            selected = cameraPreset,
-                            onSelect = onSelectPreset,
-                            label = { it?.label.orEmpty() },
-                            singleLineLabels = true,
-                        )
-                    }
-                }
+                Text("$stationName · 货架导航", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                AppHeaderIconButton(
+                    icon = Icons.Outlined.Search,
+                    contentDescription = "查找货架",
+                    onClick = onSearch,
+                    useTopBarIcon = false,
+                )
+                AppHeaderIconButton(
+                    icon = Icons.Outlined.CloseFullscreen,
+                    contentDescription = "退出全屏",
+                    onClick = onDismiss,
+                    useTopBarIcon = false,
+                )
             }
 
-            Shelf3DViewportCanvas(
-                stationName = stationName,
-                parsed = parsed,
-                sceneData = sceneData,
-                controller = controller,
-                snapshot = snapshot,
-                selectedId = selectedId,
-                overlayStyle = overlayStyle,
-                activeTextureView = activeTextureView,
-                modifier = Modifier.fillMaxWidth().weight(1f).clipToBounds(),
-            )
-            mapTools()
+            viewport(Modifier.fillMaxWidth().weight(1f))
 
             BoxWithConstraints(Modifier.widthIn(max = 560.dp).fillMaxWidth()) {
                 Column(
@@ -808,33 +794,7 @@ private fun FullscreenShelfMapDialog(
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (selectedRegion != null) {
-                        SelectedShelfRouteBanner(
-                            selectedRegion = selectedRegion,
-                            activeRoute = activeRoute,
-                            onClear = onClearSelection,
-                        )
-                    }
-                    Surface(
-                        shape = MaterialTheme.shapes.medium,
-                        color = colors.surface.copy(alpha = 0.94f),
-                        border = BorderStroke(0.6.dp, colors.outlineVariant),
-                        shadowElevation = 0.dp,
-                    ) {
-                        Box(Modifier.padding(12.dp)) {
-                            AppSelectField(
-                                label = "定位货架",
-                                value = selectedId,
-                                options = options,
-                                onValueChange = onSelectShelf,
-                                expanded = fullscreenPickerOpen,
-                                onExpandedChange = { fullscreenPickerOpen = it },
-                                placeholder = "点模型或选择编号",
-                                icon = Icons.Outlined.Place,
-                                compact = true,
-                            )
-                        }
-                    }
+                    mapFooter()
                 }
             }
         }

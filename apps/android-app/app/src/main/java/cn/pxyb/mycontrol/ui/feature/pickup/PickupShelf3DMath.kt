@@ -170,9 +170,9 @@ internal class ParsedShelf3DLayout(val layout: PickupShelfLayout) {
             val nextC = cells[start + 1].second - cells[start].second
             val turn = dc * nextR - dr * nextC
             val action = when {
-                turn > 0 -> "右转"
-                turn < 0 -> "左转"
-                else -> "直行"
+                turn > 0 -> "↱ 右转"
+                turn < 0 -> "↰ 左转"
+                else -> "↑ 直行"
             }
             dr = nextR
             dc = nextC
@@ -183,7 +183,7 @@ internal class ParsedShelf3DLayout(val layout: PickupShelfLayout) {
             steps.add("${action}约${((end - start) * 0.92f).roundToInt()}米")
             start = end
         }
-        return steps.joinToString(" → ")
+        return steps.joinToString("  ")
     }
 }
 
