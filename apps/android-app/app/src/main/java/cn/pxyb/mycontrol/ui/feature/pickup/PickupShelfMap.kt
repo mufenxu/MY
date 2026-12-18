@@ -8,7 +8,6 @@ import android.os.Build
 import android.os.PowerManager
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -51,7 +50,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -111,8 +109,6 @@ internal fun PickupShelfMap(
     stationName: String,
     stationBrandColor: Color,
     layout: PickupShelfLayout,
-    recent: List<String>,
-    onHistoryChange: (List<String>) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -178,7 +174,6 @@ internal fun PickupShelfMap(
     var query by remember { mutableStateOf("") }
     var toolsOpen by remember { mutableStateOf(false) }
     var searchOpen by remember { mutableStateOf(false) }
-    val latestRecent by rememberUpdatedState(recent)
     val focus = LocalFocusManager.current
     val mapPosition = remember { BringIntoViewRequester() }
     var locateRequest by remember { mutableIntStateOf(0) }
@@ -226,10 +221,6 @@ internal fun PickupShelfMap(
         if (!fullscreenOpen) locateRequest++
         selectedId = id
         activeRoute = controller.selectShelf(id)
-        parsed.regionById(id)?.region?.code?.let { code ->
-            val updated = (listOf(code) + latestRecent).distinct().take(3)
-            if (updated != latestRecent) onHistoryChange(updated)
-        }
         if (cameraPreset != ShelfCameraPreset.Overview && cameraPreset != ShelfCameraPreset.TopDown) {
             onResetView()
         }
@@ -444,8 +435,6 @@ internal fun PickupShelfMap(
             selectedId = selectedId,
             query = query,
             onQueryChange = { query = it },
-            recent = recent,
-            onClearRecent = { onHistoryChange(emptyList()) },
             onSelect = onSelectShelf,
         )
 
@@ -495,8 +484,6 @@ internal fun PickupShelfMap(
                     selectedId = selectedId,
                     query = dialogQuery,
                     onQueryChange = { dialogQuery = it },
-                    recent = recent,
-                    onClearRecent = { onHistoryChange(emptyList()) },
                     onSelect = onSelectShelf,
                     showAll = true,
                 )
@@ -570,8 +557,6 @@ private fun ShelfSearch(
     selectedId: String?,
     query: String,
     onQueryChange: (String) -> Unit,
-    recent: List<String>,
-    onClearRecent: () -> Unit,
     onSelect: (String) -> Unit,
     showAll: Boolean = false,
 ) {
@@ -580,9 +565,6 @@ private fun ShelfSearch(
     val matches = remember(options, query) { options.filter { it.code.startsWith(query) } }
     val exact = matches.firstOrNull { it.code == query }
     val focus = LocalFocusManager.current
-    val recentShelves = remember(options, recent) {
-        recent.mapNotNull { code -> options.firstOrNull { it.code == code } }
-    }
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -616,23 +598,6 @@ private fun ShelfSearch(
             height = 40.dp,
             compact = true,
         )
-    }
-    if (query.isEmpty() && recentShelves.isNotEmpty()) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text("最近查找", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(
-                modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                recentShelves.forEach { shelf ->
-                    ShelfCodeChip(shelf, selectedId, onSelect)
-                }
-            }
-            AppTextAction("清空", onClick = onClearRecent)
-        }
     }
     if (matches.isNotEmpty() && (query.isNotEmpty() || showAll || !numeric)) {
         FlowRow(

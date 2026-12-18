@@ -224,10 +224,6 @@ internal fun PickupIdentityCodeScreen(contentPadding: PaddingValues, onBack: () 
                                 onRetry = { retry++ },
                             )
                             else -> mapStates.SaveableStateProvider("$accountKey:${station.id}") {
-                                val historyKey = "recent:$accountKey:${station.id}"
-                                var recent by remember(historyKey) {
-                                    mutableStateOf(preferences.getString(historyKey, null)?.split(',').orEmpty())
-                                }
                                 PickupShelfMap(
                                     stationName = station.name,
                                     stationBrandColor = when (station.id) {
@@ -236,11 +232,6 @@ internal fun PickupIdentityCodeScreen(contentPadding: PaddingValues, onBack: () 
                                         else -> ColorTokens.Red.foreground
                                     },
                                     layout = layout,
-                                    recent = recent,
-                                    onHistoryChange = { codes ->
-                                        recent = codes
-                                        preferences.edit().putString(historyKey, codes.takeIf { it.isNotEmpty() }?.joinToString(",")).apply()
-                                    },
                                     modifier = Modifier.padding(16.dp),
                                 )
                             }
@@ -328,55 +319,55 @@ private fun PickupStationRow(station: PickupStation, now: LocalTime, onOpen: () 
     val colors = MaterialTheme.colorScheme
     Column(
         modifier = Modifier.fillMaxWidth().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(station.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                AppStatusBadge(status, semantic)
-            }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    "${station.opensAt}–${station.closesAt}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colors.onSurfaceVariant,
-                )
-                Text(timeHint, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
-            }
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    station.carrierIcons.forEach { icon ->
-                        Image(
-                            painter = painterResource(icon),
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp).clip(CircleShape),
-                            contentScale = ContentScale.Crop,
-                        )
-                    }
-                }
-                Text(station.carriers, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-            }
-        }
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
+            FlowRow(
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(station.name, Modifier.align(Alignment.CenterVertically), style = MaterialTheme.typography.titleMedium)
+                AppStatusBadge(status, semantic, Modifier.align(Alignment.CenterVertically))
+            }
             AppButton(
                 text = "打开取件身份码",
                 onClick = onOpen,
-                modifier = Modifier.fillMaxWidth().semantics {
+                modifier = Modifier.semantics {
                     contentDescription = "在${station.appName}打开${station.name}身份码"
                 },
                 icon = Icons.Outlined.QrCode,
+                height = 36.dp,
+                compact = true,
             )
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                if (station.id == 4) "将在支付宝小程序中打开" else "将在${station.appName}中打开",
-                style = MaterialTheme.typography.bodySmall,
+                "${station.opensAt}–${station.closesAt}",
+                style = MaterialTheme.typography.labelMedium,
                 color = colors.onSurfaceVariant,
             )
+            Text(timeHint, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+        }
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                station.carrierIcons.forEach { icon ->
+                    Image(
+                        painter = painterResource(icon),
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp).clip(CircleShape),
+                        contentScale = ContentScale.Crop,
+                    )
+                }
+            }
+            Text(station.carriers, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         }
     }
 }
