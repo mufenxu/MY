@@ -32,12 +32,12 @@ data class CalendarSyncResult(
     }
 }
 
-private data class AcademicCalendarAnchor(
+internal data class AcademicCalendarAnchor(
     val currentWeek: Int,
     val termStart: LocalDate,
 )
 
-private fun resolveAcademicCalendarAnchor(
+internal fun resolveAcademicCalendarAnchor(
     timetable: CampusTimetable,
     today: LocalDate = LocalDate.now(),
 ): AcademicCalendarAnchor? {

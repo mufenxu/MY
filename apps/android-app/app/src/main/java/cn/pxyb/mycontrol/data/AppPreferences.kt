@@ -6,6 +6,9 @@ enum class AppThemePreference {
     System,
     Light,
     Dark,
+
+    /** 跟随系统深浅色并使用 Android 12+ 壁纸动态取色，低版本回落为品牌色板。 */
+    Dynamic,
 }
 
 internal fun restoredThemePreference(raw: String?): AppThemePreference =

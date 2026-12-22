@@ -123,129 +123,6 @@ import cn.pxyb.mycontrol.ui.components.dialog.AppWebVerificationDialog
 
 private val webIoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-internal data class WebLaunchSecretPayload(
-    val autoLogin: ExternalApplicationAutoLogin? = null,
-    val initialCookies: List<PlatformWebCookie> = emptyList(),
-)
-
-/**
- * WebView 一次性内存凭据暂存盒：避免将外链自动登录密码和初始 Cookie 明文写入 Intent Bundle，
- * 防止进程快照、系统日志或异常回溯泄露敏感凭据。
- */
-internal object WebLaunchSecretStore {
-    private const val TTL_MS = 5 * 60_000L
-    private const val MAX_ENTRIES = 16
-
-    private data class Entry(
-        val payload: WebLaunchSecretPayload,
-        val createdAtMs: Long,
-    )
-
-    private val entries = ConcurrentHashMap<String, Entry>()
-
-    fun put(
-        payload: WebLaunchSecretPayload,
-        nowMs: Long = System.currentTimeMillis(),
-    ): String {
-        val token = UUID.randomUUID().toString()
-        entries[token] = Entry(payload, nowMs)
-        prune(nowMs)
-        return token
-    }
-
-    fun take(
-        token: String?,
-        nowMs: Long = System.currentTimeMillis(),
-    ): WebLaunchSecretPayload? {
-        prune(nowMs)
-        if (token.isNullOrBlank()) return null
-        val entry = entries.remove(token) ?: return null
-        if (nowMs - entry.createdAtMs > TTL_MS) return null
-        return entry.payload
-    }
-
-    fun clear() {
-        entries.clear()
-    }
-
-    private fun prune(nowMs: Long) {
-        entries.entries.removeIf { (_, entry) -> nowMs - entry.createdAtMs > TTL_MS }
-        while (entries.size > MAX_ENTRIES) {
-            val oldest = entries.entries.minByOrNull { it.value.createdAtMs }?.key ?: break
-            entries.remove(oldest)
-        }
-    }
-}
-
-internal fun isBlockedWebViewScheme(scheme: String?): Boolean {
-    val normalized = scheme?.lowercase()?.trim().orEmpty()
-    return normalized.isEmpty() || normalized in setOf("file", "content", "intent", "javascript", "data", "blob", "about")
-}
-
-@SuppressLint("SetJavaScriptEnabled")
-@Composable
-internal fun LoginBotChallengeDialog(onDismiss: () -> Unit, onVerified: (String) -> Unit) {
-    val origin = remember { Uri.parse(BuildConfig.PLATFORM_BASE_URL) }
-    var revision by remember { mutableStateOf(0) }
-    var error by remember { mutableStateOf<String?>(null) }
-    val verifiedCallback by rememberUpdatedState(onVerified)
-    AppWebVerificationDialog(
-        title = "人机验证",
-        subtitle = "完成验证后将返回登录页面。",
-        onDismiss = onDismiss,
-        error = error,
-        onRetry = { error = null; revision++ },
-        dismissLabel = "返回登录",
-    ) {
-        key(revision) {
-            val callbackState = remember { UUID.randomUUID().toString() }
-            AndroidView(
-                modifier = Modifier.fillMaxWidth().height(360.dp),
-                factory = { context ->
-                    WebView(context).apply {
-                        settings.javaScriptEnabled = true
-                        settings.domStorageEnabled = true
-                        settings.allowFileAccess = false
-                        settings.allowContentAccess = false
-                        settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                        settings.cacheMode = WebSettings.LOAD_NO_CACHE
-                        CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
-                        webViewClient = object : WebViewClient() {
-                            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                                val uri = request.url
-                                if (!request.isForMainFrame) return uri.scheme != "https" || uri.host != "challenges.cloudflare.com"
-                                if (uri.scheme == "mycontrol-auth" && uri.host == "challenge") {
-                                    val source = Uri.parse(view.url.orEmpty())
-                                    val values = Uri.Builder().scheme("https").authority("callback").encodedQuery(uri.encodedFragment).build()
-                                    val token = values.getQueryParameter("token").orEmpty()
-                                    if (source.scheme == origin.scheme && source.authority == origin.authority && source.path == "/console"
-                                        && values.getQueryParameter("state") == callbackState && token.length in 1..4096) {
-                                        verifiedCallback(token)
-                                    }
-                                    return true
-                                }
-                                return uri.scheme != origin.scheme || uri.authority != origin.authority || uri.path != "/console"
-                                    || uri.getQueryParameter("nativeChallenge") != callbackState
-                            }
-
-                            override fun onReceivedError(view: WebView, request: WebResourceRequest, failure: android.webkit.WebResourceError) {
-                                if (request.isForMainFrame) error = "验证页面加载失败，请重试。"
-                            }
-
-                            override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: android.webkit.WebResourceResponse) {
-                                if (request.isForMainFrame) error = "验证服务暂不可用，请重试。"
-                            }
-                        }
-                        loadUrl("${BuildConfig.PLATFORM_BASE_URL.trimEnd('/')}/console?nativeChallenge=$callbackState")
-                    }
-                },
-                onReset = null,
-                onRelease = { it.stopLoading(); it.destroy() },
-            )
-        }
-    }
-}
-
 class PlatformWebActivity : ComponentActivity() {
 
     private enum class WebAccess { Checking, Locked, Ready }
@@ -316,11 +193,16 @@ class PlatformWebActivity : ComponentActivity() {
         setContent {
             val preference = remember { AppPreferences(this).themePreference() }
             val dark = when (preference) {
-                AppThemePreference.System -> androidx.compose.foundation.isSystemInDarkTheme()
+                AppThemePreference.System,
+                AppThemePreference.Dynamic,
+                -> androidx.compose.foundation.isSystemInDarkTheme()
                 AppThemePreference.Light -> false
                 AppThemePreference.Dark -> true
             }
-            MYControlTheme(darkTheme = dark) {
+            MYControlTheme(
+                darkTheme = dark,
+                dynamicColor = preference == AppThemePreference.Dynamic,
+            ) {
                 Box(Modifier.fillMaxSize()) {
                     if (webPrepared) {
                         PlatformWebScreen(

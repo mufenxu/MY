@@ -87,11 +87,16 @@ class MainActivity : ComponentActivity() {
             val appPreferences = container.appPreferences
             val themePreference = remember { mutableStateOf(appPreferences.themePreference()) }
             val useDarkTheme = when (themePreference.value) {
-                AppThemePreference.System -> androidx.compose.foundation.isSystemInDarkTheme()
+                AppThemePreference.System,
+                AppThemePreference.Dynamic,
+                -> androidx.compose.foundation.isSystemInDarkTheme()
                 AppThemePreference.Light -> false
                 AppThemePreference.Dark -> true
             }
-            MYControlTheme(darkTheme = useDarkTheme) {
+            MYControlTheme(
+                darkTheme = useDarkTheme,
+                dynamicColor = themePreference.value == AppThemePreference.Dynamic,
+            ) {
                 val biometricRequest = remember { { promptForUnlock(appViewModel::unlockSession) } }
                 val passkeyRequest: suspend (String) -> String = remember {
                     { requestJson -> requestPasskey(requestJson) }

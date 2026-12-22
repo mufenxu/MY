@@ -164,6 +164,33 @@ jobs:
           echo "sha256=${sha256}" >> "${GITHUB_OUTPUT}"
           echo "apk_size=${apk_size}" >> "${GITHUB_OUTPUT}"
 
+      - name: Record APK size baseline
+        env:
+          APK_SIZE: ${{ steps.assets.outputs.apk_size }}
+          APK_NAME: ${{ steps.assets.outputs.apk_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          size_mb="$(awk -v s="${APK_SIZE}" 'BEGIN { printf "%.2f", s / 1048576 }')"
+          previous_mb=""
+          if previous_tag="$(git tag --list 'android-v*' --sort=-version:refname | grep -Fvx "${{ steps.version.outputs.tag }}" | head -n 1 || true)" && [[ -n "${previous_tag}" ]]; then
+            previous_json="$(gh release view "${previous_tag}" --json assets --jq '.assets[] | select(.name | endswith(".apk")) | .size' 2>/dev/null | head -n 1 || true)"
+            if [[ -n "${previous_json}" ]]; then
+              previous_mb="$(awk -v s="${previous_json}" 'BEGIN { printf "%.2f", s / 1048576 }')"
+            fi
+          fi
+          {
+            echo "### Android release size"
+            echo ""
+            echo "- APK: \`${APK_NAME}\`"
+            echo "- Size: ${size_mb} MiB (${APK_SIZE} bytes)"
+            if [[ -n "${previous_mb}" ]]; then
+              delta="$(awk -v cur="${APK_SIZE}" -v prev="${previous_json}" 'BEGIN { printf "%+.2f", (cur - prev) / 1048576 }')"
+              echo "- Previous release: ${previous_mb} MiB (delta ${delta} MiB)"
+            fi
+          } >> "${GITHUB_STEP_SUMMARY}"
+          echo "::notice::Release APK ${APK_NAME} is ${size_mb} MiB (${APK_SIZE} bytes)"
+
       - name: Generate release notes and update manifest
         env:
           VERSION: ${{ steps.version.outputs.version }}

@@ -799,6 +799,9 @@ internal fun AuthenticatedShell(
                         onOpenReleases = viewModel::openAppReleasesPage,
                         onOpenNotifications = { viewModel.openWorkspace(WorkspaceDestination.Notifications) },
                         onOpenSettings = { settingsSection = it },
+                        onImportPersonalData = viewModel::importPersonalData,
+                        onExportTimetableIcs = viewModel::exportTimetableIcs,
+                        onImportTimetableIcs = viewModel::importTimetableIcs,
                         themePreference = themePreference,
                         onAssistantButtonVisibleChange = viewModel::setAssistantButtonVisible,
                     )

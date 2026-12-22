@@ -119,6 +119,26 @@
             </intent-filter>
         </service>
         <service
+            android:name=".ExpenseRecordTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_qs_tile_expense_record"
+            android:label="@string/tile_expense_record"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".LibrarySeatTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_qs_tile_library_seat"
+            android:label="@string/tile_library_seat"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
             android:name=".ExpenseNotificationListenerService"
             android:exported="true"
             android:label="@string/service_expense_notification_listener"
@@ -148,6 +168,17 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/course_timetable_widget_info" />
+        </receiver>
+        <receiver
+            android:name=".widget.TodoWidgetProvider"
+            android:exported="false"
+            android:label="@string/todo_widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/todo_widget_info" />
         </receiver>
         <receiver
             android:name=".NotificationActionReceiver"

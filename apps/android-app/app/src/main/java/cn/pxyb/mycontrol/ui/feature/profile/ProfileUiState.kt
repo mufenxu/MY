@@ -92,6 +92,7 @@ internal val AppThemePreference.displayName: String
         AppThemePreference.System -> "跟随系统"
         AppThemePreference.Light -> "浅色"
         AppThemePreference.Dark -> "深色"
+        AppThemePreference.Dynamic -> "动态取色"
     }
 
 internal fun AppUiState.toProfileUiState(personal: PersonalWorkspaceUiState) = ProfileUiState(

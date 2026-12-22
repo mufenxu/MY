@@ -15,6 +15,7 @@ object DeepLinks {
     const val EXTRA_CAPTURE_ID = "captureId"
     const val DESTINATION_EXPENSE_RECORD = "expense-record"
     const val DESTINATION_EXPENSE_CAPTURE = "expense-capture"
+    const val DESTINATION_LIBRARY_SEAT = "library-seat-reservation"
 
     fun openIntent(
         context: Context,

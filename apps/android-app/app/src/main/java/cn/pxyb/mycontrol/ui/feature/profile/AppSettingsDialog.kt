@@ -1,5 +1,6 @@
 package cn.pxyb.mycontrol.ui.feature.profile
 
+import android.os.Build
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,6 +24,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -70,6 +72,13 @@ internal fun AppSettingsDialog(
     onDismiss: () -> Unit,
 ) {
     var selectedSection by rememberSaveable(initialSection) { mutableStateOf(initialSection) }
+    val themeOptions = remember {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            AppThemePreference.entries
+        } else {
+            AppThemePreference.entries.filter { it != AppThemePreference.Dynamic }
+        }
+    }
     val sections = if (initialSetup) {
         listOf(SettingsSection.Appearance, SettingsSection.Notifications, SettingsSection.Sync)
     } else {
@@ -79,10 +88,11 @@ internal fun AppSettingsDialog(
         AppSectionHeader(title = section.title, icon = section.icon)
         when (section) {
             SettingsSection.Appearance -> AppSegmentedControl(
-                options = AppThemePreference.entries,
+                options = themeOptions,
                 selected = themePreference,
                 onSelect = onThemePreferenceChange,
                 label = { it.displayName },
+                singleLineLabels = true,
             )
             SettingsSection.Notifications -> SettingsStatusRow(
                 title = "系统通知权限",

@@ -8,6 +8,7 @@ plugins {
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.androidx.baselineprofile)
+    alias(libs.plugins.kover)
 }
 
 val appVersionName = providers.gradleProperty("appVersionName").orElse("1.1.0")
@@ -167,6 +168,35 @@ baselineProfile {
     saveInSrc = true
     automaticGenerationDuringBuild = false
     filter { exclude("cn.pxyb.mycontrol.benchmark.**") }
+}
+
+// JVM 单测覆盖率（debug 变体）：只统计能在 JVM 上跑的逻辑层，排除纯 Compose 渲染包与生成类。
+// 阈值是软门禁（下限），用于防止覆盖率倒退；调高阈值前先确认本地报告数字。
+kover {
+    reports {
+        filters {
+            excludes {
+                classes(
+                    "cn.pxyb.mycontrol.BuildConfig",
+                    "*.R",
+                    "*.R$*",
+                    "*ComposableSingletons*",
+                    "cn.pxyb.mycontrol.ui.components.*",
+                    "cn.pxyb.mycontrol.ui.theme.*",
+                    "cn.pxyb.mycontrol.ui.startup.*",
+                    "cn.pxyb.mycontrol.ui.legal.*",
+                    "cn.pxyb.mycontrol.ui.scanner.*",
+                )
+            }
+        }
+        variant("debug") {
+            verify {
+                rule {
+                    minBound(8)
+                }
+            }
+        }
+    }
 }
 
 dependencies {

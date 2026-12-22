@@ -34,12 +34,14 @@ import cn.pxyb.mycontrol.data.IncidentInfo
 import cn.pxyb.mycontrol.data.IotSceneAction
 import cn.pxyb.mycontrol.data.MediaDownloadPreferences
 import cn.pxyb.mycontrol.data.PlatformApi
+import cn.pxyb.mycontrol.data.PersonalDataBackup
 import cn.pxyb.mycontrol.data.PlatformWebSession
 import cn.pxyb.mycontrol.data.QuickScenePreference
 import cn.pxyb.mycontrol.data.ResourceExpiry
 import cn.pxyb.mycontrol.data.ResponseSnapshotStore
 import cn.pxyb.mycontrol.data.SecurityData
 import cn.pxyb.mycontrol.data.SessionStore
+import cn.pxyb.mycontrol.data.TimetableIcs
 import cn.pxyb.mycontrol.data.TodoRepository
 import cn.pxyb.mycontrol.data.TodoSnapshot
 import cn.pxyb.mycontrol.data.accountStorageScope
@@ -109,6 +111,7 @@ import cn.pxyb.mycontrol.ui.state.handleFeatureRequestFailure
 import cn.pxyb.mycontrol.update.AppUpdateManager
 import cn.pxyb.mycontrol.widget.CourseWidgetProvider
 import cn.pxyb.mycontrol.widget.MyControlWidgetProvider
+import cn.pxyb.mycontrol.widget.TodoWidgetProvider
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -1209,7 +1212,7 @@ class AppViewModel(
     fun handleOpenIntent(uri: Uri?) {
         if (uri == null) return
         if (uri.scheme == DeepLinks.SCHEME && uri.host == DeepLinks.HOST_OPEN) {
-            if (uri.getQueryParameter(DeepLinks.EXTRA_DESTINATION) == "library-seat-reservation") {
+            if (uri.getQueryParameter(DeepLinks.EXTRA_DESTINATION) == DeepLinks.DESTINATION_LIBRARY_SEAT) {
                 openLibrarySeatMyReservations()
                 return
             }
@@ -2155,6 +2158,7 @@ class AppViewModel(
     private fun clearAllWidgets() {
         MyControlWidgetProvider.clear(getApplication())
         CourseWidgetProvider.clear(getApplication())
+        TodoWidgetProvider.clear(getApplication())
     }
 
     private suspend fun publishWidget() {
@@ -2172,6 +2176,7 @@ class AppViewModel(
                 quickScene = current.quickScene,
             )
             CourseWidgetProvider.publish(getApplication(), campusData.state.value.timetable)
+            TodoWidgetProvider.refresh(getApplication())
         }
     }
 
@@ -2346,6 +2351,72 @@ class AppViewModel(
         }
     }
 
+    /** 导入个人数据备份：校验账号后在 IO 写入提醒偏好/快捷场景，并把待办逐条入队后同步。 */
+    fun importPersonalData(raw: String, onResult: (String?) -> Unit) {
+        val username = mutableState.value.user?.username
+        if (username.isNullOrBlank()) {
+            onResult("当前未登录，无法导入个人数据。")
+            return
+        }
+        val document = runCatching { PersonalDataBackup.parse(raw) }.getOrElse { error ->
+            onResult(error.message ?: "备份文件无法识别或已损坏。")
+            return
+        }
+        if (document.account.isNotBlank() && document.account != username) {
+            onResult("备份属于账号 ${document.account}，与当前账号不一致。")
+            return
+        }
+        viewModelScope.launch {
+            val applied = runCatching {
+                withContext(Dispatchers.IO) {
+                    PersonalDataBackup.applyPreferences(getApplication(), username, document)
+                    document.quickScene?.let { personalStore.writeQuickScene(it) }
+                }
+            }
+            applied.onFailure { error ->
+                onResult(error.message ?: "导入失败，请稍后重试。")
+                return@launch
+            }
+            document.alertPreferences?.let(personal::updatePreferences)
+            document.quickScene?.let { scene ->
+                mutableState.update { it.copy(quickScene = scene) }
+                DeviceControlTileService.requestRefresh(getApplication())
+            }
+            val tasks = document.todoTasks.filter { it.title.isNotBlank() }
+            if (tasks.isEmpty()) {
+                onResult(null)
+                return@launch
+            }
+            tasks.forEachIndexed { index, task ->
+                todos.saveImported(task) {
+                    if (index == tasks.lastIndex) todos.retryPending()
+                }
+            }
+            onResult(null)
+        }
+    }
+
+    /** 导出当前学期课表为 ICS 文本；无课表时返回 null。 */
+    fun exportTimetableIcs(): String? {
+        val timetable = campusData.state.value.timetable
+        if (timetable == null || timetable.courses.isEmpty()) return null
+        return TimetableIcs.export(timetable)
+    }
+
+    /** 导入 .ics 到系统日历的“课表导入”日历，不修改教务课表或自动同步日历。 */
+    fun importTimetableIcs(raw: String, onResult: (String) -> Unit) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { TimetableIcs.importToSystemCalendar(getApplication(), raw) }
+            }
+            result.onSuccess { count ->
+                onResult(if (count == 0) "文件中没有可导入的日程。" else "已导入 $count 个日程到系统日历。")
+            }.onFailure { error ->
+                onResult(error.message ?: "导入失败，请检查文件格式或日历权限。")
+            }
+        }
+    }
+
     fun forceFullSync() {
         refreshCurrentTab(force = true)
         updateCacheStorageInfo()
@@ -2414,33 +2485,3 @@ class AppViewModel(
     fun clearRegistryImageFeedback() = registryImages.clearFeedback()
 
 }
-
-internal fun formatBytes(bytes: Long): String = when {
-    bytes <= 0L -> "0 B"
-    bytes < 1024L -> "$bytes B"
-    bytes < 1024L * 1024L -> String.format(java.util.Locale.US, "%.1f KB", bytes.toDouble() / 1024.0)
-    else -> String.format(java.util.Locale.US, "%.2f MB", bytes.toDouble() / (1024.0 * 1024.0))
-}
-
-private fun directorySize(directory: File?): Long = runCatching {
-    directory?.walkTopDown()?.filter { it.isFile }?.sumOf { it.length() } ?: 0L
-}.getOrDefault(0L)
-
-private data class AssistantInputs(
-    val username: String?,
-    val locked: Boolean,
-    val timetable: CampusTimetable?,
-    val todos: TodoSnapshot,
-    val incidents: List<IncidentInfo>,
-    val alerts: List<AppAlertRecord>,
-    val resources: List<ResourceExpiry>,
-    val backup: BackupQuality?,
-    val security: SecurityData?,
-    val preferences: AlertPreferences,
-)
-
-internal fun operationalAlertsReady(incidentsLoaded: Boolean, tasksLoaded: Boolean): Boolean =
-    incidentsLoaded && tasksLoaded
-
-/** 会话可用且未处于退出流程时，才允许发起需要登录态的请求。 */
-internal fun AppUiState.canRunRequest(): Boolean = user != null && !locked && busyAction != "logout"

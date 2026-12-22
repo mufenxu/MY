@@ -2,6 +2,9 @@ package cn.pxyb.mycontrol.ui.feature.profile
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -25,6 +28,7 @@ import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.FileUpload
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LockClock
 import androidx.compose.material.icons.outlined.NotificationsActive
@@ -54,6 +58,8 @@ import androidx.compose.ui.unit.dp
 import cn.pxyb.mycontrol.BuildConfig
 import cn.pxyb.mycontrol.data.AppThemePreference
 import cn.pxyb.mycontrol.data.CrashReporter
+import cn.pxyb.mycontrol.data.PersonalDataBackup
+import cn.pxyb.mycontrol.data.TimetableIcs
 import cn.pxyb.mycontrol.ui.DataSection
 import cn.pxyb.mycontrol.ui.components.button.AppDangerButton
 import cn.pxyb.mycontrol.ui.components.button.AppDialogPrimaryButton
@@ -85,6 +91,8 @@ import cn.pxyb.mycontrol.update.AppUpdatePhase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.time.LocalDate
 
 @Composable
 internal fun ProfileScreen(
@@ -105,6 +113,9 @@ internal fun ProfileScreen(
     onOpenReleases: (String?) -> Unit,
     onOpenNotifications: () -> Unit,
     onOpenSettings: (SettingsSection) -> Unit,
+    onImportPersonalData: (String, (String?) -> Unit) -> Unit,
+    onExportTimetableIcs: () -> String?,
+    onImportTimetableIcs: (String, (String) -> Unit) -> Unit,
     themePreference: AppThemePreference,
     onAssistantButtonVisibleChange: (Boolean) -> Unit,
 ) {
@@ -112,12 +123,102 @@ internal fun ProfileScreen(
     var showUpdateDialog by remember { mutableStateOf(false) }
     var confirmClearCache by remember { mutableStateOf(false) }
     var showPrivacyPolicy by remember { mutableStateOf(false) }
+    var personalBusy by remember { mutableStateOf(false) }
+    var pendingImport by remember { mutableStateOf<PersonalDataBackup.Document?>(null) }
+    var pendingImportRaw by remember { mutableStateOf<String?>(null) }
+    var pendingTimetableImport by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     val feedback = LocalAppFeedback.current
     val user = state.user ?: return
     val listState = rememberLazyListState()
     val exportScope = rememberCoroutineScope()
     var exporting by remember { mutableStateOf(false) }
+    val exportDataLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        exportScope.launch {
+            personalBusy = true
+            val result = runCatching {
+                withContext(Dispatchers.IO) {
+                    val text = PersonalDataBackup.export(context, user.username)
+                    val stream = context.contentResolver.openOutputStream(uri) ?: error("无法写入所选文件")
+                    stream.use { it.write(text.toByteArray(Charsets.UTF_8)) }
+                }
+            }
+            personalBusy = false
+            if (result.isSuccess) {
+                feedback.show("个人数据已导出", false)
+            } else {
+                feedback.show(result.exceptionOrNull()?.message ?: "导出失败，请重试", true)
+            }
+        }
+    }
+    val importDataLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        exportScope.launch {
+            personalBusy = true
+            val text = withContext(Dispatchers.IO) {
+                runCatching { readLimitedText(context, uri, PersonalDataBackup.MAX_BYTES) }.getOrNull()
+            }
+            personalBusy = false
+            if (text == null) {
+                feedback.show("无法读取所选备份文件", true)
+                return@launch
+            }
+            val document = runCatching { PersonalDataBackup.parse(text) }.getOrNull()
+            if (document == null) {
+                feedback.show("备份文件无法识别或已损坏", true)
+                return@launch
+            }
+            pendingImport = document
+            pendingImportRaw = text
+        }
+    }
+    val exportTimetableLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/calendar"),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val ics = onExportTimetableIcs()
+        if (ics == null) {
+            feedback.show("暂无可导出的课表，请先同步校园课表", true)
+            return@rememberLauncherForActivityResult
+        }
+        exportScope.launch {
+            personalBusy = true
+            val result = runCatching {
+                withContext(Dispatchers.IO) {
+                    val stream = context.contentResolver.openOutputStream(uri) ?: error("无法写入所选文件")
+                    stream.use { it.write(ics.toByteArray(Charsets.UTF_8)) }
+                }
+            }
+            personalBusy = false
+            if (result.isSuccess) {
+                feedback.show("课表已导出", false)
+            } else {
+                feedback.show(result.exceptionOrNull()?.message ?: "导出失败，请重试", true)
+            }
+        }
+    }
+    val importTimetableLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        exportScope.launch {
+            personalBusy = true
+            val text = withContext(Dispatchers.IO) {
+                runCatching { readLimitedText(context, uri, TimetableIcs.MAX_CHARS) }.getOrNull()
+            }
+            personalBusy = false
+            if (text == null) {
+                feedback.show("无法读取所选课表文件", true)
+                return@launch
+            }
+            pendingTimetableImport = text
+        }
+    }
     var crashReportCount by remember { mutableStateOf<Int?>(null) }
     var crashReportTime by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
@@ -173,6 +274,38 @@ internal fun ProfileScreen(
                     value = state.syncLabel,
                     icon = Icons.Outlined.CloudSync,
                     onClick = { onOpenSettings(SettingsSection.Sync) },
+                )
+                AppDivider()
+                AppActionRow(
+                    title = "导出个人数据",
+                    value = if (personalBusy) "处理中" else "待办、提醒偏好与快捷场景",
+                    icon = Icons.Outlined.FileDownload,
+                    enabled = !personalBusy && state.busyAction != "logout",
+                    onClick = { exportDataLauncher.launch("mycontrol-backup-${LocalDate.now()}.json") },
+                )
+                AppDivider()
+                AppActionRow(
+                    title = "导入个人数据",
+                    subtitle = "从备份文件恢复待办、提醒偏好与快捷场景",
+                    icon = Icons.Outlined.FileUpload,
+                    enabled = !personalBusy && state.busyAction != "logout",
+                    onClick = { importDataLauncher.launch(arrayOf("application/json", "text/plain")) },
+                )
+                AppDivider()
+                AppActionRow(
+                    title = "导出课表（ICS）",
+                    value = if (personalBusy) "处理中" else "日历文件 · 可导入其他日历",
+                    icon = Icons.Outlined.FileDownload,
+                    enabled = !personalBusy && state.busyAction != "logout",
+                    onClick = { exportTimetableLauncher.launch("mycontrol-timetable-${LocalDate.now()}.ics") },
+                )
+                AppDivider()
+                AppActionRow(
+                    title = "导入课表到系统日历",
+                    subtitle = "从 .ics 文件导入到系统日历的“课表导入”日历",
+                    icon = Icons.Outlined.FileUpload,
+                    enabled = !personalBusy && state.busyAction != "logout",
+                    onClick = { importTimetableLauncher.launch(arrayOf("*/*")) },
                 )
                 AppDivider()
                 AppActionRow(
@@ -409,6 +542,64 @@ internal fun ProfileScreen(
 
     if (showPrivacyPolicy) {
         PrivacyPolicyDialog(onDismiss = { showPrivacyPolicy = false })
+    }
+
+    pendingTimetableImport?.let { raw ->
+        AppConfirmDialog(
+            title = "导入课表到系统日历？",
+            detail = "将把 .ics 文件中的日程写入系统日历的“课表导入”日历，不会修改教务课表或智控中心自动同步的日历。",
+            confirmLabel = "确认导入",
+            onDismiss = { pendingTimetableImport = null },
+            onConfirm = {
+                pendingTimetableImport = null
+                personalBusy = true
+                onImportTimetableIcs(raw) { message ->
+                    personalBusy = false
+                    feedback.show(message, false)
+                }
+            },
+            icon = Icons.Outlined.FileUpload,
+        )
+    }
+
+    pendingImport?.let { document ->
+        AppConfirmDialog(
+            title = "导入个人数据？",
+            detail = "将导入 ${document.todoTasks.size} 条待办、提醒偏好与快捷场景，并覆盖当前设备上的同账号数据。备份中的待办会在联网后同步到云端。",
+            confirmLabel = "确认导入",
+            onDismiss = {
+                pendingImport = null
+                pendingImportRaw = null
+            },
+            onConfirm = {
+                val raw = pendingImportRaw
+                pendingImport = null
+                pendingImportRaw = null
+                if (raw != null) {
+                    personalBusy = true
+                    onImportPersonalData(raw) { error ->
+                        personalBusy = false
+                        feedback.show(error ?: "个人数据已导入", error != null)
+                    }
+                }
+            },
+            icon = Icons.Outlined.FileUpload,
+        )
+    }
+}
+
+private fun readLimitedText(context: android.content.Context, uri: Uri, limit: Int): String {
+    val input = context.contentResolver.openInputStream(uri) ?: error("无法读取所选文件")
+    input.use { stream ->
+        val buffer = ByteArray(8192)
+        val output = ByteArrayOutputStream()
+        while (true) {
+            val count = stream.read(buffer)
+            if (count == -1) break
+            if (output.size() + count > limit) error("备份文件过大，无法导入")
+            output.write(buffer, 0, count)
+        }
+        return output.toByteArray().toString(Charsets.UTF_8)
     }
 }
 

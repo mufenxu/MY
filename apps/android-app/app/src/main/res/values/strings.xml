@@ -18,8 +18,18 @@
     <string name="shortcut_expense_record">记一笔</string>
     <string name="shortcut_expense_record_long">快速记一笔账</string>
     <string name="tile_device_control">设备控制</string>
+    <string name="tile_expense_record">快速记账</string>
+    <string name="tile_library_seat">图书馆座位</string>
+    <string name="tile_quick_action_hint">点按打开</string>
     <string name="course_widget_name">周课表</string>
     <string name="course_widget_description">本学期周课表，突出显示当前周次与当前星期</string>
     <string name="course_widget_open_app">打开今日课表</string>
+    <string name="todo_widget_name">今日待办</string>
+    <string name="todo_widget_description">未完成待办与截止时间</string>
+    <string name="todo_widget_open_app">点击查看全部待办</string>
+    <string name="todo_widget_empty">暂无未完成的待办</string>
+    <string name="todo_widget_not_signed_in">登录后显示待办</string>
+    <string name="todo_widget_count">%1$d 项待办</string>
+    <string name="todo_widget_more">还有 %1$d 项未显示 · 点击查看全部</string>
     <string name="service_expense_notification_listener">自动记账通知监听</string>
 </resources>
