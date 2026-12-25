@@ -172,14 +172,7 @@ internal fun ToolsScreen(
                 accent = ColorTokens.Amber.foreground,
             )
             HeatPumpTile(pump, onOpenPump, onPumpControl)
-            targets.chunked(2).forEach { rowTargets ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(IntrinsicSize.Max),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    rowTargets.forEach { target ->
+            targets.forEach { target ->
                         val action = "relay:${target.deviceId}:${target.relayId}"
                         RelayControlTile(
                             target = target,
@@ -190,15 +183,8 @@ internal fun ToolsScreen(
                             feedback = state.relayFeedback[action],
                             enabled = !state.busyActions.blocksAction(action),
                             onControlRelay = onControlRelay,
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight(),
+                            modifier = Modifier,
                         )
-                    }
-                    if (rowTargets.size == 1) {
-                        Spacer(Modifier.weight(1f))
-                    }
-                }
             }
 
             AppSectionHeader(

@@ -300,7 +300,7 @@ internal fun SummaryMetricItem(
     }
 }
 
-/** 2 列智能设备控制磁贴 */
+/** 分段胶囊样式的智能设备控制行 */
 @Composable
 internal fun RelayControlTile(
     target: RelayTarget,
@@ -362,44 +362,31 @@ internal fun RelayControlTile(
         containerColor = animatedBg,
         border = if (isOn) BorderStroke(1.dp, animatedBorder) else null,
     ) {
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
+                .heightIn(min = 82.dp)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .background(iconContainer, CircleShape),
+                contentAlignment = Alignment.Center,
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .background(iconContainer, RoundedCornerShape(12.dp)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = target.icon,
-                        contentDescription = null,
-                        tint = iconTint,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-                AppSwitch(
-                    checked = isOn,
-                    onCheckedChange = if (switchEnabled) {
-                        { requested -> pendingEnabled = requested }
-                    } else null,
-                    enabled = switchEnabled,
-                    tint = target.activeAccent,
+                Icon(
+                    imageVector = target.icon,
+                    contentDescription = target.name,
+                    tint = iconTint,
+                    modifier = Modifier.size(20.dp),
                 )
             }
-
-            Spacer(Modifier.height(14.dp))
-
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
                 Text(
                     text = target.name,
                     style = MaterialTheme.typography.titleMedium,
@@ -414,7 +401,6 @@ internal fun RelayControlTile(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(Modifier.height(4.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -441,6 +427,14 @@ internal fun RelayControlTile(
                     )
                 }
             }
+            AppSwitch(
+                checked = isOn,
+                onCheckedChange = if (switchEnabled) {
+                    { requested -> pendingEnabled = requested }
+                } else null,
+                enabled = switchEnabled,
+                tint = target.activeAccent,
+            )
         }
     }
 
