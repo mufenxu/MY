@@ -141,17 +141,24 @@ internal fun HeatPumpScreen(
                 enabled = !state.pending && state.access in listOf(PumpAccess.Manage, PumpAccess.View))
         },
     ) {
-        state.error?.let { item { AppFeedbackBanner(it, error = true, onRetry = onRefresh, showCloseButton = false) } }
+        state.error?.let { message ->
+            item(key = "pump-error", contentType = "feedback") {
+                AppFeedbackBanner(message, error = true, onRetry = onRefresh, showCloseButton = false)
+            }
+        }
         val status = state.status
         if (status == null) {
-            if (state.error == null) item { AppLoadingState("正在同步热泵状态") }
+            if (state.error == null) item(key = "pump-loading") { AppLoadingState("正在同步热泵状态") }
             return@AppSubPage
         }
         val failed = state.failed - "七日能耗"
-        if (failed.isNotEmpty()) item {
-            AppFeedbackBanner("${failed.joinToString("、")}更新失败", error = true, onRetry = onRefresh)
+        if (failed.isNotEmpty()) {
+            item(key = "pump-failed", contentType = "feedback") {
+                AppFeedbackBanner("${failed.joinToString("、")}更新失败", error = true, onRetry = onRefresh)
+            }
         }
-        item {
+        // 固定 key：临时提示横幅出现/消失时不移动条目槽位，避免展开态与内部透视随 rememberSaveable 重置。
+        item(key = "pump-content") {
             AppSectionColumns(
                 leading = {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -228,13 +235,6 @@ private fun PumpOverview(state: HeatPumpState, status: PumpStatus, onControl: (P
                 HeatPumpModel(status, powered, expanded, xray, toggleExpanded, Modifier.weight(1f))
             }
             if (expanded) {
-                AppSegmentedControl(
-                    options = listOf(false, true),
-                    selected = xray,
-                    onSelect = { xray = it },
-                    label = { if (it) "内部透视" else "整机外观" },
-                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp),
-                )
                 FlowRow(
                     Modifier.fillMaxWidth(), maxItemsInEachRow = 3,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -247,7 +247,7 @@ private fun PumpOverview(state: HeatPumpState, status: PumpStatus, onControl: (P
                     AppMetricCell("水箱温度", status.sensors["水箱温度"].reading("℃"), Modifier.weight(1f))
                     AppMetricCell("水箱设温", status.tankTarget.degrees(), Modifier.weight(1f))
                 }
-                Text("拖动可 360° 旋转查看，轻点收起。风扇动画按主机运行频率示意。",
+                Text("拖动可 360° 旋转查看，轻点收起。顶栏图层图标切换内部透视，风扇动画按主机运行频率示意。",
                     Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }

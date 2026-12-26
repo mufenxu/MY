@@ -12,6 +12,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -19,8 +21,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -39,9 +39,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -60,6 +60,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -127,6 +128,36 @@ internal fun interface TopBarMorphHost {
 
 internal val LocalTopBarMorphFeedback = compositionLocalOf { TopBarMorphFeedback() }
 internal val LocalTopBarMorphHost = staticCompositionLocalOf<TopBarMorphHost?> { null }
+
+/** 顶栏收拢胶囊展开「更多操作」时的状态；外壳持有以便点击正文空白处收回。 */
+private class TopBarExpansionState {
+    var expanded by mutableStateOf(false)
+        private set
+    private var openedAtProgress = 0f
+
+    fun toggle(progress: Float) {
+        if (expanded) {
+            expanded = false
+        } else {
+            openedAtProgress = progress
+            expanded = true
+        }
+    }
+
+    fun close() { expanded = false }
+
+    /** 展开期间滚动导致收拢进度变化时自动收回，不冻结列表滚动。 */
+    fun closeIfScrolled(progress: Float) {
+        if (expanded && abs(progress - openedAtProgress) > 0.02f) expanded = false
+    }
+}
+
+private val LocalTopBarExpansion = compositionLocalOf<TopBarExpansionState?> { null }
+
+/** 收拢胶囊原地展开「更多操作」后需要给标题保留的最小宽度。 */
+private val TopBarExpandedTitleMinWidth = 56.dp
+/** 展开态的固定占位：内容层左右内边距 8dp + 前导操作位 48dp + 标题最小宽度 56dp。 */
+private val TopBarExpandedFixedWidth = 8.dp + 48.dp + TopBarExpandedTitleMinWidth
 
 /**
  * 悬浮在顶部导航胶囊正下方的覆层（错误提示、离线提示、无融合顶栏时的降级提示）顶部偏移量：
@@ -263,6 +294,13 @@ fun AppSecondaryHeader(
         onDispose { unregister?.invoke() }
     }
     val progress = LocalTopBarProgress.current
+    val useMore = smoothstep(0.24f, 0.44f, progress) >= 0.5f
+    val hostExpansion = LocalTopBarExpansion.current
+    val fallbackExpansion = remember { TopBarExpansionState() }
+    val expansion = hostExpansion ?: fallbackExpansion
+    val moreOpen = expansion.expanded && useMore
+    val actionsWidthPx = remember { mutableIntStateOf(0) }
+    val moreWidthPx = remember { mutableIntStateOf(0) }
     val morph = LocalTopBarMorphFeedback.current
     val reduceMotion = isReduceMotionEnabled()
     val dark = isAppInDarkTheme()
@@ -294,6 +332,13 @@ fun AppSecondaryHeader(
     )
     val dismissThresholdPx = with(density) { 72.dp.toPx() }
     val morphing = morphProgress > 0.001f
+    // 胶囊展开「更多操作」后：滚回展开态、开始灵动融合或再次滚动都会收回。
+    LaunchedEffect(useMore) { if (!useMore) expansion.close() }
+    LaunchedEffect(morphing) { if (morphing) expansion.close() }
+    if (expansion.expanded) {
+        LaunchedEffect(progress) { expansion.closeIfScrolled(progress) }
+    }
+    BackHandler(enabled = expansion.expanded) { expansion.close() }
     val morphInteractive = morph.visible && morphProgress >= 0.5f
     val normalAlpha = (1f - morphProgress * 1.6f).coerceIn(0f, 1f)
     val morphAlpha = ((morphProgress - 0.35f) / 0.65f).coerceIn(0f, 1f)
@@ -318,7 +363,25 @@ fun AppSecondaryHeader(
             } else {
                 minOf(maxWidth, 360.dp)
             }
-            val barWidth = lerp(normalWidth, targetMorphWidth, morphProgress)
+            // 收拢态点「⋯」后胶囊原地加宽：按真实按钮测量宽度算出所需宽度，居中展开并保留标题。
+            val actionsWidth = with(density) { actionsWidthPx.intValue.toDp() }
+            val moreWidth = with(density) { moreWidthPx.intValue.toDp() }
+            val expandedWidth = minOf(
+                maxWidth,
+                maxOf(normalWidth, TopBarExpandedFixedWidth + actionsWidth + moreWidth),
+            )
+            val extraWidth by animateDpAsState(
+                targetValue = if (moreOpen) (expandedWidth - normalWidth).coerceAtLeast(0.dp) else 0.dp,
+                animationSpec = if (reduceMotion) snap() else MotionTokens.standardTween(),
+                label = "top-bar-more-width",
+            )
+            val extraHeight by animateDpAsState(
+                targetValue = if (moreOpen) (48.dp - normalHeight).coerceAtLeast(0.dp) else 0.dp,
+                animationSpec = if (reduceMotion) snap() else MotionTokens.standardTween(),
+                label = "top-bar-more-height",
+            )
+            val barWidth = if (morphing) lerp(normalWidth, targetMorphWidth, morphProgress)
+            else normalWidth + extraWidth
             val morphInteraction = remember { MutableInteractionSource() }
             val capsuleModifier = Modifier
                 .width(barWidth)
@@ -375,7 +438,8 @@ fun AppSecondaryHeader(
                 collapseProgress = progress,
                 accentBorderColor = morphBorderColor,
                 strongerGlassTint = morphProgress > 0.35f,
-                surfaceHeightOverride = if (morphing) lerp(normalHeight, targetMorphHeight, morphProgress) else null,
+                surfaceHeightOverride = if (morphing) lerp(normalHeight, targetMorphHeight, morphProgress)
+                else normalHeight + extraHeight,
             ) {
                 Box(
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
@@ -426,7 +490,18 @@ fun AppSecondaryHeader(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        if (actions != null) AppTopBarActions(progress, actions)
+                        if (actions != null) AppTopBarActions(
+                            progress = progress,
+                            moreOpen = moreOpen,
+                            expansion = expansion,
+                            onActionsWidthChanged = { width ->
+                                if (width != actionsWidthPx.intValue) actionsWidthPx.intValue = width
+                            },
+                            onMoreWidthChanged = { width ->
+                                if (width != moreWidthPx.intValue) moreWidthPx.intValue = width
+                            },
+                            actions = actions,
+                        )
                     }
                     // 灵动融合提示层：后半段淡入，居中展示成功徽章与反馈文案。
                     if (morphing && displayMessage.isNotBlank()) {
@@ -479,43 +554,115 @@ fun AppSecondaryHeader(
 }
 
 @Composable
-private fun AppTopBarActions(progress: Float, actions: @Composable RowScope.() -> Unit) {
-    var moreOpen by remember { mutableStateOf(false) }
+private fun AppTopBarActions(
+    progress: Float,
+    moreOpen: Boolean,
+    expansion: TopBarExpansionState,
+    onActionsWidthChanged: (Int) -> Unit,
+    onMoreWidthChanged: (Int) -> Unit,
+    actions: @Composable RowScope.() -> Unit,
+) {
     // 展开层先退场、更多层后落位：两层可见窗口不重叠，避免叠在同一条右边缘上互相穿透。
     val expandedAlpha = 1f - smoothstep(0.02f, 0.22f, progress)
     val moreAlpha = smoothstep(0.24f, 0.44f, progress)
     // 交互与无障碍跟随可见性，而不是收拢进度的中点。
     val expandedInteractive = expandedAlpha >= 0.5f
-    val useMore = moreAlpha >= 0.5f
-    LaunchedEffect(useMore) { if (!useMore) moreOpen = false }
+    val moreVisible = moreAlpha >= 0.5f
+    val inlineOpen = moreOpen && moreVisible
+    val reduceMotion = isReduceMotionEnabled()
+    val inlineAlpha by animateFloatAsState(
+        targetValue = if (inlineOpen) 1f else 0f,
+        animationSpec = if (reduceMotion) snap() else MotionTokens.standardTween(),
+        label = "top-bar-inline-actions",
+    )
+    val inlineLayout = inlineOpen || inlineAlpha > 0.001f
+    val actionsInteractive = expandedInteractive || (inlineOpen && inlineAlpha >= 0.5f)
+    val actionsAlpha = maxOf(expandedAlpha, inlineAlpha)
     Layout(modifier = Modifier.clipToBounds(), content = {
         Row(
             modifier = Modifier
-                .then(if (expandedInteractive) Modifier else Modifier.clearAndSetSemantics {})
-                .pointerInput(expandedInteractive) {
-                    if (!expandedInteractive) awaitPointerEventScope {
-                        while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+                .onSizeChanged { onActionsWidthChanged(it.width) }
+                .then(if (actionsInteractive) Modifier else Modifier.clearAndSetSemantics {})
+                .pointerInput(actionsInteractive, inlineOpen) {
+                    when {
+                        // 收拢态屏蔽被淡出的操作行，避免拦截胶囊或「⋯」的点击。
+                        !actionsInteractive -> awaitPointerEventScope {
+                            while (true) {
+                                awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+                            }
+                        }
+                        // 展开态点了任一操作后自动收起，避免返回页面时胶囊仍停在展开态。
+                        inlineOpen -> awaitPointerEventScope {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Final)
+                                if (event.type == PointerEventType.Release) expansion.close()
+                            }
+                        }
+                        else -> Unit
                     }
-                },
+                }
+                .graphicsLayer { alpha = actionsAlpha },
             verticalAlignment = Alignment.CenterVertically, content = actions,
         )
-        Box(Modifier.then(if (!useMore) Modifier.clearAndSetSemantics {} else Modifier)) {
-            AppHeaderIconButton(Icons.Outlined.MoreHoriz, "更多操作", { moreOpen = !moreOpen }, enabled = useMore)
-            DropdownMenu(expanded = moreOpen, onDismissRequest = { moreOpen = false }) {
-                Row(Modifier.widthIn(max = 320.dp).horizontalScroll(rememberScrollState()).padding(4.dp),
-                    verticalAlignment = Alignment.CenterVertically, content = actions)
+        Box(
+            modifier = Modifier
+                .onSizeChanged { onMoreWidthChanged(it.width) }
+                .then(if (!moreVisible) Modifier.clearAndSetSemantics {} else Modifier),
+        ) {
+            Crossfade(
+                targetState = inlineOpen,
+                animationSpec = MotionTokens.fastTween(),
+                label = "top-bar-more-icon",
+            ) { open ->
+                if (open) {
+                    AppHeaderIconButton(
+                        icon = Icons.Outlined.Close,
+                        contentDescription = "收起更多操作",
+                        onClick = { expansion.close() },
+                        enabled = moreVisible,
+                    )
+                } else {
+                    AppHeaderIconButton(
+                        icon = Icons.Outlined.MoreHoriz,
+                        contentDescription = "更多操作",
+                        onClick = { expansion.toggle(progress) },
+                        enabled = moreVisible,
+                    )
+                }
             }
         }
     }) { measurables, constraints ->
         val expanded = measurables[0].measure(constraints.copy(minWidth = 0, maxWidth = Constraints.Infinity))
         val more = measurables[1].measure(constraints.copy(minWidth = 0))
-        val width = constraints.constrainWidth((expanded.width + (more.width - expanded.width) * progress).roundToInt())
+        val normalWidth = expanded.width + (more.width - expanded.width) * progress
+        val inlineWidth = more.width + expanded.width * inlineAlpha
+        val targetWidth = when {
+            inlineOpen -> inlineWidth
+            // 收起动画期间在「常规渐变宽度」和「展开宽度」之间收束，避免落位跳变。
+            inlineAlpha > 0.001f -> normalWidth + (inlineWidth - normalWidth) * inlineAlpha
+            else -> normalWidth
+        }
+        val width = constraints.constrainWidth(targetWidth.roundToInt())
         val height = constraints.constrainHeight(maxOf(expanded.height, more.height))
         layout(width, height) {
-            // 当前可交互的一层最后放置，避免淡出中的按钮拦截点击。
-            if (!useMore && progress > 0f) more.placeRelativeWithLayer(width - more.width, (height - more.height) / 2) { alpha = moreAlpha }
-            expanded.placeRelativeWithLayer(width - expanded.width, (height - expanded.height) / 2) { alpha = expandedAlpha }
-            if (useMore) more.placeRelativeWithLayer(width - more.width, (height - more.height) / 2) { alpha = moreAlpha }
+            if (inlineLayout) {
+                // 操作行紧贴「×」左侧，随宽度从胶囊内滑出；左侧越界部分由 clipToBounds 裁掉。
+                expanded.placeRelativeWithLayer(
+                    width - more.width - expanded.width, (height - expanded.height) / 2,
+                ) { alpha = actionsAlpha }
+                more.placeRelativeWithLayer(width - more.width, (height - more.height) / 2) { alpha = moreAlpha }
+            } else {
+                // 当前可交互的一层最后放置，避免淡出中的按钮拦截点击。
+                if (!moreVisible && progress > 0f) more.placeRelativeWithLayer(
+                    width - more.width, (height - more.height) / 2,
+                ) { alpha = moreAlpha }
+                expanded.placeRelativeWithLayer(
+                    width - expanded.width, (height - expanded.height) / 2,
+                ) { alpha = expandedAlpha }
+                if (moreVisible) more.placeRelativeWithLayer(
+                    width - more.width, (height - more.height) / 2,
+                ) { alpha = moreAlpha }
+            }
         }
     }
 }
@@ -625,6 +772,7 @@ fun AppSubPage(
 ) {
     BackHandler(enabled = showBack && !LocalAppNavigationHandlesBack.current, onBack = onBack)
     val dark = isAppInDarkTheme()
+    val topBarExpansion = remember { TopBarExpansionState() }
     val background = MaterialTheme.colorScheme.background
     val headerBackdrop = if (showHeader && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         rememberLayerBackdrop {
@@ -675,6 +823,19 @@ fun AppSubPage(
                 }
             }
         }
+        // 「更多操作」展开时铺一层无可见内容的点击层：点正文空白处先收起胶囊，不穿透触及页面控件。
+        if (showHeader && topBarExpansion.expanded) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .pointerInput(topBarExpansion) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false)
+                            topBarExpansion.close()
+                        }
+                    },
+            )
+        }
         // 最后绘制胶囊；外部留白透明，不占用下方列表的滚动视口。
         // 灵动融合提示若因多行文案撑高胶囊，不改写首屏内边距，防止下方列表发生跳动。
         val morphVisible = LocalTopBarMorphFeedback.current.visible
@@ -683,7 +844,10 @@ fun AppSubPage(
         }
             .padding(start = AppPageHorizontalPadding, end = AppPageHorizontalPadding,
                 top = contentPadding.calculateTopPadding() + AppPageTopSpacing, bottom = 4.dp)) {
-            CompositionLocalProvider(LocalTopBarBackdrop provides headerBackdrop) {
+            CompositionLocalProvider(
+                LocalTopBarBackdrop provides headerBackdrop,
+                LocalTopBarExpansion provides topBarExpansion,
+            ) {
                 CollapsingTopBar(listState) {
                     if (header != null) header() else AppSecondaryHeader(
                         title = title, subtitle = "", onBack = onBack, actions = actions, showBack = showBack,

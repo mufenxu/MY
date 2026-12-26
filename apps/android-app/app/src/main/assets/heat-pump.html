@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
   <style>
-    html, body, canvas { margin: 0; width: 100%; height: 100%; overflow: hidden; display: block; background: transparent }
+    html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent }
+    canvas { display: block; margin: 0; background: transparent }
   </style>
 </head>
 <body>
@@ -853,6 +854,20 @@
     }`;
 
   let canvas = document.querySelector('canvas');
+  // Android WebView 在 Compose AndroidView 宿主里初始包含块高度可能塌成 0，CSS 100%/vh 全部解析为 0，
+  // 画布会变成 0 高导致渲染循环直接退出。这里按视口尺寸显式写像素值，铺满窗口。
+  function syncViewport() {
+    const el = document.documentElement;
+    const w = Math.max(1, Math.round(window.innerWidth || el.clientWidth || 300));
+    const h = Math.max(1, Math.round(window.innerHeight || el.clientHeight || 150));
+    const px = w + 'px', py = h + 'px';
+    for (const node of [el, document.body, canvas]) {
+      if (!node) continue;
+      if (node.style.width !== px) node.style.width = px;
+      if (node.style.height !== py) node.style.height = py;
+    }
+  }
+  syncViewport();
   const unit = buildNordicUnit();
   let gl = null, pbrProg = null, partProg = null, pbrLoc = null, partLoc = null;
   let gpu = null, screenTex = null, labelTex = null, partBuf = null;
@@ -889,6 +904,7 @@
     const fresh = document.createElement('canvas');
     if (canvas && canvas.parentNode) canvas.parentNode.replaceChild(fresh, canvas);
     canvas = fresh;
+    syncViewport();
     observeCanvas(canvas);
     return canvas;
   }
@@ -1426,6 +1442,7 @@
     softEngine = createSoftwareRenderer(fresh);
     screenDirty = true;
     window.__pumpEngine = 'canvas2d';
+    window.__pumpFallback = (window.__pumpFallback || 0) + 1;
     schedule();
   }
 
@@ -1474,8 +1491,13 @@
   function render(now) {
     raf = 0;
     if (contextLost || (!gl && !softEngine)) return;
-    const cw = canvas.clientWidth, ch = canvas.clientHeight;
-    if (cw < 4 || ch < 4) return;
+    let cw = canvas.clientWidth, ch = canvas.clientHeight;
+    if (cw < 4 || ch < 4) {
+      // 兜底：样式塌陷时按视口补一次像素尺寸，仍取不到再退出，等待下次 resize / setPump。
+      syncViewport();
+      cw = canvas.clientWidth; ch = canvas.clientHeight;
+      if (cw < 4 || ch < 4) return;
+    }
     const dpr = clamp(window.devicePixelRatio || 1, 1, 2.25);
 
     const dt = lastNow ? Math.min((now - lastNow) / 1000, 0.06) : 0.016;
@@ -1628,7 +1650,14 @@
     schedule();
   };
 
-  window.addEventListener('resize', schedule);
+  // 只读诊断快照：供设备侧用例与 chrome://inspect 核对渲染器和透视状态，不改变任何渲染行为
+  window.__pumpDebug = () => ({
+    engine: window.__pumpEngine || '', title: document.title,
+    active: st.active, motion: st.motion, xray: st.xray, xrayMix: st.xrayMix,
+    fallback: window.__pumpFallback || 0, running: st.running, mode: st.mode, target: st.target
+  });
+
+  window.addEventListener('resize', () => { syncViewport(); schedule(); });
   observeCanvas(canvas);
   bindWebGLLostHandlers(canvas);
   if (initWebGL()) schedule();
