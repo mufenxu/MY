@@ -245,7 +245,7 @@
 | `GitHubProjectsScreenTest` | 仓库列表/账号卡片/空态随状态渲染；点开仓库按 `owner/repo` 触发 Releases 加载并展示结果 |
 | `SchoolAccountLoginDialogTest` | 学校账号短信登录弹窗：手机号满 11 位才触发发码、验证码满 6 位才触发登录、未发码时不可提交、隐藏态不渲染字段 |
 
-运行：`./gradlew :app:connectedDebugAndroidTest`（需模拟器或真机；**不在**根 `check` 与 CI 门禁内，CI 无设备）。
+运行：`./gradlew :app:connectedDebugAndroidTest`（需模拟器或真机）。Android CI 对涉及 Android 的 PR 使用 API 35 模拟器运行这项检查，结果计入 `Android CI 汇总`。根目录 `npm run check` 不运行设备测试。
 
 写用例的三条约定：
 
@@ -269,7 +269,7 @@ npm.cmd run check:android-design                       # 约 0.2 秒，静态规
 cd apps/android-app && ./gradlew :app:compileDebugKotlin   # 约 20 秒，抓语法/类型/签名错误
 ```
 
-**以下都属于"用户明确要求才做"，不要默认跑**：`assembleDebug`（装真机时才需要）、`assembleRelease`（本机无 keystore）、`connectedDebugAndroidTest`（需设备，CI 无设备）、`lintDebug` / `lintRelease`（交给 CI）。
+**以下都属于"用户明确要求才做"，不要默认在本机跑**：`assembleDebug`（装真机时才需要）、`assembleRelease`（本机无 keystore）、`connectedDebugAndroidTest`（需设备）、`lintDebug` / `lintRelease`（交给 CI）。
 
 **按改动类型追加的最小项**
 

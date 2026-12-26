@@ -252,7 +252,6 @@ fun GoogleAccountDeskScreen(
                 showHeader = !isTablet,
                 listState = pageListState,
                 title = if (isTablet) "邮箱台账" else "Google 邮箱台账",
-                subtitle = "记录主邮箱、别名和 OpenAI 使用状态",
                 onBack = onDismiss,
                 contentPadding = panePadding,
                 refreshing = state.loading,

@@ -1,8 +1,6 @@
 package cn.pxyb.mycontrol.ui.feature.google
 
 import cn.pxyb.mycontrol.ui.components.display.AppAvatar
-import cn.pxyb.mycontrol.ui.components.display.AppMetricDashboard
-import cn.pxyb.mycontrol.ui.components.display.AppMetricCard
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,11 +9,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AlternateEmail
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.Checkbox
@@ -26,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -35,6 +32,7 @@ import cn.pxyb.mycontrol.data.GoogleAccountRecord
 import cn.pxyb.mycontrol.ui.components.display.AppStatusBadge
 import cn.pxyb.mycontrol.ui.components.display.AppStatusSemantic
 import cn.pxyb.mycontrol.ui.components.filter.AppSegmentedControl
+import cn.pxyb.mycontrol.ui.components.layout.AppInsetPanel
 import cn.pxyb.mycontrol.ui.components.layout.AppPanel
 import cn.pxyb.mycontrol.ui.theme.ColorTokens
 
@@ -45,14 +43,49 @@ internal fun DeskStatsDashboard(
     registeredCount: Int,
     pendingCount: Int,
 ) {
-    AppMetricDashboard(
-        metrics = listOf(
-            { AppMetricCard("主邮箱", accountsCount.toString(), icon = Icons.Outlined.Email, iconTint = MaterialTheme.colorScheme.primary) },
-            { AppMetricCard("别名", aliasesCount.toString(), icon = Icons.Outlined.AlternateEmail, iconTint = ColorTokens.Indigo.foreground, iconBackground = ColorTokens.Indigo.container) },
-            { AppMetricCard("已注册", registeredCount.toString(), icon = Icons.Outlined.CheckCircle, iconTint = ColorTokens.Green.foreground, iconBackground = ColorTokens.Green.container) },
-            { AppMetricCard("待处理", pendingCount.toString(), icon = Icons.Outlined.Schedule, iconTint = ColorTokens.Amber.foreground, iconBackground = ColorTokens.Amber.container) },
-        ),
-    )
+    AppPanel {
+        AppInsetPanel(modifier = Modifier.padding(6.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 2.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                DeskStatCell("主邮箱", accountsCount, MaterialTheme.colorScheme.primary, Modifier.weight(1f))
+                DeskStatCell("别名", aliasesCount, ColorTokens.Indigo.foreground, Modifier.weight(1f))
+                DeskStatCell("已注册", registeredCount, ColorTokens.Green.foreground, Modifier.weight(1f))
+                DeskStatCell("待处理", pendingCount, ColorTokens.Amber.foreground, Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeskStatCell(
+    label: String,
+    value: Int,
+    valueColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(
+            text = value.toString(),
+            style = MaterialTheme.typography.headlineSmall.copy(
+                fontWeight = FontWeight.Bold,
+                fontFeatureSettings = "tnum",
+            ),
+            color = valueColor,
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 }
 
 @Composable
