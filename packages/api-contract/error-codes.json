@@ -67,6 +67,10 @@
   "AI_UPSTREAM_ERROR": { "http": 502, "zh": "AI 助手服务暂时不可用，请稍后再试。" },
   "AI_EMPTY_REPLY": { "http": 502, "zh": "AI 助手没有返回有效内容，请稍后再试。" },
   "AI_TIMEOUT": { "http": 504, "zh": "AI 助手响应超时，请稍后再试。" },
+  "AI_AUTH_FAILED": { "http": 503, "zh": "AI 助手上游凭证无效，请联系管理员检查接口密钥。" },
+  "AI_MODEL_NOT_FOUND": { "http": 502, "zh": "AI 助手配置的模型不可用，请联系管理员检查模型名称。" },
+  "AI_UPSTREAM_RATE_LIMITED": { "http": 429, "zh": "AI 模型当前请求较多，请稍后再试。" },
+  "AI_BAD_REQUEST": { "http": 502, "zh": "AI 助手请求参数不被当前模型支持，请联系管理员。" },
 
   "INVALID_LIBRARY_SEAT_AUTO_TASK_AREA": { "http": 400, "zh": "优先阅览区不正确。" },
   "LIBRARY_SEAT_AUTO_TASK_COMPLETED": { "http": 409, "zh": "该任务已完成或提交结果待确认，请先查看我的预约。" },
