@@ -7,6 +7,9 @@ import android.speech.RecognizerIntent
 import android.speech.tts.TextToSpeech
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,17 +39,25 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.outlined.AddComment
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.CheckBox
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.NotificationsNone
+import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -64,8 +75,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -75,16 +90,23 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cn.pxyb.mycontrol.data.AssistantActionItem
 import cn.pxyb.mycontrol.data.AssistantSuggestion
 import cn.pxyb.mycontrol.data.TodoTask
+import cn.pxyb.mycontrol.ui.components.button.AppButton
+import cn.pxyb.mycontrol.ui.components.button.AppDangerButton
 import cn.pxyb.mycontrol.ui.components.button.AppSecondaryButton
 import cn.pxyb.mycontrol.ui.components.clipboard.rememberAppClipboard
 import cn.pxyb.mycontrol.ui.components.dialog.AppConfirmDialog
 import cn.pxyb.mycontrol.ui.components.dialog.AppDialog
 import cn.pxyb.mycontrol.ui.components.dialog.AppDialogForm
+import cn.pxyb.mycontrol.ui.components.display.AppIconTile
 import cn.pxyb.mycontrol.ui.components.display.AppSwitchRow
 import cn.pxyb.mycontrol.ui.components.feedback.AppFeedbackBanner
 import cn.pxyb.mycontrol.ui.components.feedback.AppFeedbackType
@@ -158,7 +180,7 @@ fun AssistantScreen(
     val lastAssistantId = state.messages.lastOrNull { it.role == "assistant" }?.id
     val lastUserId = state.messages.lastOrNull { it.role == "user" }?.id
     val tailIndex = state.messages.size.coerceAtLeast(1) +
-        (if (state.sending || showPartial) 1 else 0) + (if (showFeedback) 1 else 0) + (if (!twoPane) 1 else 0)
+        (if (state.sending || showPartial) 1 else 0) + (if (showFeedback) 1 else 0)
     var followedUser by remember(state.conversationId) { mutableStateOf<String?>(null) }
     val showJumpToBottom by remember {
         derivedStateOf {
@@ -289,21 +311,31 @@ fun AssistantScreen(
                     SubcomposeLayout(Modifier.fillMaxSize()) { constraints ->
                         // 同一帧量出输入栏高度，列表末尾随多行输入一起避让。
                         val inputBar = subcompose("input") {
-                            AssistantInputBar(
-                                value = input,
-                                sending = state.sending,
-                                backdrop = messagesBackdrop,
-                                onValueChange = { input = it },
-                                onVoiceInput = ::startVoiceInput,
-                                onStop = onStop,
-                                onSend = {
-                                    val message = input.trim()
-                                    if (message.isNotEmpty() && message.length <= AssistantMessageLimit && !state.sending) {
-                                        input = ""
-                                        onSend(message)
-                                    }
-                                },
-                            )
+                            Column(Modifier.fillMaxWidth()) {
+                                // 已有对话时快捷指令收成一排横滑胶囊，固定在输入栏上方；空态由欢迎区的卡片网格承担。
+                                if (!twoPane && state.messages.isNotEmpty()) {
+                                    QuickCommandRow(
+                                        commands = state.quickCommands,
+                                        onCommand = onSend,
+                                        enabled = !state.sending,
+                                    )
+                                }
+                                AssistantInputBar(
+                                    value = input,
+                                    sending = state.sending,
+                                    backdrop = messagesBackdrop,
+                                    onValueChange = { input = it },
+                                    onVoiceInput = ::startVoiceInput,
+                                    onStop = onStop,
+                                    onSend = {
+                                        val message = input.trim()
+                                        if (message.isNotEmpty() && message.length <= AssistantMessageLimit && !state.sending) {
+                                            input = ""
+                                            onSend(message)
+                                        }
+                                    },
+                                )
+                            }
                         }.single().measure(constraints.copy(minHeight = 0))
                         val listBottomPadding = inputBar.height.toDp() + 12.dp
                         val jump = if (showJumpToBottom) {
@@ -338,7 +370,19 @@ fun AssistantScreen(
                             ) {
                                 if (state.messages.isEmpty()) {
                                     item(key = "assistant-welcome") {
-                                        AssistantWelcomeCard(greeting = state.greeting)
+                                        Column(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                                        ) {
+                                            AssistantWelcomeHeader(greeting = state.greeting)
+                                            if (!twoPane && state.quickCommands.isNotEmpty()) {
+                                                QuickCommandSection(
+                                                    commands = state.quickCommands,
+                                                    onCommand = onSend,
+                                                    enabled = !state.sending,
+                                                )
+                                            }
+                                        }
                                     }
                                 } else {
                                     items(state.messages, key = { it.id }, contentType = { it.role }) { message ->
@@ -385,9 +429,6 @@ fun AssistantScreen(
                                             showCloseButton = false,
                                         )
                                     }
-                                }
-                                if (!twoPane) item(key = "assistant-quick-commands") {
-                                    QuickCommandRow(commands = state.quickCommands, onCommand = onSend, enabled = !state.sending)
                                 }
                                 item(key = "assistant-tail") { Spacer(Modifier.height(1.dp)) }
                             }
@@ -680,13 +721,16 @@ private fun AssistantActionDialog(
 
 @Composable
 private fun AssistantTypingBubble() {
-    AppPanel {
+    Surface(
+        shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 6.dp, bottomEnd = 18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+    ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             AppTypingDots()
             Text(
@@ -698,35 +742,197 @@ private fun AssistantTypingBubble() {
     }
 }
 
+/** 空态欢迎区的品牌星芒位：沿用主按钮的纵向微渐变配方，深浅色都读 onPrimary。 */
 @Composable
-private fun AssistantWelcomeCard(greeting: String) {
-    AppPanel {
+private fun AssistantOrb() {
+    val primary = MaterialTheme.colorScheme.primary
+    Box(
+        modifier = Modifier
+            .size(62.dp)
+            .clip(MaterialTheme.shapes.large)
+            .background(
+                Brush.linearGradient(
+                    listOf(
+                        lerp(primary, Color.White, 0.16f),
+                        primary,
+                        lerp(primary, Color.Black, 0.14f),
+                    ),
+                ),
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.AutoAwesome,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onPrimary,
+            modifier = Modifier.size(30.dp),
+        )
+    }
+}
+
+@Composable
+private fun AssistantWelcomeHeader(greeting: String) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 12.dp, end = 12.dp, top = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        AssistantOrb()
         Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = "你好，我是 AI 助手",
+                style = MaterialTheme.typography.titleLarge,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                text = greeting,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+/** 快捷指令按语义归类图标与副标题；未知文案回落到通用星芒与「快捷提问」。 */
+private fun assistantCommandIcon(command: String): ImageVector = when {
+    "下一节" in command -> Icons.Outlined.Place
+    "待办" in command -> Icons.Outlined.CheckBox
+    "告警" in command || "通知" in command -> Icons.Outlined.NotificationsNone
+    "故障" in command || "事件" in command -> Icons.Outlined.WarningAmber
+    "备份" in command || "资源" in command -> Icons.Outlined.Storage
+    "安排" in command || "日程" in command -> Icons.Outlined.CalendarMonth
+    else -> Icons.Outlined.AutoAwesome
+}
+
+private fun assistantCommandHint(command: String): String = when {
+    "下一节" in command -> "时间 · 教室 · 楼层"
+    "待办" in command -> "未完成的待办"
+    "告警" in command || "通知" in command -> "未读通知速览"
+    "故障" in command || "事件" in command -> "未恢复的事件"
+    "备份" in command || "资源" in command -> "最近备份 · 资源到期"
+    "明天" in command -> "明日课程与安排"
+    "今天怎么安排" in command -> "日程 · 待办 · 提醒"
+    "今天有哪些安排" in command -> "今日日程一览"
+    else -> "快捷提问"
+}
+
+@Composable
+private fun QuickCommandSection(commands: List<String>, onCommand: (String) -> Unit, enabled: Boolean) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Icon(
-                    Icons.Outlined.AutoAwesome,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(22.dp),
+            Text(
+                text = "快捷指令",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+            )
+            Text(
+                text = "选一项直接开始",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        commands.chunked(2).forEach { pair ->
+            if (pair.size == 1) {
+                QuickCommandCard(
+                    command = pair.first(),
+                    wide = true,
+                    enabled = enabled,
+                    onClick = { onCommand(pair.first()) },
+                    modifier = Modifier.fillMaxWidth(),
                 )
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            } else {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    pair.forEach { command ->
+                        QuickCommandCard(
+                            command = command,
+                            wide = false,
+                            enabled = enabled,
+                            onClick = { onCommand(command) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickCommandCard(
+    command: String,
+    wide: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val icon = assistantCommandIcon(command)
+    val hint = assistantCommandHint(command)
+    AppPanel(onClick = onClick, enabled = enabled, modifier = modifier) {
+        if (wide) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                AppIconTile(
+                    icon = icon,
+                    tint = MaterialTheme.colorScheme.primary,
+                    background = MaterialTheme.colorScheme.primaryContainer,
+                )
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        "AI 助手",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                        text = command,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        greeting,
-                        style = MaterialTheme.typography.bodySmall,
+                        text = hint,
+                        style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                AppIconTile(
+                    icon = icon,
+                    tint = MaterialTheme.colorScheme.primary,
+                    background = MaterialTheme.colorScheme.primaryContainer,
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = command,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = hint,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -740,7 +946,7 @@ private fun QuickCommandRow(commands: List<String>, onCommand: (String) -> Unit,
         modifier = Modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState())
-            .padding(top = 4.dp, bottom = 2.dp),
+            .padding(start = AppPageHorizontalPadding, end = AppPageHorizontalPadding, top = 4.dp, bottom = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         commands.forEach { command ->
@@ -768,40 +974,45 @@ private fun AssistantMessageBubble(
     onRegenerate: (() -> Unit)? = null,
 ) {
     val isUser = message.role == "user"
+    val maxBubbleWidth = ((appContentWidth() - AppPageHorizontalPadding * 2) * 0.88f).coerceAtMost(640.dp)
+    val bubbleShape = RoundedCornerShape(
+        topStart = 18.dp,
+        topEnd = 18.dp,
+        bottomStart = if (isUser) 18.dp else 6.dp,
+        bottomEnd = if (isUser) 6.dp else 18.dp,
+    )
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
     ) {
-        Surface(
-            shape = RoundedCornerShape(
-                topStart = 18.dp,
-                topEnd = 18.dp,
-                bottomStart = if (isUser) 18.dp else 6.dp,
-                bottomEnd = if (isUser) 6.dp else 18.dp,
-            ),
-            color = if (isUser) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerHigh
-            },
-            contentColor = if (isUser) {
-                MaterialTheme.colorScheme.onPrimary
-            } else {
-                MaterialTheme.colorScheme.onSurface
-            },
-            modifier = Modifier.widthIn(max = ((appContentWidth() - AppPageHorizontalPadding * 2) * 0.88f).coerceAtMost(640.dp)),
-        ) {
-            SelectionContainer {
-                if (isUser) {
+        if (isUser) {
+            Box(
+                modifier = Modifier
+                    .widthIn(max = maxBubbleWidth)
+                    .clip(bubbleShape)
+                    .background(assistantBubbleBrush())
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+            ) {
+                SelectionContainer {
                     Text(
                         text = message.content,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                         style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onPrimary,
                     )
-                } else {
+                }
+            }
+        } else {
+            Surface(
+                shape = bubbleShape,
+                color = MaterialTheme.colorScheme.surface,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                modifier = Modifier.widthIn(max = maxBubbleWidth),
+            ) {
+                SelectionContainer {
                     AssistantMarkdownText(
                         text = message.content,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                     )
                 }
             }
@@ -859,22 +1070,81 @@ private fun AssistantMessageBubble(
     }
 }
 
+/** 用户气泡沿用主按钮的纵向微渐变：浅色蓝底白字，深色浅蓝底深字。 */
+@Composable
+private fun assistantBubbleBrush(): Brush {
+    val primary = MaterialTheme.colorScheme.primary
+    return Brush.verticalGradient(
+        listOf(
+            lerp(primary, Color.White, 0.085f),
+            primary,
+            lerp(primary, Color.Black, 0.05f),
+        ),
+    )
+}
+
 @Composable
 private fun AssistantSourceCard(source: AssistantSourceUi, onOpen: () -> Unit) {
     AppPanel(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(source.title, style = MaterialTheme.typography.titleSmall)
-            Text(
-                listOfNotNull(source.status, source.updatedAt?.let { "更新于 $it" }).joinToString(" · "),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (source.detail.isNotBlank()) {
-                SelectionContainer { Text(source.detail, style = MaterialTheme.typography.bodyMedium) }
+        Column(Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(role = Role.Button, onClick = onOpen)
+                    .padding(
+                        start = 14.dp,
+                        end = 14.dp,
+                        top = 12.dp,
+                        bottom = if (source.detail.isBlank()) 12.dp else 8.dp,
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                AppIconTile(
+                    icon = assistantSourceIcon(source.destination),
+                    tint = MaterialTheme.colorScheme.primary,
+                    background = MaterialTheme.colorScheme.primaryContainer,
+                )
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = source.title,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    )
+                    Text(
+                        text = listOfNotNull(source.status, source.updatedAt?.let { "更新于 $it" }).joinToString(" · "),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Icon(
+                    imageVector = Icons.Outlined.ChevronRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
             }
-            AppSecondaryButton(text = "打开" + source.title, onClick = onOpen, height = 36.dp, compact = true)
+            if (source.detail.isNotBlank()) {
+                SelectionContainer {
+                    Text(
+                        text = source.detail,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
         }
     }
+}
+
+private fun assistantSourceIcon(destination: String): ImageVector = when (destination) {
+    "timetable" -> Icons.Outlined.CalendarMonth
+    "todos" -> Icons.Outlined.CheckBox
+    "notifications" -> Icons.Outlined.NotificationsNone
+    "operations" -> Icons.Outlined.Dns
+    else -> Icons.Outlined.AutoAwesome
 }
 
 @Composable
@@ -885,38 +1155,78 @@ private fun AssistantActionCard(
     onOpen: (String) -> Unit,
 ) {
     val label = assistantActionLabel(action.action.copy(title = action.editedTitle ?: action.action.title))
-    if (action.status == AssistantActionStatus.Ready) {
-        AppSecondaryButton(text = label, onClick = onClick, height = 36.dp, compact = true)
-        return
-    }
     AppPanel(modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(label, style = MaterialTheme.typography.titleSmall)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.AutoAwesome,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(14.dp),
+                )
+                Text(
+                    text = "建议操作",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+            )
             action.result?.let { result ->
                 Text(
-                    result,
-                    style = MaterialTheme.typography.bodyMedium,
+                    text = result,
+                    style = MaterialTheme.typography.bodySmall,
                     color = if (action.status == AssistantActionStatus.Failed) MaterialTheme.colorScheme.error
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             when (action.status) {
-                AssistantActionStatus.Failed -> AppSecondaryButton(text = "重试", onClick = onClick, height = 36.dp, compact = true)
+                AssistantActionStatus.Ready -> if (action.action.type == "delete_todo") {
+                    AppDangerButton(
+                        text = assistantActionButtonLabel(action.action.type),
+                        onClick = onClick,
+                        height = 40.dp,
+                    )
+                } else {
+                    AppButton(
+                        text = assistantActionButtonLabel(action.action.type),
+                        onClick = onClick,
+                        height = 40.dp,
+                    )
+                }
+                AssistantActionStatus.Failed -> AppButton(text = "重试", onClick = onClick, height = 40.dp)
                 AssistantActionStatus.PendingSync ->
-                    AppSecondaryButton(text = "重试同步", onClick = onRetryTodoSync, height = 36.dp, compact = true)
+                    AppSecondaryButton(text = "重试同步", onClick = onRetryTodoSync, height = 40.dp)
                 AssistantActionStatus.Done -> {
                     val notification = action.action.type == "mark_alerts_read"
                     AppSecondaryButton(
                         text = if (notification) "打开通知中心" else "打开待办",
                         onClick = { onOpen(if (notification) "notifications" else "todos") },
-                        height = 36.dp,
-                        compact = true,
+                        height = 40.dp,
                     )
                 }
                 else -> Unit
             }
         }
     }
+}
+
+private fun assistantActionButtonLabel(type: String): String = when (type) {
+    "create_todo" -> "添加待办"
+    "complete_todo" -> "标记完成"
+    "delete_todo" -> "删除待办"
+    "mark_alerts_read" -> "标为已读"
+    else -> "去确认"
 }
 
 private fun assistantActionLabel(action: AssistantActionItem): String = when (action.type) {
@@ -998,7 +1308,7 @@ private fun AssistantInputBar(
                     )
                 }
                 AppHeaderIconButton(
-                    icon = if (sending) Icons.Outlined.Stop else Icons.AutoMirrored.Filled.Send,
+                    icon = if (sending) Icons.Outlined.Stop else Icons.Filled.ArrowUpward,
                     contentDescription = if (sending) "停止生成" else "发送消息",
                     onClick = if (sending) onStop else onSend,
                     enabled = sending || canSend,
