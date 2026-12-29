@@ -138,6 +138,7 @@ fun MyControlApp(
                     "locked" -> LockScreen(onBiometricUnlock, viewModel::discardLockedSession, state.error)
                     "login" -> LoginScreen(
                         state = state,
+                        onThemePreferenceChange = onThemePreferenceChange,
                         onLogin = { username, password, factor, recovery ->
                             viewModel.login(username, password, factor, recovery, onSessionProtection)
                         },

@@ -32,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -75,13 +76,14 @@ fun AppTextField(
     containerColor: Color? = null,
     inputModifier: Modifier = Modifier,
     placeholderTextStyle: TextStyle? = null,
+    shape: Shape? = null,
 ) {
     var passwordVisible by remember { mutableStateOf(false) }
     val isError = !errorMessage.isNullOrBlank()
     val fieldLabel = label?.takeIf { it.isNotBlank() }
     val centered = textStyle.textAlign == TextAlign.Center
     val isSingleLine = singleLine && minLines <= 1
-    val fieldShape = if (isSingleLine) RoundedCornerShape(50) else RoundedCornerShape(24.dp)
+    val fieldShape = shape ?: if (isSingleLine) RoundedCornerShape(50) else RoundedCornerShape(24.dp)
     val labelColor = when {
         !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
         isError -> MaterialTheme.colorScheme.error

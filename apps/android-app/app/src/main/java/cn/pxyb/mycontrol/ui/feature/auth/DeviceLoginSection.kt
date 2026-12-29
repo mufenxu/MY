@@ -14,10 +14,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Key
-import androidx.compose.material.icons.outlined.QrCodeScanner
+import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
@@ -210,7 +210,7 @@ internal fun LoginAlternativeMethods(
                 LoginMethodEntry(
                     label = "Passkey",
                     description = "使用 Passkey 快捷登录",
-                    icon = Icons.Outlined.Fingerprint,
+                    icon = Icons.Outlined.Key,
                     enabled = !state.loginBusy && (!state.botChallengeRequired || state.botChallengeReady),
                     modifier = Modifier.weight(1f),
                     onClick = onPasskeyLogin,
@@ -219,7 +219,7 @@ internal fun LoginAlternativeMethods(
             LoginMethodEntry(
                 label = "跨设备",
                 description = "Passkey 跨设备登录",
-                icon = Icons.Outlined.QrCodeScanner,
+                icon = Icons.Outlined.Devices,
                 enabled = state.androidPasskeySupported && !state.loginBusy && !state.deviceLoginBusy && state.deviceLoginQrDataUrl.isNullOrBlank(),
                 loading = state.deviceLoginBusy,
                 modifier = Modifier.weight(1f),
@@ -232,7 +232,7 @@ internal fun LoginAlternativeMethods(
             LoginMethodEntry(
                 label = "账号恢复",
                 description = "使用账号恢复凭据",
-                icon = Icons.Outlined.Key,
+                icon = Icons.Outlined.Restore,
                 enabled = !state.loginBusy,
                 modifier = Modifier.weight(1f),
                 onClick = onRecoverAccount,
@@ -266,8 +266,8 @@ private fun LoginMethodEntry(
             loading = loading,
             size = 48.dp,
             iconSize = 24.dp,
-            iconTint = contentColor,
-            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+            iconTint = if (enabled) MaterialTheme.colorScheme.primary else contentColor,
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
         )
         Text(
             text = label,
