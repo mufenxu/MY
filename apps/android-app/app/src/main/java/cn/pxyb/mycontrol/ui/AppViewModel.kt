@@ -154,6 +154,7 @@ class AppViewModel(
     private val googleAccountStore = container.googleAccountStore
     private val homePreferences = container.homePreferences
     private val assistantPreferences = container.assistantPreferences
+    private val assistantHistoryStore = container.assistantHistoryStore
     private val personalStore = container.personalStore
     private val snapshotStore = container.snapshotStore
     private val api = container.api
@@ -290,10 +291,13 @@ class AppViewModel(
     private val assistantChat = AssistantChatController(
         scope = accountRequestScope,
         api = api,
+        history = assistantHistoryStore,
+        preferences = assistantPreferences,
         currentAppState = { mutableState.value },
         currentCampusState = { campusData.state.value },
         currentOperationsState = { operationsData.state.value },
         currentPersonalState = { personal.state.value },
+        currentWorkspaceState = { workspaceData.state.value },
         todos = todos,
         notifications = { notifications },
         forceReauthentication = ::forceReauthentication,
@@ -1421,6 +1425,7 @@ class AppViewModel(
     }
 
     fun openAssistant() {
+        assistantChat.refreshForCurrentUser()
         mutableState.update {
             it.copy(
                 assistantOpen = true,
@@ -1441,6 +1446,15 @@ class AppViewModel(
     fun stopAssistantReply() = assistantChat.stopReply()
 
     fun newAssistantConversation() = assistantChat.newConversation()
+
+    fun regenerateAssistantReply() = assistantChat.regenerateLast()
+
+    fun openAssistantConversation(id: String) = assistantChat.openConversation(id)
+
+    fun deleteAssistantConversation(id: String) = assistantChat.deleteConversation(id)
+
+    fun updateAssistantSettings(settings: cn.pxyb.mycontrol.ui.feature.assistant.AssistantChatSettings) =
+        assistantChat.updateSettings(settings)
 
     fun assistantTodoTargets(title: String): List<TodoTask> = assistantChat.todoTargets(title)
 

@@ -69,6 +69,7 @@ class WorkspaceRepository internal constructor(private val http: PlatformHttpCli
         messages: List<AssistantChatTurn>,
         context: JSONObject,
         onDelta: (String) -> Unit,
+        style: String = "balanced",
     ): AssistantChatReply = withContext(Dispatchers.IO) {
         val messageArray = JSONArray()
         messages.forEach { turn ->
@@ -81,6 +82,7 @@ class WorkspaceRepository internal constructor(private val http: PlatformHttpCli
         val body = JSONObject()
             .put("messages", messageArray)
             .put("context", context)
+            .put("style", style)
             .put("stream", true)
         val json = http.execute("/api/assistant/chat", "POST", body, timeoutSeconds = 60, onAssistantDelta = onDelta).json
         parseAssistantChatReply(json)

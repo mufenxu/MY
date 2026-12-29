@@ -11,6 +11,13 @@ data class AssistantButtonPreferences(
     val collapsedSide: Int = 0,
 )
 
+@Immutable
+data class AssistantChatPreferences(
+    val sendContext: Boolean = true,
+    val answerStyle: String = "balanced",
+    val autoSpeak: Boolean = false,
+)
+
 class AssistantPreferences(context: Context) {
     private val preferences = context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
 
@@ -30,11 +37,34 @@ class AssistantPreferences(context: Context) {
             .apply()
     }
 
-    private companion object {
-        const val PREFERENCES_NAME = "assistant_preferences"
+    fun readChat(): AssistantChatPreferences = AssistantChatPreferences(
+        sendContext = preferences.getBoolean(KEY_SEND_CONTEXT, true),
+        answerStyle = preferences.getString(KEY_ANSWER_STYLE, ANSWER_BALANCED)
+            ?.takeIf { it in ANSWER_STYLES } ?: ANSWER_BALANCED,
+        autoSpeak = preferences.getBoolean(KEY_AUTO_SPEAK, false),
+    )
+
+    fun writeChat(value: AssistantChatPreferences) {
+        preferences.edit()
+            .putBoolean(KEY_SEND_CONTEXT, value.sendContext)
+            .putString(KEY_ANSWER_STYLE, value.answerStyle.takeIf { it in ANSWER_STYLES } ?: ANSWER_BALANCED)
+            .putBoolean(KEY_AUTO_SPEAK, value.autoSpeak)
+            .apply()
+    }
+
+    companion object {
+        const val ANSWER_CONCISE = "concise"
+        const val ANSWER_BALANCED = "balanced"
+        const val ANSWER_DETAILED = "detailed"
+        val ANSWER_STYLES = setOf(ANSWER_CONCISE, ANSWER_BALANCED, ANSWER_DETAILED)
+
+        private const val PREFERENCES_NAME = "assistant_preferences"
         const val KEY_VISIBLE = "button_visible"
         const val KEY_X_RATIO = "button_x_ratio"
         const val KEY_Y_RATIO = "button_y_ratio"
         const val KEY_COLLAPSED_SIDE = "button_collapsed_side"
+        const val KEY_SEND_CONTEXT = "chat_send_context"
+        const val KEY_ANSWER_STYLE = "chat_answer_style"
+        const val KEY_AUTO_SPEAK = "chat_auto_speak"
     }
 }

@@ -6,6 +6,7 @@ import cn.pxyb.mycontrol.data.CampusTimetable
 import cn.pxyb.mycontrol.data.isSnoozedAt
 import cn.pxyb.mycontrol.ui.AppUiState
 import cn.pxyb.mycontrol.ui.feature.workspace.PersonalWorkspaceUiState
+import cn.pxyb.mycontrol.ui.feature.overview.WorkspaceDataUiState
 import cn.pxyb.mycontrol.ui.DataSection
 import cn.pxyb.mycontrol.ui.feature.campus.CampusDataUiState
 import cn.pxyb.mycontrol.ui.feature.operations.OperationsDataUiState
@@ -42,6 +43,7 @@ internal fun buildAssistantChatContext(
     relatedQuestion: String? = null,
     operations: OperationsDataUiState,
     personal: PersonalWorkspaceUiState,
+    workspace: WorkspaceDataUiState? = null,
 ): AssistantContext {
     val questionText = question.trim().trimEnd('？', '?', '。', '！', '!')
     val creation = newTodo.find(questionText)
@@ -62,7 +64,21 @@ internal fun buildAssistantChatContext(
     val directAlert = unreadAlerts.matches(questionText)
     val plan = listOf("怎么安排", "安排一下", "今日概览", "今天的日程", "明天的日程", "今天要做什么", "明天要做什么")
         .any(text::contains)
-    val data = JSONObject().put("date", today.toString()).put("generatedAt", nowMillis)
+    val now = Instant.ofEpochMilli(nowMillis).atZone(campusZone)
+    val weekday = when (today.dayOfWeek.value) {
+        1 -> "周一"
+        2 -> "周二"
+        3 -> "周三"
+        4 -> "周四"
+        5 -> "周五"
+        6 -> "周六"
+        else -> "周日"
+    }
+    val snapshot = JSONObject()
+        .put("weekday", weekday)
+        .put("localTime", String.format("%02d:%02d", now.hour, now.minute))
+    campus.timetable?.currentTeachingWeek()?.let { snapshot.put("teachingWeek", it) }
+    val data = JSONObject().put("date", today.toString()).put("generatedAt", nowMillis).put("snapshot", snapshot)
     val sources = mutableListOf<AssistantSourceUi>()
     var directReply: String? = null
 
@@ -98,6 +114,39 @@ internal fun buildAssistantChatContext(
         data.put("timetable", JSONObject().put("status", courseSource.status)
             .put("updatedAt", courseSource.updatedAt ?: JSONObject.NULL).put("summary", summary).put("courses", JSONArray(rows)))
         if (courseQuery != null) directReply = summary
+        if (query == CourseQuery.Next) {
+            snapshot.put("nextCourse", listOfNotNull(summary, rows.firstOrNull()).joinToString(" "))
+        }
+    }
+
+    // 每轮都带一份轻量快照，避免用户换种问法时模型看不到关键数字。
+    val pendingAll = personal.todoSnapshot.tasks.filterNot { it.completed }
+    val unreadAll = personal.alerts.filter { !it.read && !it.isSnoozedAt(nowMillis) }
+    snapshot.put("pendingTodoCount", pendingAll.size)
+    snapshot.put("unreadAlertCount", unreadAll.size)
+    snapshot.put("activeIncidentCount", operations.activeIncidents.size)
+    if (pendingAll.isNotEmpty()) {
+        val dueSoon = pendingAll
+            .filter { it.dueAt != null && it.dueAt!! >= nowMillis }
+            .sortedBy { it.dueAt }
+            .take(3)
+            .map { task ->
+                val due = task.dueAt?.let { DateTimeUtils.formatLocalDateTime(it) } ?: "未设截止"
+                "${task.title.take(80)}（截止 $due）"
+            }
+        if (dueSoon.isNotEmpty()) snapshot.put("dueSoonTodos", dueSoon.joinToString("；"))
+        val overdueCount = pendingAll.count { it.dueAt != null && it.dueAt!! < nowMillis }
+        if (overdueCount > 0) snapshot.put("overdueTodoCount", overdueCount)
+    }
+    if (campus.resourceExpiries.isNotEmpty()) {
+        snapshot.put("resourceExpiryCount", campus.resourceExpiries.size)
+    }
+    operations.backup?.let { backup ->
+        snapshot.put("backupRpoState", backup.rpoState)
+        snapshot.put("backupAgeHours", backup.ageHours?.toString() ?: "未知")
+    }
+    if (unreadAll.isNotEmpty()) {
+        snapshot.put("recentUnreadAlerts", unreadAll.take(3).joinToString("；") { it.title.take(80) })
     }
 
     if (plan || directTodo || text.contains("待办")) {
@@ -154,6 +203,18 @@ internal fun buildAssistantChatContext(
             data.put("backupAgeHours", backup.ageHours?.toString() ?: "未知")
             data.put("backupRpoState", backup.rpoState)
             data.put("backupValidCount", backup.validBackups)
+        }
+    }
+    if (listOf("新闻", "资讯", "热点", "日报", "简报").any(text::contains)) {
+        val news = workspace?.dailyNews
+        val items = news?.news.orEmpty().take(5).map { it.take(120) }
+        val loaded = news != null || state.sectionLoadStates[DataSection.DailyNews]?.updatedAtMillis != null
+        val newsSource = source(DataSection.DailyNews, "每日资讯", "today", loaded, items.joinToString("\n"))
+        sources += newsSource
+        data.put("dailyNewsStatus", newsSource.status)
+        if (loaded) {
+            if (items.isNotEmpty()) data.put("dailyNews", items.joinToString("；"))
+            if (!news?.tip.isNullOrBlank()) data.put("dailyNewsTip", news.tip.take(200))
         }
     }
     return AssistantContext(data, sources, directReply)

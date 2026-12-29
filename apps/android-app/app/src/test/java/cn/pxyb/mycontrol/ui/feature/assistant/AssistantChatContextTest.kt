@@ -13,6 +13,8 @@ import cn.pxyb.mycontrol.ui.feature.workspace.PersonalWorkspaceUiState
 import cn.pxyb.mycontrol.ui.feature.campus.CampusDataUiState
 import cn.pxyb.mycontrol.ui.feature.operations.OperationsDataUiState
 import java.time.LocalDate
+import cn.pxyb.mycontrol.data.DailyNews
+import cn.pxyb.mycontrol.ui.feature.overview.WorkspaceDataUiState
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -33,6 +35,10 @@ class AssistantChatContextTest {
 
         assertEquals("2026-11-02", context.getString("date"))
         assertEquals(nowMillis, context.getLong("generatedAt"))
+        val snapshot = context.getJSONObject("snapshot")
+        assertEquals("周一", snapshot.getString("weekday"))
+        assertEquals(0, snapshot.getInt("pendingTodoCount"))
+        assertEquals(0, snapshot.getInt("unreadAlertCount"))
         assertFalse(context.has("unreadAlertCount"))
         assertFalse(context.has("pendingTodos"))
         assertFalse(context.has("timetable"))
@@ -158,6 +164,70 @@ class AssistantChatContextTest {
         val context: JSONObject = buildAssistantChatContext("备份状态", AppUiState(), CampusDataUiState(), today, nowMillis, operations = operations, personal = PersonalWorkspaceUiState()).data
 
         assertEquals("未知", context.getString("backupAgeHours"))
+    }
+
+
+    @Test
+    fun `always carries a lightweight snapshot with time counts and due todos`() {
+        val due = nowMillis + 3_600_000L
+        val personal = PersonalWorkspaceUiState(
+            todoSnapshot = TodoSnapshot(listOf(TodoTask("t1", "交实验报告", dueAt = due))),
+            alerts = listOf(alert("备份延迟", read = false)),
+        )
+        val operations = OperationsDataUiState(
+            incidents = listOf(incident("证书即将到期", "warning")),
+        )
+
+        val snapshot = buildAssistantChatContext(
+            "随便聊聊", AppUiState(), CampusDataUiState(), today, nowMillis,
+            operations = operations, personal = personal,
+        ).data.getJSONObject("snapshot")
+
+        assertEquals(1, snapshot.getInt("pendingTodoCount"))
+        assertEquals(1, snapshot.getInt("unreadAlertCount"))
+        assertEquals(1, snapshot.getInt("activeIncidentCount"))
+        assertTrue(snapshot.getString("dueSoonTodos").contains("交实验报告"))
+        assertTrue(snapshot.has("localTime"))
+    }
+
+    @Test
+    fun `daily news is included when asked and missing data is marked loaded false`() {
+        val workspace = WorkspaceDataUiState(
+            dailyNews = DailyNews(news = listOf("今日要闻一", "今日要闻二"), tip = "带伞", date = "2026-11-02"),
+        )
+
+        val context = buildAssistantChatContext(
+            "今天有什么新闻", AppUiState(), CampusDataUiState(), today, nowMillis,
+            operations = OperationsDataUiState(), personal = PersonalWorkspaceUiState(), workspace = workspace,
+        )
+        assertEquals("今日要闻一；今日要闻二", context.data.getString("dailyNews"))
+        assertEquals("带伞", context.data.getString("dailyNewsTip"))
+        assertEquals("每日资讯", context.sources.last().title)
+
+        val missing = buildAssistantChatContext(
+            "今天有什么新闻", AppUiState(), CampusDataUiState(), today, nowMillis,
+            operations = OperationsDataUiState(), personal = PersonalWorkspaceUiState(), workspace = WorkspaceDataUiState(),
+        )
+        assertEquals("暂无数据", missing.data.getString("dailyNewsStatus"))
+        assertFalse(missing.data.has("dailyNews"))
+    }
+
+    @Test
+    fun `next course summary is included in the snapshot when timetable is loaded`() {
+        val campus = CampusDataUiState(
+            timetable = CampusTimetable(
+                currentCalendarText = "第2教学周",
+                courses = listOf(course("大学物理", "14:00-15:40", dayName = "周一", location = "教一 105")),
+            ),
+        )
+        val morningMillis = today.atTime(8, 0).atZone(java.time.ZoneId.of("Asia/Shanghai")).toInstant().toEpochMilli()
+        val context = buildAssistantChatContext(
+            "下一节课在哪", AppUiState(), campus, today, morningMillis,
+            operations = OperationsDataUiState(), personal = PersonalWorkspaceUiState(),
+        )
+        val snapshot = context.data.getJSONObject("snapshot")
+        assertEquals(2, snapshot.getInt("teachingWeek"))
+        assertTrue(snapshot.getString("nextCourse").contains("大学物理"))
     }
 
     private fun course(name: String, timeRange: String, dayName: String, location: String) = CampusCourse(

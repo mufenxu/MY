@@ -624,6 +624,7 @@ export function createPlatformRouter({
         config,
         messages,
         context: normalizeContextText(body.context),
+        style: body.style,
         signal: disconnected.signal,
         onDelta: stream ? (text) => event('delta', { text }) : undefined,
       });

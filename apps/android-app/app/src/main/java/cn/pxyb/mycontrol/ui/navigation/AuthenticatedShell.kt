@@ -899,8 +899,12 @@ internal fun AuthenticatedShell(
                         onSend = viewModel::sendAssistantMessage,
                         onStop = viewModel::stopAssistantReply,
                         onRetry = viewModel::retryAssistantMessage,
+                        onRegenerate = viewModel::regenerateAssistantReply,
                         onRetryTodoSync = viewModel::retryAssistantTodoSync,
                         onNewConversation = viewModel::newAssistantConversation,
+                        onOpenConversation = viewModel::openAssistantConversation,
+                        onDeleteConversation = viewModel::deleteAssistantConversation,
+                        onUpdateSettings = viewModel::updateAssistantSettings,
                         onFindTodos = viewModel::assistantTodoTargets,
                         onExecuteAction = viewModel::performAssistantAction,
                     )
