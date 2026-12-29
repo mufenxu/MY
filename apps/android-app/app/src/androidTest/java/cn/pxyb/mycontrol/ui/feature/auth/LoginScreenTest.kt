@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -106,7 +107,8 @@ class LoginScreenTest {
         showLoginScreen(loginState(secondFactorRequired = true))
 
         // 二次验证分支不再展示账号密码，只保留动态码入口。
-        compose.onNodeWithText("动态验证码 (2FA)").assertIsDisplayed()
+        // AppTextField 的标签仅作视觉展示（clearAndSetSemantics），读屏名称挂在输入框的 contentDescription 上。
+        compose.onNodeWithContentDescription("动态验证码 (2FA)").assertIsDisplayed()
         compose.onNode(hasText("验证并登录") and hasClickAction()).assertIsNotEnabled()
 
         compose.onNodeWithTag("login-factor").performTextInput("123456")
