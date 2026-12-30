@@ -9,8 +9,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,8 +35,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -76,8 +79,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -1254,71 +1263,129 @@ private fun AssistantInputBar(
 ) {
     val tooLong = value.trim().length > AssistantMessageLimit
     val canSend = !sending && value.isNotBlank() && !tooLong
+    val active = sending || canSend
     val colors = MaterialTheme.colorScheme
     val dark = isAppInDarkTheme()
     val shape = RoundedCornerShape(28.dp)
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = AppPageHorizontalPadding),
-        shape = shape,
-        color = if (backdrop != null) Color.Transparent else colors.surface,
-        shadowElevation = if (dark) 0.dp else 4.dp,
-    ) {
-        Box {
-            if (backdrop != null) {
-                NavigationGlass(backdrop, shape, colors.surface, dark, Modifier.matchParentSize(), strongerTint = true)
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+    val interactionSource = remember { MutableInteractionSource() }
+    val focused by interactionSource.collectIsFocusedAsState()
+    val borderColor = when {
+        tooLong -> colors.error
+        focused -> colors.primary.copy(alpha = 0.78f)
+        else -> colors.outlineVariant
+    }
+
+    Column(Modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = AppPageHorizontalPadding)
+                .drawBehind {
+                    // 聚焦时在胶囊外缘铺一圈主色柔光，对应设计稿的 4dp 聚焦光环。
+                    if (focused && !tooLong) {
+                        val ring = 4.dp.toPx()
+                        drawRoundRect(
+                            color = colors.primary.copy(alpha = if (dark) 0.16f else 0.13f),
+                            topLeft = Offset(-ring / 2f, -ring / 2f),
+                            size = Size(size.width + ring, size.height + ring),
+                            cornerRadius = CornerRadius(28.dp.toPx() + ring / 2f, 28.dp.toPx() + ring / 2f),
+                            style = Stroke(width = ring),
+                        )
+                    }
+                },
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = shape,
+                color = if (backdrop != null) Color.Transparent else colors.surface,
+                shadowElevation = if (dark) 0.dp else 4.dp,
             ) {
-                AppTextField(
-                    value = value,
-                    onValueChange = onValueChange,
-                    modifier = Modifier
-                        .weight(1f)
-                        .onPreviewKeyEvent { event ->
-                            if (event.type == KeyEventType.KeyDown && event.key == Key.Enter &&
-                                (event.isCtrlPressed || event.isMetaPressed) && canSend
-                            ) {
-                                onSend()
-                                true
-                            } else false
-                        },
-                    placeholder = "问问今天怎么安排…",
-                    clearable = false,
-                    singleLine = false,
-                    maxLines = 4,
-                    containerColor = if (backdrop != null) Color.Transparent else null,
-                    errorMessage = if (tooLong) "消息不能超过 $AssistantMessageLimit 字。" else null,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                    keyboardActions = KeyboardActions(onSend = { if (canSend) onSend() }),
-                )
-                if (!sending) {
-                    AppHeaderIconButton(
-                        icon = Icons.Outlined.Mic,
-                        contentDescription = "语音输入",
-                        onClick = onVoiceInput,
-                        enabled = true,
-                        size = 40.dp,
-                        iconSize = 20.dp,
-                        iconTint = colors.onSurfaceVariant,
-                    )
+                Box(Modifier.fillMaxWidth()) {
+                    if (backdrop != null) {
+                        NavigationGlass(backdrop, shape, colors.surface, dark, Modifier.matchParentSize(), strongerTint = true)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.Bottom,
+                    ) {
+                        if (!sending) {
+                            AppHeaderIconButton(
+                                icon = Icons.Outlined.Mic,
+                                contentDescription = "语音输入",
+                                onClick = onVoiceInput,
+                                enabled = true,
+                                size = 40.dp,
+                                iconSize = 20.dp,
+                                iconTint = colors.onSurfaceVariant,
+                            )
+                        }
+                        // 无边框内嵌输入：占满胶囊中段，随 1–4 行文本增高，两侧圆形按钮始终贴底对齐。
+                        BasicTextField(
+                            value = value,
+                            onValueChange = onValueChange,
+                            modifier = Modifier
+                                .weight(1f)
+                                .onPreviewKeyEvent { event ->
+                                    if (event.type == KeyEventType.KeyDown && event.key == Key.Enter &&
+                                        (event.isCtrlPressed || event.isMetaPressed) && canSend
+                                    ) {
+                                        onSend()
+                                        true
+                                    } else false
+                                },
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
+                            cursorBrush = SolidColor(colors.primary),
+                            minLines = 1,
+                            maxLines = 4,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                            keyboardActions = KeyboardActions(onSend = { if (canSend) onSend() }),
+                            interactionSource = interactionSource,
+                            decorationBox = { innerTextField ->
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 6.dp, vertical = 12.dp),
+                                    contentAlignment = Alignment.CenterStart,
+                                ) {
+                                    if (value.isEmpty()) {
+                                        Text(
+                                            text = "问问今天怎么安排…",
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            color = colors.onSurfaceVariant,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                    innerTextField()
+                                }
+                            },
+                        )
+                        AppHeaderIconButton(
+                            icon = if (sending) Icons.Outlined.Stop else Icons.Filled.ArrowUpward,
+                            contentDescription = if (sending) "停止生成" else "发送消息",
+                            onClick = if (sending) onStop else onSend,
+                            enabled = active,
+                            size = 44.dp,
+                            iconSize = 20.dp,
+                            iconTint = if (active) colors.onPrimary else colors.onSurfaceVariant.copy(alpha = 0.72f),
+                            containerColor = if (active) colors.primary else colors.surfaceContainerHigh,
+                        )
+                    }
+                    // 细描边压在玻璃层上方：常态发丝边，聚焦转主色，超长转错误色。
+                    Box(Modifier.matchParentSize().border(1.dp, borderColor, shape))
                 }
-                AppHeaderIconButton(
-                    icon = if (sending) Icons.Outlined.Stop else Icons.Filled.ArrowUpward,
-                    contentDescription = if (sending) "停止生成" else "发送消息",
-                    onClick = if (sending) onStop else onSend,
-                    enabled = sending || canSend,
-                    size = 48.dp,
-                    iconSize = 21.dp,
-                    iconTint = if (sending || canSend) colors.onPrimary else colors.onSurfaceVariant,
-                    containerColor = if (sending || canSend) colors.primary else colors.surfaceContainerHigh,
-                    shape = CircleShape,
-                )
             }
+        }
+        if (tooLong) {
+            Text(
+                text = "消息不能超过 $AssistantMessageLimit 字。",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.error,
+                modifier = Modifier.padding(
+                    start = AppPageHorizontalPadding + 16.dp,
+                    end = AppPageHorizontalPadding + 16.dp,
+                    top = 4.dp,
+                ),
+            )
         }
     }
 }
