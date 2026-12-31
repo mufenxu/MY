@@ -1,5 +1,5 @@
 <resources>
-    <!-- 与 ic_launcher_foreground.png 的底板底色一致（#E9EFF5），避免启动器视差时露色差。 -->
+    <!-- 与 ic_launcher_foreground.webp 的底板底色一致（#E9EFF5），避免启动器视差时露色差。 -->
     <color name="launcher_background">#E9EFF5</color>
     <color name="splash_background">#F6F8FD</color>
     <color name="widget_background">#F8FAFC</color>

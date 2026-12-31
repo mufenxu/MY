@@ -192,7 +192,9 @@ kover {
         variant("debug") {
             verify {
                 rule {
-                    minBound(8)
+                    // 2026-12-31 实测行覆盖率 11.93%，门禁取「实测 − 2 点」防倒退；
+                    // 提高前先跑 :app:koverLogDebug 确认当前数字。
+                    minBound(9)
                 }
             }
         }

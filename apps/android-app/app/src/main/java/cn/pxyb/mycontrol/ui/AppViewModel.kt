@@ -8,8 +8,6 @@ import android.provider.Settings
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
-import cn.pxyb.mycontrol.AlertNotifier
-import cn.pxyb.mycontrol.BuildConfig
 import cn.pxyb.mycontrol.DailyBriefScheduler
 import cn.pxyb.mycontrol.DeepLinks
 import cn.pxyb.mycontrol.DeviceControlTileService
@@ -17,86 +15,49 @@ import cn.pxyb.mycontrol.assistant.buildGuardianAlerts
 import cn.pxyb.mycontrol.assistant.buildPersonalAssistantSnapshot
 import cn.pxyb.mycontrol.assistant.sharedTodoTitle
 import cn.pxyb.mycontrol.data.AlertPreferences
-import cn.pxyb.mycontrol.data.AndroidCalendarSync
 import cn.pxyb.mycontrol.data.AndroidReleaseRecord
 import cn.pxyb.mycontrol.data.ApiException
 import cn.pxyb.mycontrol.data.AppAlertRecord
 import cn.pxyb.mycontrol.data.AppNotificationAction
-import cn.pxyb.mycontrol.data.AssistantPreferences
 import cn.pxyb.mycontrol.data.AutomationCondition
-import cn.pxyb.mycontrol.data.BackupQuality
-import cn.pxyb.mycontrol.data.CampusTimetable
 import cn.pxyb.mycontrol.data.ExternalApplicationLaunch
-import cn.pxyb.mycontrol.data.GoogleAccountStore
-import cn.pxyb.mycontrol.data.HomePreferences
 import cn.pxyb.mycontrol.data.HomeQuickAction
-import cn.pxyb.mycontrol.data.IncidentInfo
 import cn.pxyb.mycontrol.data.IotSceneAction
-import cn.pxyb.mycontrol.data.MediaDownloadPreferences
-import cn.pxyb.mycontrol.data.PlatformApi
 import cn.pxyb.mycontrol.data.PersonalDataBackup
 import cn.pxyb.mycontrol.data.PlatformWebSession
 import cn.pxyb.mycontrol.data.QuickScenePreference
-import cn.pxyb.mycontrol.data.ResourceExpiry
-import cn.pxyb.mycontrol.data.ResponseSnapshotStore
-import cn.pxyb.mycontrol.data.SecurityData
-import cn.pxyb.mycontrol.data.SessionStore
 import cn.pxyb.mycontrol.data.TimetableIcs
-import cn.pxyb.mycontrol.data.TodoRepository
-import cn.pxyb.mycontrol.data.TodoSnapshot
-import cn.pxyb.mycontrol.data.accountStorageScope
 import cn.pxyb.mycontrol.data.TodoTask
 import cn.pxyb.mycontrol.data.activeUnreadCount
-import cn.pxyb.mycontrol.data.isSnoozedAt
 import cn.pxyb.mycontrol.ui.feature.account.AccountSecurityStateHolder
 import cn.pxyb.mycontrol.ui.feature.account.toAccountManagementUiState
-import cn.pxyb.mycontrol.ui.feature.assistant.AssistantChatController
 import cn.pxyb.mycontrol.ui.feature.assistant.AssistantChatUiState
 import cn.pxyb.mycontrol.ui.feature.auth.QrLoginController
 import cn.pxyb.mycontrol.ui.feature.auth.toEntryUiState
 import cn.pxyb.mycontrol.ui.feature.auth.toQrLoginUiState
-import cn.pxyb.mycontrol.ui.feature.campus.CampusDataStateHolder
 import cn.pxyb.mycontrol.ui.feature.campus.CampusDataUiState
 import cn.pxyb.mycontrol.ui.feature.campus.account.SchoolAccountStateHolder
-import cn.pxyb.mycontrol.ui.feature.campus.chaoxing.ChaoxingStateHolder
-import cn.pxyb.mycontrol.ui.feature.campus.library.LibrarySeatStateHolder
-import cn.pxyb.mycontrol.ui.feature.campus.reservation.ReservationStateHolder
 import cn.pxyb.mycontrol.ui.feature.campus.reservation.campusReservationRedirect
 import cn.pxyb.mycontrol.ui.feature.campus.toFreeClassroomUiState
-import cn.pxyb.mycontrol.ui.feature.campus.water.WaterValveStateHolder
-import cn.pxyb.mycontrol.ui.feature.expenses.ExpenseLedgerStateHolder
-import cn.pxyb.mycontrol.ui.feature.google.GoogleAccountsStateHolder
 import cn.pxyb.mycontrol.ui.feature.google.toGoogleAccountDeskUiState
-import cn.pxyb.mycontrol.ui.feature.media.MediaDownloadStateHolder
 import cn.pxyb.mycontrol.ui.feature.news.toDailyNewsUiState
 import cn.pxyb.mycontrol.ui.feature.notifications.NotificationController
 import cn.pxyb.mycontrol.ui.feature.notifications.toNotificationCenterUiState
-import cn.pxyb.mycontrol.ui.feature.operations.OperationsDataStateHolder
 import cn.pxyb.mycontrol.ui.feature.operations.OperationsDataUiState
 import cn.pxyb.mycontrol.ui.feature.operations.toOperationsUiState
-import cn.pxyb.mycontrol.ui.feature.overview.WorkspaceDataStateHolder
 import cn.pxyb.mycontrol.ui.feature.overview.toOverviewUiState
 import cn.pxyb.mycontrol.ui.feature.overview.overviewContentSections
-import cn.pxyb.mycontrol.ui.feature.projects.GitHubProjectsStateHolder
 import cn.pxyb.mycontrol.ui.feature.profile.CacheStorageInfo
 import cn.pxyb.mycontrol.ui.feature.profile.NetworkDiagnostics
 import cn.pxyb.mycontrol.ui.feature.profile.toProfileUiState
 import cn.pxyb.mycontrol.ui.feature.projects.toProjectsUiState
-import cn.pxyb.mycontrol.ui.feature.registry.RegistryImagesStateHolder
-import cn.pxyb.mycontrol.ui.feature.releases.AndroidReleaseStateHolder
-import cn.pxyb.mycontrol.ui.feature.scenes.ScenesController
 import cn.pxyb.mycontrol.ui.feature.scenes.toScenesUiState
 import cn.pxyb.mycontrol.ui.feature.tools.IotDataStateHolder
-import cn.pxyb.mycontrol.ui.feature.tools.HeatPumpStateHolder
 import cn.pxyb.mycontrol.ui.feature.search.GlobalSearchItem
 import cn.pxyb.mycontrol.ui.feature.search.SearchDestination
 import cn.pxyb.mycontrol.ui.feature.search.toGlobalSearchUiState
-import cn.pxyb.mycontrol.ui.feature.todos.TodoController
 import cn.pxyb.mycontrol.ui.feature.tools.RelayFeedback
-import cn.pxyb.mycontrol.ui.feature.tools.RelayFeedbackStateHolder
 import cn.pxyb.mycontrol.ui.feature.tools.toToolsUiState
-import cn.pxyb.mycontrol.ui.feature.updates.AppUpdateStateHolder
-import cn.pxyb.mycontrol.ui.feature.workspace.PersonalWorkspaceStateHolder
 import cn.pxyb.mycontrol.ui.feature.workspace.PersonalWorkspaceUiState
 import cn.pxyb.mycontrol.ui.feature.workspace.toTodayUiState
 import cn.pxyb.mycontrol.ui.navigation.MainTab
@@ -108,11 +69,12 @@ import cn.pxyb.mycontrol.ui.navigation.restoredWorkspaceDestination
 import cn.pxyb.mycontrol.ui.state.SectionRefreshController
 import cn.pxyb.mycontrol.ui.state.ActionStateHolder
 import cn.pxyb.mycontrol.ui.state.handleFeatureRequestFailure
-import cn.pxyb.mycontrol.update.AppUpdateManager
+import cn.pxyb.mycontrol.ui.wiring.CampusWiring
+import cn.pxyb.mycontrol.ui.wiring.PersonalWiring
+import cn.pxyb.mycontrol.ui.wiring.WorkbenchWiring
 import cn.pxyb.mycontrol.widget.CourseWidgetProvider
 import cn.pxyb.mycontrol.widget.MyControlWidgetProvider
 import cn.pxyb.mycontrol.widget.TodoWidgetProvider
-import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -187,67 +149,71 @@ class AppViewModel(
         onWebLoginLink = { link -> mutableState.update { it.copy(webLoginLink = link) } },
     )
     private val appUpdateManager = container.appUpdateManager
-    private val appUpdates = AppUpdateStateHolder(viewModelScope, appUpdateManager) { message ->
-        mutableState.update { it.copy(message = message, error = null) }
-    }
-    private val androidReleases = AndroidReleaseStateHolder(
-        viewModelScope,
-        api,
-        appUpdateManager,
-        appUpdates,
+    // === 域级 wiring（2026-12-31 从本类主体拆出，实现见 ui/wiring/ 三个文件） ===
+    // 带跨域回调的组装仍属 AppViewModel 职责，只是按域挪进 Wiring 类；AppContainer
+    // 依旧只装跨域共享单例，不装绑定本类私有状态的 StateHolder（AGENTS.md §9）。
+    private val campusWiring = CampusWiring(
+        viewModelScope, application, api, sessionStore, personalStore, mutableState,
+        ::forceReauthentication, ::onSchoolAccountRecovered,
+    )
+    private val workbenchWiring = WorkbenchWiring(
+        viewModelScope, api, appUpdateManager, googleAccountStore, sessionStore, mutableState, actions,
         ::forceReauthentication,
+        refreshIot = { refreshIot(force = true) },
+        onPublishWidget = ::publishWidget,
     )
-    val androidReleaseState = androidReleases.state
-    private val registryImages = RegistryImagesStateHolder(viewModelScope, api, ::forceReauthentication)
-    val registryImagesState = registryImages.state
-    val githubProjects = GitHubProjectsStateHolder(
-        viewModelScope,
-        api,
-        canRequest = { mutableState.value.canRunRequest() },
-        onError = { message -> mutableState.update { it.copy(error = message) } },
-        onMessage = { message -> mutableState.update { it.copy(message = message) } },
-        confirmationMutex = actions.confirmationMutex,
-        onSessionExpired = ::forceReauthentication,
+    private val accountRequestScope = CoroutineScope(viewModelScope.coroutineContext + SupervisorJob(viewModelScope.coroutineContext[Job]))
+    private val personalWiring = PersonalWiring(
+        viewModelScope, accountRequestScope, application, api, sessionStore, personalStore, container,
+        mutableState, assistantHistoryStore, assistantPreferences, ::forceReauthentication,
+        alertNotifier = { alertNotifier },
+        syncNotifications = { syncRemoteNotifications() },
+        campusState = { campusWiring.campusData.state.value },
+        operationsState = { workbenchWiring.operationsData.state.value },
+        workspaceState = { workbenchWiring.workspaceData.state.value },
     )
-    val githubProjectsState = githubProjects.state
-    internal val heatPump = HeatPumpStateHolder(
-        viewModelScope, api.heatPump, { mutableState.value.canRunRequest() },
-        onMessage = { message -> mutableState.update { it.copy(message = message) } },
-        onError = { message -> mutableState.update { it.copy(error = message) } },
-        onSessionExpired = ::forceReauthentication,
-    )
-    private val personal = PersonalWorkspaceStateHolder(viewModelScope, ::forceReauthentication)
-    private val todoRepository = TodoRepository(application, api, sessionStore)
-    internal val todos = TodoController(viewModelScope, todoRepository, mutableState, personal, ::forceReauthentication)
-    private val notifications: NotificationController by lazy {
-        NotificationController(
-            application, viewModelScope, api, sessionStore, personalStore, alertNotifier, mutableState, personal, ::forceReauthentication,
-        ) { syncRemoteNotifications() }
-    }
-    /**
-     * 学校账号（统一身份认证）短信登录。
-     *
-     * 校园域任意请求返回 SCHOOL_ACCOUNT_REQUIRED 都会打开这个弹窗：用户留在当前页
-     * 输入手机号与短信验证码就能恢复，不必再切到后台网页。平台会话失效仍然走
-     * [forceReauthentication]，两者不能混用。
-     */
-    private val schoolAccount = SchoolAccountStateHolder(
-        viewModelScope,
-        api.campus,
-        onSessionExpired = ::forceReauthentication,
-        onRecovered = ::onSchoolAccountRecovered,
-        onMessage = { message -> mutableState.update { it.copy(message = message, error = null) } },
-    )
-    val schoolAccountState = schoolAccount.state
-    private val requestSchoolLogin: () -> Unit = { schoolAccount.requestLogin() }
-    private val campusData = CampusDataStateHolder(viewModelScope, api, ::forceReauthentication, requestSchoolLogin)
-    private val operationsData = OperationsDataStateHolder(viewModelScope, api.operations, ::forceReauthentication)
-    private val workspaceData = WorkspaceDataStateHolder(viewModelScope, api.workspace, ::forceReauthentication)
-    private val iotData = IotDataStateHolder(viewModelScope, api.iot, ::forceReauthentication)
+
+    // === 转发访问器：保持既有属性名，页面与本类函数体的调用点全部不变 ===
+    private val appUpdates get() = workbenchWiring.appUpdates
+    private val androidReleases get() = workbenchWiring.androidReleases
+    val androidReleaseState get() = workbenchWiring.androidReleaseState
+    private val registryImages get() = workbenchWiring.registryImages
+    val registryImagesState get() = workbenchWiring.registryImagesState
+    val githubProjects get() = workbenchWiring.githubProjects
+    val githubProjectsState get() = workbenchWiring.githubProjectsState
+    internal val heatPump get() = workbenchWiring.heatPump
+    private val operationsData get() = workbenchWiring.operationsData
+    private val workspaceData get() = workbenchWiring.workspaceData
+    private val iotData: IotDataStateHolder get() = workbenchWiring.iotData
+    private val relayFeedback get() = workbenchWiring.relayFeedback
+    val unicom get() = workbenchWiring.unicom
+    val googleAccounts get() = workbenchWiring.googleAccounts
+    private val scenes get() = workbenchWiring.scenes
+    private val schoolAccount get() = campusWiring.schoolAccount
+    val schoolAccountState get() = campusWiring.schoolAccountState
+    private val requestSchoolLogin get() = campusWiring.requestSchoolLogin
+    private val campusData get() = campusWiring.campusData
+    private val waterValves get() = campusWiring.waterValves
+    val waterValveState get() = campusWiring.waterValveState
+    val reservations get() = campusWiring.reservations
+    val librarySeats get() = campusWiring.librarySeats
+    val chaoxing get() = campusWiring.chaoxing
+    val mediaDownload get() = campusWiring.mediaDownload
+    val mediaDownloadState get() = campusWiring.mediaDownloadState
+    val agenda get() = campusWiring.agenda
+    val study get() = campusWiring.study
+    val energy get() = campusWiring.energy
+    val grades get() = campusWiring.grades
+    private val personal get() = personalWiring.personal
+    private val todoRepository get() = personalWiring.todoRepository
+    internal val todos get() = personalWiring.todos
+    private val notifications: NotificationController get() = personalWiring.notifications
+    private val assistantChat get() = personalWiring.assistantChat
+    internal val expenseLedger get() = personalWiring.expenseLedger
+    val screenshot get() = personalWiring.screenshot
     val entryState = deriveState(AppUiState::toEntryUiState)
     val overviewState = deriveState(campusData.state, workspaceData.state, personal.state, AppUiState::toOverviewUiState)
     val operationsState = deriveState(campusData.state, operationsData.state, iotData.state, personal.state, AppUiState::toOperationsUiState)
-    private val relayFeedback = RelayFeedbackStateHolder(viewModelScope, ::forceReauthentication)
     val toolsState = deriveState(relayFeedback.state, operationsData.state, iotData.state, personal.state, AppUiState::toToolsUiState)
     val projectsState = deriveState(operationsData.state, AppUiState::toProjectsUiState)
     val profileState = deriveState(personal.state, AppUiState::toProfileUiState)
@@ -258,17 +224,6 @@ class AppViewModel(
     val accountManagementState = deriveState(accountSecurity.state) { state, securityFlow ->
         state.toAccountManagementUiState(securityFlow)
     }
-    val googleAccounts = GoogleAccountsStateHolder(
-        viewModelScope,
-        api,
-        googleAccountStore,
-        sessionStore,
-        appState = { mutableState.value },
-        actions = actions,
-        onError = { message -> mutableState.update { it.copy(error = message) } },
-        onMessage = { message -> mutableState.update { it.copy(message = message) } },
-        onSessionExpired = ::forceReauthentication,
-    )
     val googleAccountDeskState = deriveState(googleAccounts.state) { state, accounts ->
         accounts.toGoogleAccountDeskUiState(state.actions.running.firstOrNull { it == "google-accounts" })
     }
@@ -287,77 +242,19 @@ class AppViewModel(
     )
     private val searchTargetMutable = MutableStateFlow<GlobalSearchItem?>(null)
     val searchTarget = searchTargetMutable.asStateFlow()
-    private val accountRequestScope = CoroutineScope(viewModelScope.coroutineContext + SupervisorJob(viewModelScope.coroutineContext[Job]))
-    private val assistantChat = AssistantChatController(
-        scope = accountRequestScope,
-        api = api,
-        history = assistantHistoryStore,
-        preferences = assistantPreferences,
-        currentAppState = { mutableState.value },
-        currentCampusState = { campusData.state.value },
-        currentOperationsState = { operationsData.state.value },
-        currentPersonalState = { personal.state.value },
-        currentWorkspaceState = { workspaceData.state.value },
-        todos = todos,
-        notifications = { notifications },
-        forceReauthentication = ::forceReauthentication,
-    )
-    val assistantChatState: StateFlow<AssistantChatUiState> = assistantChat.state
+    val assistantChatState: StateFlow<AssistantChatUiState> get() = personalWiring.assistantChat.state
     private val sharedTodoDraft = savedStateHandle.getStateFlow<String?>(SAVED_SHARED_TODO_DRAFT, null)
     val todayState = deriveState(campusData.state, personal.state, sharedTodoDraft, AppUiState::toTodayUiState)
-    val agenda = cn.pxyb.mycontrol.ui.feature.agenda.AgendaStateHolder(viewModelScope, api.campus, ::forceReauthentication, requestSchoolLogin)
-    val study = cn.pxyb.mycontrol.ui.feature.study.StudyStateHolder(viewModelScope, application, { mutableState.value.user?.username }, ::forceReauthentication)
-    val energy = cn.pxyb.mycontrol.ui.feature.campus.energy.EnergyStateHolder(viewModelScope, application, api.campus, { mutableState.value.user?.username }, ::forceReauthentication, requestSchoolLogin)
-    val grades = cn.pxyb.mycontrol.ui.feature.campus.grades.GradesStateHolder(viewModelScope, application, { mutableState.value.user?.username }, ::forceReauthentication, requestSchoolLogin)
-    val screenshot = cn.pxyb.mycontrol.ui.feature.todos.ScreenshotStateHolder(viewModelScope, application, { mutableState.value.user?.username }, ::forceReauthentication)
     val sharedImage = savedStateHandle.getStateFlow<Uri?>(SAVED_SHARED_IMAGE, null)
     fun acceptSharedImage(uri: Uri) { savedStateHandle[SAVED_SHARED_IMAGE] = uri }
     fun consumeSharedImage() { savedStateHandle[SAVED_SHARED_IMAGE] = null }
 
-    private val waterValves = WaterValveStateHolder(
-        viewModelScope,
-        api,
-        canRun = { mutableState.value.canRunRequest() },
-        onSessionExpired = ::forceReauthentication,
-        onSchoolAccountRequired = requestSchoolLogin,
-    )
-    val waterValveState = waterValves.state
     val freeClassroomState = deriveState(campusData.state) { state, campus -> state.toFreeClassroomUiState(campus) }
-    val reservations = ReservationStateHolder(viewModelScope, api.campus, personalStore, ::forceReauthentication, requestSchoolLogin)
-    val librarySeats = LibrarySeatStateHolder(viewModelScope, api.campus, ::forceReauthentication, requestSchoolLogin)
-    val chaoxing = ChaoxingStateHolder(
-        viewModelScope, api.campus.chaoxing,
-        canRun = { mutableState.value.canRunRequest() },
-        accountName = sessionStore::readActiveUsername,
-        onSessionExpired = ::forceReauthentication,
-        onSchoolAccountRequired = requestSchoolLogin,
-    )
-    val mediaDownload = MediaDownloadStateHolder(
-        viewModelScope,
-        MediaDownloadPreferences(application),
-        api,
-        account = { mutableState.value.user?.username ?: sessionStore.readActiveUsername() },
-        onSessionExpired = ::forceReauthentication,
-    )
-    val mediaDownloadState = mediaDownload.state
-    internal val expenseLedger = ExpenseLedgerStateHolder(
-        viewModelScope,
-        container.expenseLedgerStore,
-        container.expenseLedgerRepository,
-        account = { accountStorageScope(mutableState.value.takeIf { it.canRunRequest() }?.user?.username) },
-        onSessionExpired = ::forceReauthentication,
-    )
     internal val expenseLedgerPendingNavigation = expenseLedger.state
         .map { it.pendingOpenRecord to it.pendingCaptureId }
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false to null)
-    val unicom = cn.pxyb.mycontrol.ui.feature.unicom.UnicomStateHolder(
-        viewModelScope, api.unicom,
-        canRun = { mutableState.value.canRunRequest() },
-        onSessionExpired = ::forceReauthentication,
-    )
     val notificationCenterState = deriveState(personal.state, AppUiState::toNotificationCenterUiState)
-    private val scenes = ScenesController(iotData, api.iot, actions, mutableState, { refreshIot(force = true) }, ::publishWidget)
     val scenesState = deriveState(iotData.state, AppUiState::toScenesUiState)
     private val qrLogin = QrLoginController(
         scope = accountRequestScope,

@@ -4,7 +4,6 @@ import cn.pxyb.mycontrol.update.AppUpdateInfo
 import cn.pxyb.mycontrol.update.AppUpdatePhase
 import cn.pxyb.mycontrol.update.DismissedUpdatePrompt
 
-internal const val AUTO_UPDATE_CHECK_INTERVAL_MS = 12L * 60L * 60L * 1000L
 internal const val FAILED_UPDATE_CHECK_RETRY_MS = 15L * 60L * 1000L
 internal const val DISMISSED_UPDATE_PROMPT_COOLDOWN_MS = 24L * 60L * 60L * 1000L
 
@@ -28,18 +27,11 @@ internal fun shouldAutoCheckForUpdate(
         return false
     }
 
-    val hasRecentSuccess = lastSuccessAtMs > 0L &&
-        nowMs >= lastSuccessAtMs &&
-        (nowMs - lastSuccessAtMs) < AUTO_UPDATE_CHECK_INTERVAL_MS
-    if (hasRecentSuccess) return false
+    // 网络刚恢复时无条件补检，绕过失败退避。
+    if (forceOnNetworkRecovery) return true
 
-    if (forceOnNetworkRecovery) {
-        return lastSuccessAtMs <= 0L ||
-            lastFailureAtMs > lastSuccessAtMs ||
-            nowMs < lastSuccessAtMs ||
-            (nowMs - lastSuccessAtMs) >= AUTO_UPDATE_CHECK_INTERVAL_MS
-    }
-
+    // 失败退避：仅在最近一次为失败且仍在 15 分钟退避期内时跳过，避免弱网时反复请求。
+    // 成功检查不再设置 12 小时节流，因此每次启动、切回前台都会重新检查。
     val inFailureBackoff = lastFailureAtMs > lastSuccessAtMs &&
         nowMs >= lastFailureAtMs &&
         (nowMs - lastFailureAtMs) < FAILED_UPDATE_CHECK_RETRY_MS

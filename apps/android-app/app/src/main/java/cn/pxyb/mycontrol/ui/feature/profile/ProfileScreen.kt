@@ -5,7 +5,9 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -13,16 +15,19 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BugReport
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.CloudSync
@@ -49,11 +54,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import cn.pxyb.mycontrol.BuildConfig
 import cn.pxyb.mycontrol.data.AppThemePreference
@@ -61,10 +67,11 @@ import cn.pxyb.mycontrol.data.CrashReporter
 import cn.pxyb.mycontrol.data.PersonalDataBackup
 import cn.pxyb.mycontrol.data.TimetableIcs
 import cn.pxyb.mycontrol.ui.DataSection
+import cn.pxyb.mycontrol.ui.formatBytes
 import cn.pxyb.mycontrol.ui.components.button.AppDangerButton
 import cn.pxyb.mycontrol.ui.components.button.AppDialogPrimaryButton
-import cn.pxyb.mycontrol.ui.components.button.AppDialogSecondaryButton
 import cn.pxyb.mycontrol.ui.components.button.AppNotificationButton
+import cn.pxyb.mycontrol.ui.components.button.AppTextAction
 import cn.pxyb.mycontrol.ui.components.dialog.AppConfirmDialog
 import cn.pxyb.mycontrol.ui.components.dialog.AppDialog
 import cn.pxyb.mycontrol.ui.components.display.AppActionRow
@@ -403,7 +410,11 @@ internal fun ProfileScreen(
             subtitle = "当前本地版本：v${BuildConfig.VERSION_NAME}",
             icon = Icons.Outlined.SystemUpdate,
             footer = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     when (state.appUpdate.phase) {
                         AppUpdatePhase.Available -> AppDialogPrimaryButton(
                             text = "下载并安装",
@@ -425,22 +436,32 @@ internal fun ProfileScreen(
                                 onClick = onCheckUpdates,
                                 modifier = Modifier.fillMaxWidth(),
                             )
-                            AppDialogSecondaryButton(
+                            AppTextAction(
                                 text = "打开 GitHub Releases",
                                 onClick = { onOpenReleases(state.appUpdate.info?.releaseUrl) },
-                                modifier = Modifier.fillMaxWidth(),
+                                color = MaterialTheme.colorScheme.primary,
                             )
                         }
 
-                        else -> AppDialogSecondaryButton(
+                        else -> AppTextAction(
                             text = "关闭",
                             onClick = { showUpdateDialog = false },
-                            modifier = Modifier.fillMaxWidth(),
+                            color = MaterialTheme.colorScheme.primary,
                         )
                     }
                 }
             },
         ) {
+            val availableInfo = state.appUpdate.info
+            val availableMeta = buildString {
+                val size = availableInfo?.apkSize ?: 0L
+                if (size > 0L) append(formatBytes(size))
+                val date = availableInfo?.publishedAt?.take(10).orEmpty()
+                if (date.isNotBlank()) {
+                    if (isNotEmpty()) append(" · ")
+                    append(date)
+                }
+            }
             when (state.appUpdate.phase) {
                 AppUpdatePhase.Idle,
                 AppUpdatePhase.Checking,
@@ -448,7 +469,7 @@ internal fun ProfileScreen(
                     icon = Icons.Outlined.SystemUpdate,
                     tint = ColorTokens.Blue.foreground,
                     background = ColorTokens.Blue.container,
-                    title = "正在检查 GitHub Releases",
+                    title = "正在检查更新",
                     detail = "正在读取最新稳定版信息...",
                     loading = true,
                 )
@@ -458,16 +479,17 @@ internal fun ProfileScreen(
                     tint = ColorTokens.Green.foreground,
                     background = ColorTokens.Green.container,
                     title = "当前已是最新稳定版",
-                    detail = "本机 v${BuildConfig.VERSION_NAME} · GitHub v${state.appUpdate.info?.versionName ?: BuildConfig.VERSION_NAME}",
+                    detail = "本机 v${BuildConfig.VERSION_NAME} · GitHub v${availableInfo?.versionName ?: BuildConfig.VERSION_NAME}",
                 )
 
                 AppUpdatePhase.Available -> AppUpdateStatusPanel(
                     icon = Icons.Outlined.SystemUpdate,
                     tint = ColorTokens.Blue.foreground,
                     background = ColorTokens.Blue.container,
-                    title = "发现新版本 v${state.appUpdate.info?.versionName.orEmpty()}",
-                    detail = state.appUpdate.info?.notes?.ifBlank { "包含新的功能与稳定性改进" }
-                        ?: "包含新的功能与稳定性改进",
+                    title = "发现新版本",
+                    detail = availableMeta.ifBlank { "可下载安装" },
+                    versionName = availableInfo?.versionName,
+                    notes = availableInfo?.notes,
                 )
 
                 AppUpdatePhase.Downloading -> AppUpdateStatusPanel(
@@ -612,38 +634,85 @@ private fun AppUpdateStatusPanel(
     detail: String,
     loading: Boolean = false,
     progress: Int? = null,
+    versionName: String? = null,
+    notes: String? = null,
 ) {
-    AppInsetPanel(containerColor = background) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment = Alignment.Top) {
-                if (loading) {
-                    AppCircularProgressIndicator(modifier = Modifier.size(20.dp), color = tint)
-                } else {
-                    Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
-                }
-                Spacer(Modifier.width(8.dp))
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        title,
-                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                        color = tint,
-                    )
-                    Text(
-                        detail,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 5,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(60.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(background),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (loading) {
+                AppCircularProgressIndicator(modifier = Modifier.size(26.dp), color = tint)
+            } else {
+                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(28.dp))
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        Text(
+            title,
+            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.Center,
+        )
+        versionName?.takeIf { it.isNotBlank() }?.let { version ->
+            Spacer(Modifier.height(2.dp))
+            Text(
+                "v$version",
+                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                color = tint,
+                textAlign = TextAlign.Center,
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            detail,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+        notes?.trim()?.takeIf { it.isNotEmpty() }?.let { rawNotes ->
+            Spacer(Modifier.height(16.dp))
+            AppInsetPanel {
+                Column(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 13.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    rawNotes.lineSequence().map(String::trim).filter(String::isNotEmpty).forEach { line ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Check,
+                                contentDescription = null,
+                                tint = ColorTokens.Green.foreground,
+                                modifier = Modifier.size(17.dp),
+                            )
+                            Spacer(Modifier.width(9.dp))
+                            Text(
+                                text = line,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
                 }
             }
-            progress?.let {
-                AppLinearProgressIndicator(
-                    progress = { it.coerceIn(0, 100) / 100f },
-                    modifier = Modifier.fillMaxWidth(),
-                    color = tint,
-                )
-            }
+        }
+        progress?.let {
+            Spacer(Modifier.height(14.dp))
+            AppLinearProgressIndicator(
+                progress = { it.coerceIn(0, 100) / 100f },
+                modifier = Modifier.fillMaxWidth(),
+                color = tint,
+            )
         }
     }
 }

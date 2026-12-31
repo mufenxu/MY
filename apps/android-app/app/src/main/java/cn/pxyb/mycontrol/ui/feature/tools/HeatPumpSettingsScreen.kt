@@ -2,6 +2,7 @@ package cn.pxyb.mycontrol.ui.feature.tools
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -98,8 +99,9 @@ internal fun HeatPumpSettingsScreen(
             if (config.periods.isEmpty()) item {
                 Text("未添加时段，全天使用默认温度。", style = MaterialTheme.typography.bodyMedium)
             }
-            items(config.periods.size) { index ->
-                val period = config.periods[index]
+            // 有 UUID 的时段按 id 重组（删除中间项不再错位）；legacy 数据无 id 时退化为
+            // 索引 key，保持与旧行为一致且不会撞 key。
+            itemsIndexed(config.periods, key = { index, period -> period.id.ifBlank { "#$index" } }) { index, period ->
                 AppPanel {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 8.dp)) {
                         AppActionRow(

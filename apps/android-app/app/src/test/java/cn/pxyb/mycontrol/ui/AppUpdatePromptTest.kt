@@ -1,6 +1,5 @@
 package cn.pxyb.mycontrol.ui
 
-import cn.pxyb.mycontrol.ui.feature.updates.AUTO_UPDATE_CHECK_INTERVAL_MS
 import cn.pxyb.mycontrol.ui.feature.updates.DISMISSED_UPDATE_PROMPT_COOLDOWN_MS
 import cn.pxyb.mycontrol.ui.feature.updates.FAILED_UPDATE_CHECK_RETRY_MS
 import cn.pxyb.mycontrol.ui.feature.updates.shouldAutoCheckForUpdate
@@ -100,28 +99,22 @@ class AppUpdatePromptTest {
     }
 
     @Test
-    fun `auto check enforces debug skip throttle failure backoff and immediate network recovery`() {
+    fun `auto check enforces debug skip busy skip failure backoff and immediate network recovery`() {
         val now = 500_000_000L
         assertFalse(shouldAutoCheckForUpdate(isDebug = true, phase = AppUpdatePhase.Idle, lastSuccessAtMs = 0L, lastFailureAtMs = 0L, nowMs = now))
         assertTrue(shouldAutoCheckForUpdate(isDebug = false, phase = AppUpdatePhase.Idle, lastSuccessAtMs = 0L, lastFailureAtMs = 0L, nowMs = now))
-        assertFalse(
-            shouldAutoCheckForUpdate(
-                isDebug = false,
-                phase = AppUpdatePhase.Current,
-                lastSuccessAtMs = now - AUTO_UPDATE_CHECK_INTERVAL_MS + 1_000L,
-                lastFailureAtMs = 0L,
-                nowMs = now,
-            ),
-        )
+        // 已移除 12 小时成功节流：即便刚刚成功检查过，再次打开 app 仍会重新检查。
         assertTrue(
             shouldAutoCheckForUpdate(
                 isDebug = false,
                 phase = AppUpdatePhase.Current,
-                lastSuccessAtMs = now - AUTO_UPDATE_CHECK_INTERVAL_MS,
+                lastSuccessAtMs = now - 1_000L,
                 lastFailureAtMs = 0L,
                 nowMs = now,
             ),
         )
+        // 检查/下载/安装进行中时跳过，避免并发重复。
+        assertFalse(shouldAutoCheckForUpdate(isDebug = false, phase = AppUpdatePhase.Downloading, lastSuccessAtMs = 0L, lastFailureAtMs = 0L, nowMs = now))
         assertFalse(
             shouldAutoCheckForUpdate(
                 isDebug = false,
