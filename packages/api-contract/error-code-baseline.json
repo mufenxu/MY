@@ -225,9 +225,6 @@
     "UPSTREAM_RESPONSE_TOO_LARGE": [
       "services/campus-service/server.js"
     ],
-    "VALIDATION_ERROR": [
-      "services/notification-service/src/app.js"
-    ],
     "WATER_VALVE_NOT_FOUND": [
       "services/campus-service/src/lib/water-valve.js"
     ],
