@@ -1626,6 +1626,9 @@ a.data-row:hover .capability-open {
 
 .nc-stack,
 .nc-grid { display: grid; min-width: 0; gap: 14px; }
+.nc-center { padding: var(--space-xl); gap: var(--space-lg); }
+.nc-center > .nc-row > strong { font-size: 16px; }
+.nc-empty { display: flex; align-items: center; gap: 8px; color: var(--ink-muted); }
 .nc-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .nc-row,
 .nc-actions { display: flex; align-items: center; gap: 10px; min-width: 0; }
@@ -1633,7 +1636,8 @@ a.data-row:hover .capability-open {
 .nc-actions { flex-wrap: wrap; }
 .nc-center small,
 .nc-sheet small { color: var(--ink-muted); font-size: 12px; overflow-wrap: anywhere; }
-.nc-center .stat-card { text-align: left; color: var(--ink); cursor: pointer; }
+.nc-center .stat-card { justify-content: space-between; text-align: left; color: var(--ink); cursor: pointer; }
+.nc-center .stat-card > svg { color: var(--ink-muted); }
 .nc-link { display: flex; padding: 6px; color: var(--ink); background: transparent; border: 0; border-radius: var(--r-md); text-align: left; cursor: pointer; }
 .nc-link:hover { background: var(--surface); }
 .nc-scroll { overflow-x: auto; }

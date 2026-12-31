@@ -49,7 +49,7 @@ function Overview({ data, go, inspect }) {
     </div>
     <section className="panel"><div className="panel-head"><strong>需要处理 · {issues.length}</strong><button className="btn btn-secondary btn-sm" onClick={() => go('timeline', 'failed')}>全部异常</button></div>
       <div className="panel-body nc-stack">{issues.slice(0, 4).map((row) => <button key={row.id} className="nc-row nc-link" onClick={() => inspect(row)}><span>{row.title}</span><small>{row.results.filter(failed).map((r) => names[r.channel] + ' · ' + label(r)).join('、')}</small></button>)}
-        {!issues.length && <span><CheckCircle2 size={15} /> 暂无失败或等待重试的消息</span>}
+        {!issues.length && <span className="nc-empty"><CheckCircle2 size={15} />暂无失败或等待重试的消息</span>}
       </div></section>
   </>;
 }
@@ -176,7 +176,7 @@ export default function NotificationCenter({ tab, go, data, reload, admin, templ
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState('');
   const [limit, setLimit] = useState(25);
-  if (!data) return <div className="panel panel-body">暂无通知中心数据，请检查服务连接及管理权限。</div>;
+  if (!data) return <div className="nc-center">暂无通知中心数据，请检查服务连接及管理权限。</div>;
   function edit(value) { setError(''); setNote(''); setEditor(value); }
   function inspect(row) { edit({ kind: 'detail', title: row.title, value: row }); }
   function send(channel = 'app', user = data.contacts[0]?.user, test = true) {
