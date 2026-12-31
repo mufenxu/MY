@@ -7,9 +7,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import cn.pxyb.mycontrol.ui.components.display.AppActionRow
 import cn.pxyb.mycontrol.ui.components.input.AppPickerField
 import cn.pxyb.mycontrol.ui.components.input.AppTextField
 import cn.pxyb.mycontrol.ui.components.layout.AppHeaderIconButton
@@ -108,4 +110,24 @@ internal fun AppTimeField(
             minuteStep = minuteStep,
         )
     }
+}
+
+@Composable
+internal fun AppTimeSettingRow(
+    title: String,
+    hour: Int,
+    enabled: Boolean,
+    pickerTitle: String = title,
+    onHourChange: (Int) -> Unit,
+) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val time = "%02d:00".format(hour)
+    AppActionRow(title, subtitle = time, icon = Icons.Outlined.AccessTime, enabled = enabled, onClick = { expanded = true })
+    if (expanded) AppTimePickerModal(
+        title = pickerTitle,
+        currentTime = time,
+        minuteStep = 60,
+        onDismiss = { expanded = false },
+        onConfirm = { onHourChange(it.substringBefore(':').toInt()) },
+    )
 }

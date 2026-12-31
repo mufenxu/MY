@@ -1,6 +1,8 @@
 package cn.pxyb.mycontrol.ui.feature.registry
 
 import androidx.compose.ui.platform.LocalDensity
+import cn.pxyb.mycontrol.ui.components.feedback.AppLoadMore
+import cn.pxyb.mycontrol.ui.components.input.AppNumberStepper
 import cn.pxyb.mycontrol.ui.components.layout.AppPageHorizontalPadding
 import cn.pxyb.mycontrol.ui.components.layout.adaptiveGridColumnCount
 import cn.pxyb.mycontrol.ui.components.layout.appContentWidth
@@ -19,11 +21,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.Delete
@@ -32,12 +32,10 @@ import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Layers
-import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -50,11 +48,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cn.pxyb.mycontrol.data.AcrImageCatalog
@@ -478,8 +473,11 @@ private fun RegistryPrunePanel(
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
                     )
                 }
-                RegistryStepper(
+                AppNumberStepper(
+                    label = "保留数量",
                     value = keepCount,
+                    range = 1..50,
+                    compact = true,
                     enabled = !busy,
                     onChange = onKeepCountChange,
                 )
@@ -513,50 +511,6 @@ private fun RegistryPrunePanel(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun RegistryStepper(value: Int, enabled: Boolean, onChange: (Int) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        RegistryStepButton(Icons.Outlined.Remove, "减少保留数量", enabled && value > 1) { onChange(value - 1) }
-        Text(
-            value.toString(),
-            modifier = Modifier.widthIn(min = 24.dp),
-            textAlign = TextAlign.Center,
-            style = MaterialTheme.typography.titleMedium,
-        )
-        RegistryStepButton(Icons.Outlined.Add, "增加保留数量", enabled && value < 50) { onChange(value + 1) }
-    }
-}
-
-@Composable
-private fun RegistryStepButton(icon: ImageVector, description: String, enabled: Boolean, onClick: () -> Unit) {
-    val haptics = LocalHapticFeedback.current
-    val interactionSource = remember { MutableInteractionSource() }
-    val shape = CircleShape
-    val container = if (enabled) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerLow
-    val content = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f)
-    Box(
-        modifier = Modifier
-            .minimumInteractiveComponentSize()
-            .size(34.dp)
-            .pressFeedback(interactionSource, pressedScale = 0.94f)
-            .clip(shape)
-            .background(container)
-            .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant, shape)
-            .clickable(
-                enabled = enabled,
-                role = Role.Button,
-                interactionSource = interactionSource,
-                indication = null,
-            ) {
-                AppHaptics.tick(haptics)
-                onClick()
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(icon, contentDescription = description, tint = content, modifier = Modifier.size(17.dp))
     }
 }
 
@@ -602,9 +556,10 @@ private fun RegistryGroupCard(
                 }
                 if (group.tags.size > shown.size) {
                     AppDivider()
-                    RegistryLoadMoreRow(
-                        shown = shown.size,
-                        remaining = group.tags.size - shown.size,
+                    AppLoadMore(
+                        text = "显示更多版本",
+                        detail = "已显示 ${shown.size} 个，还有 ${group.tags.size - shown.size} 个候选",
+                        icon = Icons.Outlined.ExpandMore,
                         onClick = { visibleCount += REGISTRY_PAGE_SIZE },
                     )
                 }
@@ -701,25 +656,6 @@ private fun RegistryTagRow(
                     enabled = enabled,
                 )
             },
-        )
-    }
-}
-
-@Composable
-private fun RegistryLoadMoreRow(shown: Int, remaining: Int, onClick: () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(
-            "已显示 $shown 个，还有 $remaining 个候选",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        AppSecondaryButton(
-            text = "显示更多版本",
-            icon = Icons.Outlined.ExpandMore,
-            onClick = onClick,
-            modifier = Modifier.fillMaxWidth(),
-            height = 36.dp,
-            compact = true,
         )
     }
 }

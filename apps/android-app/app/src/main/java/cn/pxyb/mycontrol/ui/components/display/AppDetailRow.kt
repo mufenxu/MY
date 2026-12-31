@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -35,6 +37,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import cn.pxyb.mycontrol.ui.components.clipboard.rememberAppClipboard
 import cn.pxyb.mycontrol.ui.theme.AppHaptics
@@ -52,6 +55,10 @@ fun AppDetailRow(
     valueColor: Color = MaterialTheme.colorScheme.onSurface,
     canCopy: Boolean = false,
     maxLines: Int = Int.MAX_VALUE,
+    labelWidth: Dp? = null,
+    valueWeight: FontWeight = FontWeight.Medium,
+    compact: Boolean = false,
+    alignTop: Boolean = false,
 ) {
     val clipboard = rememberAppClipboard()
     val haptics = LocalHapticFeedback.current
@@ -59,8 +66,10 @@ fun AppDetailRow(
     val accessibilityManager = LocalAccessibilityManager.current
     val interactionSource = remember { MutableInteractionSource() }
     val textMeasurer = rememberTextMeasurer()
-    val labelStyle = MaterialTheme.typography.bodyMedium
-    val valueStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
+    val labelStyle = if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.bodyMedium
+    val valueStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = valueWeight)
+    val gap = if (compact) 8.dp else 16.dp
+    val iconSize = if (compact) 16.dp else 18.dp
     val hintStyle = MaterialTheme.typography.labelSmall
     val displayedValue = value.ifBlank { "--" }
     val copyable = canCopy && value.isNotBlank()
@@ -100,23 +109,30 @@ fun AppDetailRow(
     } else {
         modifier
             .fillMaxWidth()
-            .padding(vertical = 5.dp)
+            .heightIn(min = if (compact) 40.dp else 0.dp)
+            .wrapContentHeight()
+            .padding(vertical = if (compact && alignTop) 10.dp else 5.dp)
     }
 
     BoxWithConstraints(modifier = rowModifier) {
-        val labelWidth = textMeasurer.measure(label, labelStyle).size.width +
-            with(density) { if (icon != null) 26.dp.roundToPx() else 0 }
-        val valueWidth = textMeasurer.measure(displayedValue, valueStyle).size.width
-        val hintWidth = if (copyable) textMeasurer.measure("已复制", hintStyle).size.width +
-            with(density) { 16.dp.roundToPx() } else 0
-        val stacked = labelWidth + valueWidth + hintWidth + with(density) { 16.dp.roundToPx() } >
-            with(density) { maxWidth.roundToPx() }
+        val measuredLabel = textMeasurer.measure(label, labelStyle).size.width
+        val labelPx = with(density) { labelWidth?.roundToPx() ?: measuredLabel }
+        val iconPx = with(density) { if (icon != null) (iconSize + 8.dp).roundToPx() else 0 }
+        val hintPx = if (copyable) textMeasurer.measure("已复制", hintStyle).size.width +
+            with(density) { gap.roundToPx() } else 0
+        val available = constraints.maxWidth - labelPx - iconPx - hintPx - with(density) { gap.roundToPx() }
+        // 固定标签列允许值在右侧折行，空间过窄或放大字号后改成上下排布。
+        val stacked = if (labelWidth == null) {
+            textMeasurer.measure(displayedValue, valueStyle).size.width > available
+        } else {
+            measuredLabel > labelPx || available < labelPx
+        }
 
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalAlignment = if (alignTop) Alignment.Top else Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(gap),
             ) {
                 Row(
                     modifier = if (stacked) Modifier.weight(1f) else Modifier,
@@ -125,12 +141,15 @@ fun AppDetailRow(
                 ) {
                     if (icon != null) {
                         Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp))
+                            modifier = Modifier.size(iconSize))
                     }
-                    Text(label, style = labelStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        label, style = labelStyle, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = if (!stacked && labelWidth != null) Modifier.width(labelWidth) else Modifier,
+                    )
                 }
                 if (!stacked) {
-                    Text(displayedValue, style = valueStyle, color = valueColor, textAlign = TextAlign.End,
+                    Text(displayedValue, style = valueStyle, color = valueColor, textAlign = if (labelWidth == null) TextAlign.End else TextAlign.Start,
                         maxLines = maxLines.coerceAtLeast(1), overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f))
                 }

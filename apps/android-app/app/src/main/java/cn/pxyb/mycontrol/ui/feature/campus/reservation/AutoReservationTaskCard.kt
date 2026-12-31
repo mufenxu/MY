@@ -44,6 +44,8 @@ import cn.pxyb.mycontrol.ui.components.button.AppDangerButton
 import cn.pxyb.mycontrol.ui.components.button.AppSecondaryButton
 import cn.pxyb.mycontrol.ui.components.dialog.AppConfirmDialog
 import cn.pxyb.mycontrol.ui.components.display.AppDetailRow
+import cn.pxyb.mycontrol.ui.components.display.AppExpandButton
+import cn.pxyb.mycontrol.ui.components.display.AppExpandableSection
 import cn.pxyb.mycontrol.ui.components.display.AppStatusBadge
 import cn.pxyb.mycontrol.ui.components.display.AppStatusSemantic
 import cn.pxyb.mycontrol.ui.components.input.AppSwitch
@@ -334,13 +336,13 @@ internal fun AutoTaskCard(
             }
 
             if (task.lastAttempts.isNotEmpty()) {
-                AppSecondaryButton(
-                    text = if (attemptsExpanded) "收起执行明细" else "查看执行明细（${task.lastAttempts.size} 次）",
-                    onClick = { attemptsExpanded = !attemptsExpanded },
-                    height = 36.dp,
-                    compact = true,
+                AppExpandButton(
+                    label = "执行明细",
+                    expanded = attemptsExpanded,
+                    onToggle = { attemptsExpanded = !attemptsExpanded },
+                    expandText = "查看执行明细（${task.lastAttempts.size} 次）",
                 )
-                if (attemptsExpanded) {
+                AppExpandableSection(attemptsExpanded) {
                     AppInsetPanel {
                         Column(
                             modifier = Modifier.padding(12.dp),

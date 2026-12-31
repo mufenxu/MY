@@ -23,9 +23,9 @@ import cn.pxyb.mycontrol.ui.components.dialog.AppConfirmDialog
 import cn.pxyb.mycontrol.ui.components.dialog.AppDialog
 import cn.pxyb.mycontrol.ui.components.display.*
 import cn.pxyb.mycontrol.ui.components.feedback.*
-import cn.pxyb.mycontrol.ui.components.input.AppPickerField
+import cn.pxyb.mycontrol.ui.components.input.AppNumberStepper
 import cn.pxyb.mycontrol.ui.components.layout.*
-import cn.pxyb.mycontrol.ui.components.picker.AppTimePickerModal
+import cn.pxyb.mycontrol.ui.components.picker.AppTimeField
 import java.util.UUID
 
 @Composable
@@ -167,7 +167,7 @@ private fun ScheduleTemperature(title: String, value: Int, enabled: Boolean, onC
     Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
         Box(Modifier.widthIn(max = 176.dp)) {
-            TemperatureStepper(title, value, enabled = enabled, onChange = onChange)
+            AppNumberStepper(title, value, 15..60, onChange, enabled = enabled, unit = "℃")
         }
     }
 }
@@ -178,7 +178,6 @@ private fun PeriodEditor(config: PumpSchedule, index: Int, onDismiss: () -> Unit
     var period by remember(index) {
         mutableStateOf(existing ?: PumpPeriod(UUID.randomUUID().toString(), "08:00", "22:00", 45))
     }
-    var pickStart by remember { mutableStateOf<Boolean?>(null) }
     val candidate = config.copy(periods = config.periods.toMutableList().apply {
         if (existing == null) add(period) else set(index, period)
     }.sortedBy { it.start })
@@ -190,20 +189,19 @@ private fun PeriodEditor(config: PumpSchedule, index: Int, onDismiss: () -> Unit
     ) {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                AppPickerField("开始时间", period.start, { pickStart = true }, Modifier.weight(1f))
-                AppPickerField(if (period.end < period.start) "次日结束" else "结束时间", period.end,
-                    { pickStart = false }, Modifier.weight(1f))
+                AppTimeField("开始时间", period.start, { period = period.copy(start = it) }, Modifier.weight(1f), icon = null)
+                AppTimeField(
+                    label = if (period.end < period.start) "次日结束" else "结束时间",
+                    value = period.end,
+                    onValueChange = { period = period.copy(end = it) },
+                    modifier = Modifier.weight(1f),
+                    pickerTitle = "结束时间",
+                    icon = null,
+                )
             }
             Text("目标水温", style = MaterialTheme.typography.titleSmall)
-            TemperatureStepper("目标水温", period.target) { period = period.copy(target = it) }
+            AppNumberStepper("目标水温", period.target, 15..60, { period = period.copy(target = it) }, unit = "℃")
             if (error != null) Text(error, color = MaterialTheme.colorScheme.error)
         }
-    }
-    pickStart?.let { start ->
-        AppTimePickerModal(
-            title = if (start) "开始时间" else "结束时间", currentTime = if (start) period.start else period.end,
-            onDismiss = { pickStart = null },
-            onConfirm = { period = if (start) period.copy(start = it) else period.copy(end = it); pickStart = null },
-        )
     }
 }

@@ -25,9 +25,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import cn.pxyb.mycontrol.ui.components.feedback.AppCircularProgressIndicator
 import cn.pxyb.mycontrol.ui.components.input.AppSwitch
 import cn.pxyb.mycontrol.ui.components.interaction.pressFeedback
 import cn.pxyb.mycontrol.ui.components.layout.AppPanel
@@ -55,6 +59,7 @@ fun AppActionRow(
     onClick: (() -> Unit)? = null,
     leadingContent: (@Composable () -> Unit)? = null,
     value: String? = null,
+    subtitleMaxLines: Int = 2,
     trailingContent: (@Composable () -> Unit)? = {
         Icon(
             imageVector = Icons.AutoMirrored.Outlined.ArrowForwardIos,
@@ -137,7 +142,7 @@ fun AppActionRow(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
+                    maxLines = subtitleMaxLines,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -147,6 +152,40 @@ fun AppActionRow(
             trailingContent()
         }
     }
+}
+
+@Composable
+internal fun AppStatusRow(
+    title: String,
+    icon: ImageVector,
+    statusText: String,
+    onClick: () -> Unit,
+    subtitle: String? = null,
+    statusColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    iconBackground: Color? = null,
+    busy: Boolean = false,
+) {
+    AppActionRow(
+        title = title,
+        subtitle = subtitle,
+        icon = icon,
+        leadingContent = if (iconBackground == null) null else {
+            { AppIconTile(icon, statusColor, iconBackground, modifier = Modifier.size(36.dp)) }
+        },
+        modifier = if (busy) Modifier.semantics(mergeDescendants = true) {
+            disabled()
+            stateDescription = "处理中"
+        } else Modifier,
+        enabled = !busy,
+        onClick = onClick,
+        trailingContent = {
+            if (busy) {
+                AppCircularProgressIndicator(modifier = Modifier.size(18.dp), color = statusColor)
+            } else {
+                Text(statusText, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = statusColor)
+            }
+        },
+    )
 }
 
 /**

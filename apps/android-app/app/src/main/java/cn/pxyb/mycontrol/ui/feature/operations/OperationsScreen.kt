@@ -28,7 +28,6 @@ import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -39,8 +38,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -60,6 +57,7 @@ import cn.pxyb.mycontrol.ui.components.display.AppGroupedCard
 import cn.pxyb.mycontrol.ui.components.display.AppIconTile
 import cn.pxyb.mycontrol.ui.components.display.AppSectionHeader
 import cn.pxyb.mycontrol.ui.components.display.AppStatusBadge
+import cn.pxyb.mycontrol.ui.components.display.AppStatusRow
 import cn.pxyb.mycontrol.ui.components.feedback.AppCircularProgressIndicator
 import cn.pxyb.mycontrol.ui.components.feedback.AppEmptyState
 import cn.pxyb.mycontrol.ui.components.feedback.AppFeedbackBanner
@@ -593,26 +591,26 @@ fun OperationsScreen(
                     item(key = "checks", contentType = "card") {
                         AppPanel {
                             Column {
-                                OperationsStatusRow(
+                                AppStatusRow(
                                     icon = Icons.Outlined.NotificationsActive,
-                                    iconTint = if (state.unreadAlerts == 0) ColorTokens.Green.foreground else ColorTokens.Red.foreground,
+                                    statusColor = if (state.unreadAlerts == 0) ColorTokens.Green.foreground else ColorTokens.Red.foreground,
                                     iconBackground = if (state.unreadAlerts == 0) ColorTokens.Green.container else ColorTokens.Red.container,
                                     title = "通知中心",
                                     subtitle = if (state.unreadAlerts == 0) "当前没有未读提醒" else "${state.unreadAlerts} 条未读提醒需要查看",
                                     onClick = onOpenNotifications,
-                                    trailing = "查看",
+                                    statusText = "查看",
                                 )
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
-                                OperationsStatusRow(
+                                AppStatusRow(
                                     icon = Icons.Outlined.Wifi,
-                                    iconTint = ColorTokens.Blue.foreground,
+                                    statusColor = ColorTokens.Blue.foreground,
                                     iconBackground = ColorTokens.Sky.container,
                                     title = "远程服务器连通性",
                                     subtitle = state.networkHealth.message
                                         ?: state.networkHealth.gatewayUrl.ifBlank { "测量 DNS 解析与 API 响应延迟" },
                                     busy = state.networkHealth.status == "measuring",
                                     onClick = onMeasureNetwork,
-                                    trailing = networkStatusLabel(state.networkHealth.status),
+                                    statusText = networkStatusLabel(state.networkHealth.status),
                                 )
                                 if (state.networkHealth.checks.isNotEmpty()) {
                                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
@@ -866,58 +864,6 @@ private fun OperationsResourceCard(
                 style = MaterialTheme.typography.labelLarge,
                 color = if (days <= 7) ColorTokens.Red.foreground else ColorTokens.Amber.foreground,
             )
-        }
-    }
-}
-
-@Composable
-private fun OperationsStatusRow(
-    icon: ImageVector,
-    iconTint: Color,
-    iconBackground: Color,
-    title: String,
-    subtitle: String,
-    onClick: () -> Unit,
-    trailing: String,
-    busy: Boolean = false,
-) {
-    Surface(
-        onClick = onClick,
-        enabled = !busy,
-        color = Color.Transparent,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            AppIconTile(icon, iconTint, iconBackground, modifier = Modifier.size(36.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    title,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                )
-                Text(
-                    subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (busy) {
-                AppCircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    color = iconTint,
-                )
-            } else {
-                Text(
-                    trailing,
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                    color = iconTint,
-                )
-            }
         }
     }
 }

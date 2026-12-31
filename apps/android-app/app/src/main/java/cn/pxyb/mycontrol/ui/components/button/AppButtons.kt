@@ -215,6 +215,7 @@ private fun AppPillButton(
     contentColor: Color,
     disabledContainerColor: Color,
     disabledContentColor: Color,
+    iconModifier: Modifier = Modifier,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val lit = enabled || loading
@@ -256,6 +257,7 @@ private fun AppPillButton(
             AppButtonContent(
                 text = text,
                 icon = icon,
+                iconModifier = iconModifier,
                 loading = loading,
                 style = if (compact) {
                     MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold)
@@ -311,6 +313,7 @@ fun AppSecondaryButton(
     height: Dp = 48.dp,
     shape: RoundedCornerShape = RoundedCornerShape(50),
     compact: Boolean = false,
+    iconModifier: Modifier = Modifier,
 ) {
     val haptics = LocalHapticFeedback.current
     AppPillButton(
@@ -324,6 +327,7 @@ fun AppSecondaryButton(
         height = height,
         shape = shape,
         compact = compact,
+        iconModifier = iconModifier,
         finish = secondaryFinish(MaterialTheme.colorScheme.surfaceContainerHigh),
         contentColor = MaterialTheme.colorScheme.onSurface,
         disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -505,6 +509,7 @@ private fun AppButtonContent(
     style: TextStyle,
     iconSize: Dp = 18.dp,
     spacing: Dp = 8.dp,
+    iconModifier: Modifier = Modifier,
 ) {
     Box(contentAlignment = Alignment.Center) {
         // 预留进度图标宽度，加载前后尺寸一致；占位内容不参与读屏。
@@ -526,7 +531,7 @@ private fun AppButtonContent(
                     color = LocalContentColor.current,
                 )
             } else if (icon != null) {
-                Icon(icon, contentDescription = null, modifier = Modifier.size(iconSize), tint = LocalContentColor.current)
+                Icon(icon, contentDescription = null, modifier = iconModifier.size(iconSize), tint = LocalContentColor.current)
             }
             Text(text, style = style, color = LocalContentColor.current, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }

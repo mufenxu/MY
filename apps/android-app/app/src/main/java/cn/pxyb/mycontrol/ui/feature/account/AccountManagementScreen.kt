@@ -43,6 +43,7 @@ import cn.pxyb.mycontrol.data.PlatformPasskey
 import cn.pxyb.mycontrol.ui.components.button.AppSecondaryButton
 import cn.pxyb.mycontrol.ui.components.dialog.AppConfirmDialog
 import cn.pxyb.mycontrol.ui.components.display.AppActionRow
+import cn.pxyb.mycontrol.ui.components.display.AppStatusRow
 import cn.pxyb.mycontrol.ui.components.feedback.AppFeedbackBanner
 import cn.pxyb.mycontrol.ui.components.input.AppSwitch
 import cn.pxyb.mycontrol.ui.components.layout.AppPanel
@@ -101,13 +102,13 @@ fun AccountManagementScreen(
         AppPanel {
             Column {
                 AccountSectionHeader("安全认证与密钥")
-                AccountActionRow(
+                AppActionRow(
                     icon = Icons.Outlined.LockReset,
                     title = "修改登录密码",
                     onClick = { showChangePasswordDialog = true }
                 )
                 AppDivider(paddingStart = 0.dp, paddingEnd = 0.dp)
-                AccountActionRow(
+                AppStatusRow(
                     icon = Icons.Outlined.Shield,
                     title = "二次动态验证（TOTP MFA）",
                     statusText = if (totpEnabled) "已开启" else "去开启",
@@ -117,7 +118,7 @@ fun AccountManagementScreen(
                     }
                 )
                 AppDivider(paddingStart = 0.dp, paddingEnd = 0.dp)
-                AccountActionRow(
+                AppStatusRow(
                     icon = Icons.Outlined.Fingerprint,
                     title = "Passkey 生物识别密钥",
                     subtitle = "已绑定 $passkeyCount 个",
@@ -125,7 +126,7 @@ fun AccountManagementScreen(
                     onClick = { showPasskeyDialog = true }
                 )
                 AppDivider(paddingStart = 0.dp, paddingEnd = 0.dp)
-                AccountActionRow(
+                AppStatusRow(
                     icon = Icons.Outlined.VpnKey,
                     title = "紧急恢复码（Backup Codes）",
                     subtitle = recoveryCodesRemaining?.let { "剩余 $it 个" },

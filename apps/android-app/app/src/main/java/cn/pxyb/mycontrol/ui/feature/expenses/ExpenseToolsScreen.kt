@@ -39,11 +39,10 @@ import cn.pxyb.mycontrol.ui.components.feedback.AppFeedbackType
 import cn.pxyb.mycontrol.ui.components.feedback.AppLoadingState
 import cn.pxyb.mycontrol.ui.components.feedback.LocalAppFeedback
 import cn.pxyb.mycontrol.ui.components.filter.AppFilterBar
-import cn.pxyb.mycontrol.ui.components.input.AppPickerField
 import cn.pxyb.mycontrol.ui.components.layout.AppInsetPanel
 import cn.pxyb.mycontrol.ui.components.layout.AppPanel
 import cn.pxyb.mycontrol.ui.components.layout.AppSubPage
-import cn.pxyb.mycontrol.ui.components.picker.AppTimePickerModal
+import cn.pxyb.mycontrol.ui.components.picker.AppTimeField
 import cn.pxyb.mycontrol.ui.theme.ColorTokens
 import java.time.LocalDate
 
@@ -63,7 +62,6 @@ internal fun ExpenseToolsScreen(
   var categoryDraft by remember { mutableStateOf<ExpenseCategory?>(null) }
   var expandedCategory by rememberSaveable { mutableStateOf<String?>(null) }
   var duplicatesOnly by rememberSaveable(state.importPreview != null) { mutableStateOf(false) }
-  var pickingReminderTime by remember { mutableStateOf(false) }
   val context = LocalContext.current
   val feedback = LocalAppFeedback.current
   var listenerGranted by remember { mutableStateOf(hasNotificationListenerPermission(context)) }
@@ -274,13 +272,17 @@ internal fun ExpenseToolsScreen(
                 },
                 enabled = !state.busy,
               )
-              AppPickerField(
+              AppTimeField(
                 label = "提醒时间",
                 value = reminder.formattedTime,
-                placeholder = "21:00",
-                expanded = pickingReminderTime,
+                pickerTitle = "选择每日记账提醒时间",
+                minuteStep = 5,
+                icon = null,
                 enabled = !state.busy && reminder.enabled,
-                onClick = { pickingReminderTime = true },
+                onValueChange = { chosen ->
+                  val (hour, minute) = chosen.split(":")
+                  ledger.updateDailyReminder(reminder.copy(hour = hour.toInt(), minute = minute.toInt()))
+                },
               )
               Text(
                 "提醒由本机定时触发，点击通知可直接打开「记一笔」。",
@@ -298,21 +300,5 @@ internal fun ExpenseToolsScreen(
       categoryDraft = null
       ledger.clearFeedback()
     }
-  }
-  if (pickingReminderTime) {
-    val reminder = state.dailyReminder
-    AppTimePickerModal(
-      title = "选择每日记账提醒时间",
-      currentTime = reminder.formattedTime,
-      minuteStep = 5,
-      onDismiss = { pickingReminderTime = false },
-      onConfirm = { chosen ->
-        val parts = chosen.split(":")
-        val h = parts.getOrNull(0)?.toIntOrNull() ?: reminder.hour
-        val m = parts.getOrNull(1)?.toIntOrNull() ?: reminder.minute
-        ledger.updateDailyReminder(reminder.copy(hour = h, minute = m))
-        pickingReminderTime = false
-      },
-    )
   }
 }

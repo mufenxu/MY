@@ -1,11 +1,6 @@
 package cn.pxyb.mycontrol.ui.feature.tools
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -33,8 +28,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoMode
 import androidx.compose.material.icons.outlined.Bolt
-import androidx.compose.material.icons.outlined.KeyboardArrowDown
-import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.Sensors
@@ -76,11 +69,12 @@ import cn.pxyb.mycontrol.data.PumpCommand
 import cn.pxyb.mycontrol.data.TelemetryMetricSummary
 import cn.pxyb.mycontrol.data.TelemetrySeriesPoint
 import cn.pxyb.mycontrol.ui.components.button.AppNotificationButton
-import cn.pxyb.mycontrol.ui.components.button.AppSecondaryButton
 import cn.pxyb.mycontrol.ui.components.button.AppTextAction
 import cn.pxyb.mycontrol.ui.components.dialog.AppConfirmDialog
 import cn.pxyb.mycontrol.ui.components.dialog.AppDialog
 import cn.pxyb.mycontrol.ui.components.display.AppActionRow
+import cn.pxyb.mycontrol.ui.components.display.AppExpandArrow
+import cn.pxyb.mycontrol.ui.components.display.AppExpandableSection
 import cn.pxyb.mycontrol.ui.components.display.AppIconTile
 import cn.pxyb.mycontrol.ui.components.display.AppSectionHeader
 import cn.pxyb.mycontrol.ui.components.display.AppStatusBadge
@@ -225,19 +219,10 @@ internal fun DeviceConnectionSummaryCard(
                     label = "$compactMessages 消息",
                     semantic = if (mqttConnected) AppStatusSemantic.Info else AppStatusSemantic.Neutral,
                 )
-                Icon(
-                    imageVector = if (expanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
-                    contentDescription = if (expanded) "收起连接详情" else "展开连接详情",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp),
-                )
+                AppExpandArrow(expanded, "连接详情", Modifier.size(18.dp))
             }
 
-            AnimatedVisibility(
-                visible = expanded,
-                enter = fadeIn(MotionTokens.standardTween()) + expandVertically(MotionTokens.softSpring()),
-                exit = fadeOut(MotionTokens.exitTween()) + shrinkVertically(MotionTokens.softSpring()),
-            ) {
+            AppExpandableSection(expanded) {
                 AppInsetPanel {
                     Row(
                         modifier = Modifier

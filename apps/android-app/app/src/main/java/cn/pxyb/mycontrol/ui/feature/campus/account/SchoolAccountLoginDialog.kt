@@ -18,6 +18,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import cn.pxyb.mycontrol.ui.components.button.AppSecondaryButton
 import cn.pxyb.mycontrol.ui.components.dialog.AppDialogForm
+import cn.pxyb.mycontrol.ui.components.input.AppSmsCodeButton
 import cn.pxyb.mycontrol.ui.components.input.AppTextField
 import cn.pxyb.mycontrol.ui.components.input.AppVerificationCodeField
 
@@ -98,14 +99,12 @@ internal fun SchoolAccountLoginDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AppSecondaryButton(
-                        text = if (state.cooldownSeconds > 0) "${state.cooldownSeconds} 秒后可重发" else "重新发送验证码",
+                    AppSmsCodeButton(
+                        cooldownSeconds = state.cooldownSeconds.toLong(),
+                        sending = state.sending,
                         onClick = onResendCode,
                         modifier = Modifier.weight(1f),
-                        enabled = state.cooldownSeconds <= 0,
-                        loading = state.sending,
-                        height = 40.dp,
-                        compact = true,
+                        resend = true,
                     )
                     AppSecondaryButton(
                         text = "修改手机号",

@@ -2,6 +2,9 @@ package cn.pxyb.mycontrol.ui.feature.campus.library
 
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
+import cn.pxyb.mycontrol.ui.components.display.AppExpandButton
+import cn.pxyb.mycontrol.ui.components.display.AppExpandableSection
+import cn.pxyb.mycontrol.ui.components.feedback.AppLoadMore
 import cn.pxyb.mycontrol.ui.theme.AppCardShape
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
@@ -177,17 +180,13 @@ internal fun rememberSeatReservationItems(
                     "history", "暂无历史预约记录", "历史预约与过去使用的座位会显示在这里", recordCard,
                 )
                 if (state.historyReservationsHasMore && state.historyError == null) item(key = "seat-history-more", contentType = "action") {
-                    AppSecondaryButton("加载更多历史预约", onClick = onLoadMoreHistory,
-                        loading = state.historyReservationsLoading, enabled = !state.historyReservationsLoading,
-                        modifier = Modifier.fillMaxWidth(), height = 36.dp, compact = true)
+                    AppLoadMore("加载更多历史预约", onLoadMoreHistory, loading = state.historyReservationsLoading)
                 }
             }
             SeatRecordTab.Breach -> {
                 seatBreachItems(state, if (state.breachesRetryMore) onLoadMoreBreaches else onLoadBreaches)
                 if (state.breachesHasMore && state.breachesError == null) item(key = "seat-breach-more", contentType = "action") {
-                    AppSecondaryButton("加载更多违约记录", onClick = onLoadMoreBreaches,
-                        loading = state.breachesLoading, enabled = !state.breachesLoading,
-                        modifier = Modifier.fillMaxWidth(), height = 36.dp, compact = true)
+                    AppLoadMore("加载更多违约记录", onLoadMoreBreaches, loading = state.breachesLoading)
                 }
             }
             SeatRecordTab.DoorLog -> seatDoorLogItems(state, onLoadDoorLogs)
@@ -284,19 +283,11 @@ private fun SeatReservationRecordCard(
                 )
             }
             val seatMapLabel = secondFloorSeatMapLabel(record)
-            if (seatMapLabel == null) {
-                AppSecondaryButton(
-                    text = if (expanded) "收起变更记录" else "变更记录",
-                    onClick = onToggleMakeLife,
-                    compact = true,
-                    height = 36.dp,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (seatMapLabel != null) {
                     AppSecondaryButton(
                         text = "查看座位位置",
                         icon = Icons.Outlined.Chair,
@@ -305,16 +296,10 @@ private fun SeatReservationRecordCard(
                         height = 36.dp,
                         modifier = Modifier.weight(1f),
                     )
-                    AppSecondaryButton(
-                        text = if (expanded) "收起变更记录" else "变更记录",
-                        onClick = onToggleMakeLife,
-                        compact = true,
-                        height = 36.dp,
-                        modifier = Modifier.weight(1f),
-                    )
                 }
+                AppExpandButton("变更记录", expanded, onToggleMakeLife, modifier = Modifier.weight(1f))
             }
-            if (expanded) {
+            AppExpandableSection(expanded) {
                 if (makeLifeError != null) AppFeedbackBanner(makeLifeError, error = true, onRetry = onRetryMakeLife)
                 when {
                     makeLifeError != null && makeLife.isEmpty() -> Unit

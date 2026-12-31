@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Fingerprint
@@ -21,7 +20,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cn.pxyb.mycontrol.data.PlatformPasskey
@@ -175,23 +173,14 @@ internal fun PasskeyRegisterDialog(
                     label = "名称（可选）",
                     enabled = !busy,
                 )
-                if (!reauthenticated) AppTextField(
-                    value = password,
-                    onValueChange = { password = it; localError = null },
-                    label = "当前密码",
-                    isPassword = true,
+                AccountReauthFields(
+                    reauthenticated = reauthenticated,
                     enabled = !busy,
+                    password = password,
+                    onPasswordChange = { password = it; localError = null },
+                    totp = if (totpEnabled) totp else null,
+                    onTotpChange = { totp = it; localError = null },
                 )
-                if (totpEnabled) {
-                    if (!reauthenticated) AppTextField(
-                        value = totp,
-                        onValueChange = { totp = it.filter(Char::isDigit).take(6); localError = null },
-                        label = "6 位动态验证码",
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        enabled = !busy,
-                    )
-                }
-
             }
         },
     )
@@ -244,23 +233,14 @@ internal fun DeletePasskeyDialog(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                if (!reauthenticated) AppTextField(
-                    value = password,
-                    onValueChange = { password = it; localError = null },
-                    label = "当前密码",
-                    isPassword = true,
+                AccountReauthFields(
+                    reauthenticated = reauthenticated,
                     enabled = !busy,
+                    password = password,
+                    onPasswordChange = { password = it; localError = null },
+                    totp = if (totpEnabled) totp else null,
+                    onTotpChange = { totp = it; localError = null },
                 )
-                if (totpEnabled) {
-                    if (!reauthenticated) AppTextField(
-                        value = totp,
-                        onValueChange = { totp = it.filter(Char::isDigit).take(6); localError = null },
-                        label = "6 位动态验证码",
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        enabled = !busy,
-                    )
-                }
-
             }
         },
     )

@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -53,6 +52,7 @@ import cn.pxyb.mycontrol.ui.components.clipboard.rememberAppClipboard
 import cn.pxyb.mycontrol.ui.components.dialog.AppDialog
 import cn.pxyb.mycontrol.ui.components.dialog.AppDialogSize
 import cn.pxyb.mycontrol.ui.components.display.AppAvatar
+import cn.pxyb.mycontrol.ui.components.display.AppDetailRow
 import cn.pxyb.mycontrol.ui.components.display.AppDivider
 import cn.pxyb.mycontrol.ui.components.display.AppIconTile
 import cn.pxyb.mycontrol.ui.components.display.AppStatusBadge
@@ -377,7 +377,17 @@ private fun GoogleAccountInfoPanel(account: GoogleAccountRecord) {
         Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp)) {
             entries.forEachIndexed { index, entry ->
                 if (index > 0) AppDivider(paddingStart = 0.dp, paddingEnd = 0.dp)
-                InfoRow(entry)
+                AppDetailRow(
+                    label = entry.label,
+                    value = entry.value,
+                    icon = entry.icon,
+                    labelWidth = 64.dp,
+                    valueColor = if (entry.overdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                    valueWeight = if (entry.overdue) FontWeight.SemiBold else FontWeight.Normal,
+                    maxLines = if (entry.multiline) 4 else 2,
+                    compact = true,
+                    alignTop = entry.multiline,
+                )
             }
         }
     }
@@ -390,46 +400,6 @@ private data class InfoEntry(
     val overdue: Boolean = false,
     val multiline: Boolean = false,
 )
-
-@Composable
-private fun InfoRow(entry: InfoEntry) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 40.dp)
-            .padding(vertical = if (entry.multiline) 10.dp else 0.dp),
-        verticalAlignment = if (entry.multiline) Alignment.Top else Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        val leadingPadding = if (entry.multiline) 2.dp else 0.dp
-        Icon(
-            imageVector = entry.icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier
-                .padding(top = leadingPadding)
-                .size(16.dp),
-        )
-        Text(
-            text = entry.label,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            modifier = Modifier
-                .padding(top = leadingPadding)
-                .width(64.dp),
-        )
-        Text(
-            text = entry.value,
-            style = MaterialTheme.typography.bodyMedium,
-            color = if (entry.overdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-            fontWeight = if (entry.overdue) FontWeight.SemiBold else FontWeight.Normal,
-            maxLines = if (entry.multiline) 4 else 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-    }
-}
 
 /** 别名区：标题说明 + 添加入口 + 每项一张浅底小卡。 */
 @Composable

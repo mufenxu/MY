@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -28,13 +27,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import cn.pxyb.mycontrol.data.AppThemePreference
 import cn.pxyb.mycontrol.ui.components.button.AppDialogPrimaryButton
@@ -200,34 +197,23 @@ private fun SettingsStatusRow(
     onAction: () -> Unit,
 ) {
     AppInsetPanel(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Icon(
-                when (healthy) {
-                    true -> Icons.Outlined.CheckCircle
-                    false -> Icons.Outlined.Cancel
-                    null -> Icons.Outlined.CloudSync
-                },
-                contentDescription = null,
-                tint = when (healthy) {
-                    true -> MaterialTheme.colorScheme.secondary
-                    false -> MaterialTheme.colorScheme.error
-                    null -> MaterialTheme.colorScheme.primary
-                },
-                modifier = Modifier.size(20.dp),
-            )
-            Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                if (detail.isNotBlank()) {
-                    Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            actionLabel?.let { label ->
-                AppSecondaryButton(text = label, onClick = onAction, compact = true, height = 36.dp)
-            }
-        }
+        AppActionRow(
+            title = title,
+            subtitle = detail,
+            subtitleMaxLines = Int.MAX_VALUE,
+            icon = when (healthy) {
+                true -> Icons.Outlined.CheckCircle
+                false -> Icons.Outlined.Cancel
+                null -> Icons.Outlined.CloudSync
+            },
+            iconTint = when (healthy) {
+                true -> MaterialTheme.colorScheme.secondary
+                false -> MaterialTheme.colorScheme.error
+                null -> MaterialTheme.colorScheme.primary
+            },
+            trailingContent = {
+                if (actionLabel != null) AppSecondaryButton(actionLabel, onAction, compact = true, height = 36.dp)
+            },
+        )
     }
 }

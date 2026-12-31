@@ -228,18 +228,13 @@ internal fun TotpManageDialog(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                if (!reauthenticated) AppTextField(
-                    value = password,
-                    onValueChange = { password = it; localError = null },
-                    label = "当前密码",
-                    isPassword = true,
+                AccountReauthFields(
+                    reauthenticated = reauthenticated,
                     enabled = !busy,
-                )
-                if (!reauthenticated) AppVerificationCodeField(
-                    value = totp,
-                    onValueChange = { totp = it; localError = null },
-                    label = "6 位动态验证码",
-                    enabled = !busy,
+                    password = password,
+                    onPasswordChange = { password = it; localError = null },
+                    totp = totp,
+                    onTotpChange = { totp = it; localError = null },
                 )
                 DialogError(localError ?: pendingAction?.let { state.actionErrors[if (it == "recovery") "recovery-codes" else "totp-disable"] })
             }

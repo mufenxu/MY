@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AccessTime
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -29,7 +28,7 @@ import cn.pxyb.mycontrol.ui.components.feedback.AppFeedbackBanner
 import cn.pxyb.mycontrol.ui.components.filter.AppFilterChip
 import cn.pxyb.mycontrol.ui.components.layout.AppPanel
 import cn.pxyb.mycontrol.ui.components.layout.AppSubPage
-import cn.pxyb.mycontrol.ui.components.picker.AppTimePickerModal
+import cn.pxyb.mycontrol.ui.components.picker.AppTimeSettingRow
 
 @Composable
 fun NotificationSettingsScreen(
@@ -57,7 +56,6 @@ fun NotificationSettingsScreen(
     var courseReminderMinutes by rememberSaveable(preferences.courseReminderMinutes) {
         mutableStateOf(preferences.courseReminderMinutes)
     }
-    var pickingHour by rememberSaveable { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
     var saveError by remember { mutableStateOf<String?>(null) }
     val draft = preferences.copy(
@@ -100,9 +98,9 @@ fun NotificationSettingsScreen(
                 AppSwitchRow("启用安静时段", quietEnabled, { quietEnabled = it }, enabled = !saving, subtitle = "安静时段仍保留通知历史")
                 if (quietEnabled) {
                     AppDivider()
-                    AppActionRow("开始时间", subtitle = "%02d:00".format(quietStart), icon = Icons.Outlined.AccessTime, enabled = !saving, onClick = { pickingHour = "start" })
+                    AppTimeSettingRow("开始时间", quietStart, enabled = !saving, pickerTitle = "安静时段开始") { quietStart = it }
                     AppDivider()
-                    AppActionRow("结束时间", subtitle = "%02d:00".format(quietEnd), icon = Icons.Outlined.AccessTime, enabled = !saving, onClick = { pickingHour = "end" })
+                    AppTimeSettingRow("结束时间", quietEnd, enabled = !saving, pickerTitle = "安静时段结束") { quietEnd = it }
                 }
                 AppDivider()
                 AppSwitchRow("上课专注模式", classFocusEnabled, { classFocusEnabled = it }, enabled = !saving, subtitle = "上课期间静音普通提醒，紧急故障仍会通知")
@@ -151,9 +149,9 @@ fun NotificationSettingsScreen(
                 AppSwitchRow("启用每日简报", dailyBriefEnabled, { dailyBriefEnabled = it }, enabled = !saving)
                 if (dailyBriefEnabled) {
                     AppDivider()
-                    AppActionRow("早报时间", subtitle = "%02d:00".format(morningHour), icon = Icons.Outlined.AccessTime, enabled = !saving, onClick = { pickingHour = "morning" })
+                    AppTimeSettingRow("早报时间", morningHour, enabled = !saving) { morningHour = it }
                     AppDivider()
-                    AppActionRow("晚报时间", subtitle = "%02d:00".format(eveningHour), icon = Icons.Outlined.AccessTime, enabled = !saving, onClick = { pickingHour = "evening" })
+                    AppTimeSettingRow("晚报时间", eveningHour, enabled = !saving) { eveningHour = it }
                 }
             }
         }
@@ -174,19 +172,5 @@ fun NotificationSettingsScreen(
                 },
             )
         }
-    }
-    pickingHour?.let { target ->
-        val hour = when (target) { "start" -> quietStart; "end" -> quietEnd; "morning" -> morningHour; else -> eveningHour }
-        AppTimePickerModal(
-            title = when (target) { "start" -> "安静时段开始"; "end" -> "安静时段结束"; "morning" -> "早报时间"; else -> "晚报时间" },
-            currentTime = "%02d:00".format(hour),
-            minuteStep = 60,
-            onDismiss = { pickingHour = null },
-            onConfirm = { time ->
-                val selected = time.substringBefore(':').toInt()
-                when (target) { "start" -> quietStart = selected; "end" -> quietEnd = selected; "morning" -> morningHour = selected; else -> eveningHour = selected }
-                pickingHour = null
-            },
-        )
     }
 }

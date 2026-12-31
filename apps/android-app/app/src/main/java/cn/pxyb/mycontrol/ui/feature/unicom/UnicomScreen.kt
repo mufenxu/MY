@@ -29,7 +29,9 @@ import cn.pxyb.mycontrol.ui.components.display.AppDetailRow
 import cn.pxyb.mycontrol.ui.components.display.AppSectionHeader
 import cn.pxyb.mycontrol.ui.components.feedback.AppFeedbackBanner
 import cn.pxyb.mycontrol.ui.components.feedback.AppFeedbackType
+import cn.pxyb.mycontrol.ui.components.feedback.AppLoadMore
 import cn.pxyb.mycontrol.ui.components.feedback.GlassShimmerList
+import cn.pxyb.mycontrol.ui.components.input.AppSmsCodeButton
 import cn.pxyb.mycontrol.ui.components.input.AppTextField
 import cn.pxyb.mycontrol.ui.components.layout.AppPanel
 import cn.pxyb.mycontrol.ui.components.layout.AppSubPage
@@ -178,7 +180,12 @@ fun UnicomScreen(
                     }
                 } }
                 if (coupons.hasMore) item {
-                    AppSecondaryButton("加载更多卡券", onLoadMoreCoupons, loading = state.busy && state.operation == "moreCoupons", enabled = !state.busy, modifier = Modifier.fillMaxWidth(), height = 36.dp, compact = true)
+                    AppLoadMore(
+                        "加载更多卡券", onLoadMoreCoupons,
+                        loading = state.busy && state.operation == "moreCoupons",
+                        enabled = !state.busy,
+                        retry = state.error && state.operation == "moreCoupons",
+                    )
                 }
             }
         }
@@ -188,8 +195,13 @@ fun UnicomScreen(
                     Text("短信验证码登录", style = MaterialTheme.typography.titleMedium)
                     AppTextField(phone, { phone = it.filter { char -> char in '0'..'9' }.take(11) },
                         label = "联通手机号", enabled = !state.busy, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), modifier = Modifier.fillMaxWidth())
-                    AppButton(if (remaining > 0) "${remaining}秒后可重发" else "发送验证码", { onSendSms(phone) },
-                        enabled = !state.busy && phone.length == 11 && remaining == 0L, loading = state.busy && state.operation == "sms", modifier = Modifier.fillMaxWidth())
+                    AppSmsCodeButton(
+                        cooldownSeconds = remaining,
+                        sending = state.busy && state.operation == "sms",
+                        onClick = { onSendSms(phone) },
+                        enabled = !state.busy && phone.length == 11,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                     if (session.stage == "captcha_required" && session.loginId != null) {
                         Text("联通要求安全验证，完成后将发送短信验证码。", style = MaterialTheme.typography.bodyMedium)
                         AppButton("开始安全验证", { captchaId = session.loginId }, enabled = !state.busy, loading = state.busy && state.operation == "captcha", modifier = Modifier.fillMaxWidth())

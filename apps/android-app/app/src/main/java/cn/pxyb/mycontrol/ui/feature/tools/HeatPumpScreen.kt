@@ -342,14 +342,3 @@ private fun TemperatureSlider(label: String, value: Int?, min: Int, enabled: Boo
         Text(value.degrees(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
     }
 }
-
-@Composable
-internal fun TemperatureStepper(label: String, value: Int, min: Int = 15, enabled: Boolean = true, onChange: (Int) -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceEvenly) {
-        AppHeaderIconButton(Icons.Outlined.Remove, "降低$label", { onChange(value - 1) },
-            enabled = enabled && value > min, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
-        Text("$value℃", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        AppHeaderIconButton(Icons.Outlined.Add, "升高$label", { onChange(value + 1) },
-            enabled = enabled && value < 60, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
-    }
-}
