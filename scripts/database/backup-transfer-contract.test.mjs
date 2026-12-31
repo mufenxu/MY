@@ -29,7 +29,7 @@ test('backup transfer limits stay aligned across application, runner, Compose, a
   assert.match(compose, /PLATFORM_BACKUP_STORAGE_STATE_PATH: \/app\/state\/offsite\.json/);
   assert.match(compose, /backup_runner_state:\/app\/state/);
   assert.match(dockerfile, /apps\/admin-console\/package-lock\.json/);
-  assert.match(dockerfile, /npm ci --omit=dev --prefix apps\/admin-console/);
+  assert.match(dockerfile, /npm ci(?: --prefer-offline)? --omit=dev --prefix apps\/admin-console(?:\s|$)/);
   assert.match(dockerfile, /backupStorage\.js/);
   assert.match(envTemplate, /PLATFORM_BACKUP_STORAGE_ENCRYPTION_KEY=/);
   assert.match(imageTargets, /apps\/admin-console\/package-lock\.json/);
