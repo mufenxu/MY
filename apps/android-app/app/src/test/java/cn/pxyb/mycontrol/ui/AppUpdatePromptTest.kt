@@ -2,11 +2,13 @@ package cn.pxyb.mycontrol.ui
 
 import cn.pxyb.mycontrol.ui.feature.updates.DISMISSED_UPDATE_PROMPT_COOLDOWN_MS
 import cn.pxyb.mycontrol.ui.feature.updates.FAILED_UPDATE_CHECK_RETRY_MS
+import cn.pxyb.mycontrol.ui.feature.updates.nextPromptedVersionCode
 import cn.pxyb.mycontrol.ui.feature.updates.shouldAutoCheckForUpdate
 import cn.pxyb.mycontrol.ui.feature.updates.shouldShowStartupUpdatePrompt
 import cn.pxyb.mycontrol.update.AppUpdateInfo
 import cn.pxyb.mycontrol.update.AppUpdatePhase
 import cn.pxyb.mycontrol.update.DismissedUpdatePrompt
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -96,6 +98,20 @@ class AppUpdatePromptTest {
         ).forEach { phase ->
             assertFalse(shouldShowStartupUpdatePrompt(phase, "app", info, 1_001_000, false, null, 1_000_000L))
         }
+    }
+
+    @Test
+    fun `manual update check or visible about dialog marks version as presented in session`() {
+        val info = updateInfo(versionCode = 1_002_000)
+        // 手动检查/关于弹窗展示过的新版本必须记为已提示，根级启动提示才不会再叠一层。
+        assertEquals(1_002_000, nextPromptedVersionCode(current = 0, info = info, installedVersionCode = 1_001_000, presentedToUser = true))
+        // 后台静默检查发现新版本时，只有此前已展示过同一版本才保留记录。
+        assertEquals(0, nextPromptedVersionCode(current = 0, info = info, installedVersionCode = 1_001_000, presentedToUser = false))
+        assertEquals(1_002_000, nextPromptedVersionCode(current = 1_002_000, info = info, installedVersionCode = 1_001_000, presentedToUser = false))
+        assertEquals(0, nextPromptedVersionCode(current = 1_001_999, info = info, installedVersionCode = 1_001_000, presentedToUser = false))
+        // 远端不再更新（或没有版本信息）时清空记录。
+        assertEquals(0, nextPromptedVersionCode(current = 1_002_000, info = info, installedVersionCode = 1_002_000, presentedToUser = true))
+        assertEquals(0, nextPromptedVersionCode(current = 1_002_000, info = null, installedVersionCode = 1_001_000, presentedToUser = true))
     }
 
     @Test

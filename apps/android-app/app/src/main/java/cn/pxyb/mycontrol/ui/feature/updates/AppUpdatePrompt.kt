@@ -47,6 +47,24 @@ internal fun isStartupUpdatePromptCoolingDown(
     nowMs >= dismissed.dismissedAtMs &&
     (nowMs - dismissed.dismissedAtMs) < DISMISSED_UPDATE_PROMPT_COOLDOWN_MS
 
+/**
+ * 计算「本会话已向用户展示过的版本号」。
+ *
+ * 手动检查（或「关于」弹窗可见）时结果会由该弹窗直接呈现，因此即使不是自动启动提示弹出的，
+ * 也要记为已展示；否则关闭「关于」弹窗后根级启动提示还会把同一个版本再弹一次。
+ */
+internal fun nextPromptedVersionCode(
+    current: Int,
+    info: AppUpdateInfo?,
+    installedVersionCode: Int,
+    presentedToUser: Boolean,
+): Int = when {
+    info == null || !info.isNewerThan(installedVersionCode) -> 0
+    presentedToUser -> info.versionCode
+    current == info.versionCode -> current
+    else -> 0
+}
+
 internal fun shouldShowStartupUpdatePrompt(
     phase: AppUpdatePhase,
     destination: String,

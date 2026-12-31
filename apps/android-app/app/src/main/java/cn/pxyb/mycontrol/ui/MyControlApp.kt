@@ -61,7 +61,6 @@ fun MyControlApp(
     var splashVisible by rememberSaveable { mutableStateOf(true) }
     var splashExiting by remember { mutableStateOf(false) }
     var prewarmContent by remember { mutableStateOf(false) }
-    var startupUpdatePromptedVersion by rememberSaveable { mutableStateOf(0) }
     var startupUpdateDialogVisible by rememberSaveable { mutableStateOf(false) }
     val state by viewModel.entryState.collectAsStateWithLifecycle()
     val appUpdate by viewModel.appUpdateState.collectAsStateWithLifecycle()
@@ -98,19 +97,27 @@ fun MyControlApp(
         }
     }
 
-    LaunchedEffect(destination, appUpdate.phase, appUpdate.info?.versionCode, startupUpdatePromptedVersion, splashVisible) {
+    LaunchedEffect(
+        destination,
+        appUpdate.phase,
+        appUpdate.info?.versionCode,
+        appUpdate.promptedVersionCode,
+        appUpdate.aboutDialogVisible,
+        splashVisible,
+    ) {
         val info = appUpdate.info
-        if (!splashVisible && shouldShowStartupUpdatePrompt(
+        // 「关于 MY Control」弹窗（手动检查）可见时由它单独呈现结果，根级启动提示必须让位。
+        if (!splashVisible && !appUpdate.aboutDialogVisible && shouldShowStartupUpdatePrompt(
                 phase = appUpdate.phase,
                 destination = destination,
                 info = info,
                 installedVersionCode = BuildConfig.VERSION_CODE,
-                hasPromptedInSession = info != null && startupUpdatePromptedVersion == info.versionCode,
+                hasPromptedInSession = info != null && appUpdate.promptedVersionCode == info.versionCode,
                 dismissedPrompt = viewModel.dismissedAppUpdatePrompt(),
                 nowMs = System.currentTimeMillis(),
             )
         ) {
-            startupUpdatePromptedVersion = info!!.versionCode
+            viewModel.markAppUpdatePromptShown(info!!.versionCode)
             startupUpdateDialogVisible = true
         }
     }
@@ -193,7 +200,13 @@ fun MyControlApp(
 
         val requiredUpdate = appUpdate.info?.isRequiredFor(BuildConfig.VERSION_CODE) == true
         val canShowUpdateDialog = (destination == "app" || destination == "login") && !splashVisible
-        if ((startupUpdateDialogVisible || requiredUpdate) && canShowUpdateDialog && appUpdate.info != null) {
+        // 强制更新由根级弹窗唯一接管：若「关于」弹窗还开着，先收掉，避免两层弹窗叠加。
+        LaunchedEffect(requiredUpdate, appUpdate.aboutDialogVisible) {
+            if (requiredUpdate && appUpdate.aboutDialogVisible) viewModel.closeAppUpdateAboutDialog()
+        }
+        if ((startupUpdateDialogVisible || requiredUpdate) && canShowUpdateDialog && appUpdate.info != null &&
+            (requiredUpdate || !appUpdate.aboutDialogVisible)
+        ) {
             StartupAppUpdateDialog(
                 state = appUpdate,
                 onDownloadAndInstall = viewModel::downloadAndInstallAppUpdate,

@@ -793,6 +793,8 @@ internal fun AuthenticatedShell(
                         onOpenUnicom = { navigateToSubScreen(AppRoute.Unicom) },
                         onOpenAuthenticator = { navigateToSubScreen(AppRoute.Authenticator) },
                         onOpenNotificationSettings = { navigateToSubScreen(AppRoute.NotificationSettings) },
+                        onOpenUpdateDialog = viewModel::openAppUpdateAboutDialog,
+                        onCloseUpdateDialog = viewModel::closeAppUpdateAboutDialog,
                         onCheckUpdates = viewModel::checkAppUpdates,
                         onDownloadAndInstallUpdate = viewModel::downloadAndInstallAppUpdate,
                         onInstallDownloadedUpdate = viewModel::installDownloadedAppUpdate,

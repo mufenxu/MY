@@ -2352,6 +2352,12 @@ class AppViewModel(
 
     fun dismissStartupUpdatePrompt(versionCode: Int) = appUpdates.dismissPrompt(versionCode)
 
+    fun openAppUpdateAboutDialog() = appUpdates.openAboutDialog()
+
+    fun closeAppUpdateAboutDialog() = appUpdates.closeAboutDialog()
+
+    fun markAppUpdatePromptShown(versionCode: Int) = appUpdates.markStartupPromptShown(versionCode)
+
     fun downloadAndInstallAppUpdate() = appUpdates.downloadAndInstall()
 
     fun installDownloadedAppUpdate() = appUpdates.installDownloaded()

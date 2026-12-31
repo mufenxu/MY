@@ -114,6 +114,8 @@ internal fun ProfileScreen(
     onOpenUnicom: () -> Unit,
     onOpenAuthenticator: () -> Unit,
     onOpenNotificationSettings: () -> Unit,
+    onOpenUpdateDialog: () -> Unit,
+    onCloseUpdateDialog: () -> Unit,
     onCheckUpdates: () -> Unit,
     onDownloadAndInstallUpdate: () -> Unit,
     onInstallDownloadedUpdate: () -> Unit,
@@ -127,7 +129,6 @@ internal fun ProfileScreen(
     onAssistantButtonVisibleChange: (Boolean) -> Unit,
 ) {
     var confirmLogout by remember { mutableStateOf(false) }
-    var showUpdateDialog by remember { mutableStateOf(false) }
     var confirmClearCache by remember { mutableStateOf(false) }
     var showPrivacyPolicy by remember { mutableStateOf(false) }
     var personalBusy by remember { mutableStateOf(false) }
@@ -365,7 +366,7 @@ internal fun ProfileScreen(
                     value = "v${BuildConfig.VERSION_NAME}",
                     icon = Icons.Outlined.Info,
                     onClick = {
-                        showUpdateDialog = true
+                        onOpenUpdateDialog()
                         onCheckUpdates()
                     },
                 )
@@ -403,9 +404,9 @@ internal fun ProfileScreen(
         }
     }
 
-    if (showUpdateDialog) {
+    if (state.appUpdate.aboutDialogVisible) {
         AppDialog(
-            onDismissRequest = { showUpdateDialog = false },
+            onDismissRequest = onCloseUpdateDialog,
             title = "关于 MY Control",
             subtitle = "当前本地版本：v${BuildConfig.VERSION_NAME}",
             icon = Icons.Outlined.SystemUpdate,
@@ -445,7 +446,7 @@ internal fun ProfileScreen(
 
                         else -> AppTextAction(
                             text = "关闭",
-                            onClick = { showUpdateDialog = false },
+                            onClick = onCloseUpdateDialog,
                             color = MaterialTheme.colorScheme.primary,
                         )
                     }

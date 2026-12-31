@@ -46,6 +46,16 @@ data class AppUpdateUiState(
     val progress: Int = 0,
     val error: String? = null,
     val downloadedApkPath: String? = null,
+    /**
+     * 「关于 MY Control」弹窗是否打开。弹窗可见性放在这里而不是页面局部 state：
+     * 手动检查的结果由该弹窗原地呈现，根级启动提示要能看到并让位，避免两层弹窗叠在一起。
+     */
+    val aboutDialogVisible: Boolean = false,
+    /**
+     * 本会话已向用户展示过更新内容的版本号（无论来自启动提示还是「关于」弹窗）。
+     * 根级启动提示据此去重：用户刚在手动弹窗里看到新版本，关闭后不应再被弹一次。
+     */
+    val promptedVersionCode: Int = 0,
 )
 
 sealed interface AppInstallResult {
