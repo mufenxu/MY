@@ -421,17 +421,24 @@
     gap: 11px;
   }
 
-  /* 卡片内边距整体收紧一档 */
-  .panel,
-  .panel-body,
+  /* 有独立标题和正文的面板只收紧内容层，避免外框再次缩进。 */
+  .notify-view-panel {
+    padding: 13px;
+  }
+
+  .panel-body:not(.panel-body-flush),
+  .app-card,
+  .external-app-card,
+  .config-form,
   .hero-card,
-  .trend-panel,
-  .topology-panel,
+  .trend-legend,
   .stat-card {
     padding-inline: 13px;
   }
 
-  .panel-head {
+  .panel > .panel-head,
+  .panel-head,
+  .trend-head {
     padding: 12px 13px 10px;
   }
 

@@ -78,6 +78,17 @@
   font-size: 12.5px;
 }
 
+/* 通栏列表没有 panel-body，加载和空状态需要自己留出边距。 */
+.panel > .loading-inline,
+.data-list > .loading-inline {
+  padding-inline: var(--cell-px);
+}
+
+.panel > .empty,
+.service-table-body > .view-empty {
+  margin: var(--space-sm) var(--cell-px) var(--space-lg);
+}
+
 /* ── 统计卡（沿用 views.css 的 .stat-strip / .stat-card） ───────── */
 .stat-card .stat-figure {
   overflow: hidden;
@@ -1620,13 +1631,15 @@ a.data-row:hover .capability-open {
 /* ── 消息通知：标签页、台账与表单 ─────────────────────────────── */
 .notify-view-panel {
   display: flex;
+  min-width: 0;
   flex-direction: column;
   gap: 14px;
+  padding: var(--space-xl);
 }
 
 .nc-stack,
 .nc-grid { display: grid; min-width: 0; gap: 14px; }
-.nc-center { padding: var(--space-xl); gap: var(--space-lg); }
+.nc-center { gap: var(--space-lg); }
 .nc-center > .nc-row > strong { font-size: 16px; }
 .nc-empty { display: flex; align-items: center; gap: 8px; color: var(--ink-muted); }
 .nc-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -1665,12 +1678,12 @@ a.data-row:hover .capability-open {
 .nc-chain-ch { --c: var(--ink-soft); display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px 0 6px; border: 1px solid color-mix(in srgb, var(--c) 45%, transparent); border-radius: 999px; background: color-mix(in srgb, var(--c) 13%, transparent); color: var(--ink); font-size: 12.5px; font-weight: 600; white-space: nowrap; cursor: pointer; transition: filter .15s ease, transform .12s ease; }
 .nc-chain-ch:not(:disabled):hover { filter: saturate(1.3) brightness(.97); transform: translateY(-1px); }
 .nc-chain-ch:disabled { cursor: not-allowed; }
-.nc-chain-ch[data-ch="app"] { --c: var(--blue); }
-.nc-chain-ch[data-ch="wecom"] { --c: var(--teal); }
-.nc-chain-ch[data-ch="wxpusher"] { --c: var(--violet); }
-.nc-chain-ch[data-ch="cmcc"] { --c: var(--amber); }
-.nc-chain-ch[data-ch="email"] { --c: var(--leaf-text); }
-.nc-chain-ch[data-ch="webhook"] { --c: var(--ink-soft); }
+.nc-chain-ch[data-ch="app"], .nc-pill[data-ch="app"] { --c: var(--blue); }
+.nc-chain-ch[data-ch="wecom"], .nc-pill[data-ch="wecom"] { --c: var(--teal); }
+.nc-chain-ch[data-ch="wxpusher"], .nc-pill[data-ch="wxpusher"] { --c: var(--violet); }
+.nc-chain-ch[data-ch="cmcc"], .nc-pill[data-ch="cmcc"] { --c: var(--amber); }
+.nc-chain-ch[data-ch="email"], .nc-pill[data-ch="email"] { --c: var(--leaf-text); }
+.nc-chain-ch[data-ch="webhook"], .nc-pill[data-ch="webhook"] { --c: var(--ink-soft); }
 .nc-chain-ch svg { color: var(--c); }
 .nc-chain-n { width: 17px; height: 17px; display: grid; place-items: center; border-radius: 50%; background: var(--c); color: #fff; font-size: 10.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .nc-chain-arrow { display: inline-grid; place-items: center; color: var(--ink-faint); font-size: 13px; }
@@ -1734,6 +1747,45 @@ a.data-row:hover .capability-open {
 
 .notify-filters .btn {
   flex: none;
+}
+
+/* 消息记录（时间线）：状态图标块 + 标题 + 渠道胶囊 + 结论标签，按天分组。
+   方案 A「通道胶囊行」：成功胶囊保持低调，失败整枚变红、停用变琥珀，异常一眼可扫。 */
+.nc-tl { padding-bottom: 6px; }
+.nc-tl-day { display: flex; align-items: center; gap: 8px; padding: 10px 20px 8px; color: var(--ink-muted); font-size: 12px; }
+.nc-tl-day:not(:first-child) { border-top: 1px solid var(--line); }
+.nc-tl-day b { color: var(--ink); font-size: 12.5px; font-weight: 680; }
+.nc-tl-count { margin-left: auto; color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+.nc-tl-row { display: grid; grid-template-columns: 34px minmax(104px, 150px) minmax(0, 1fr) auto; grid-template-areas: "tile main pills side"; align-items: center; column-gap: 14px; width: 100%; padding: 11px 20px; border-top: 1px solid var(--line); color: var(--ink); text-align: left; transition: background .15s ease; }
+.nc-tl-row:hover { background: var(--hover-bg); }
+.nc-tl-row:focus-visible { outline-offset: -2px; }
+.nc-tl-tile { grid-area: tile; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 11px; }
+.nc-tl-tile.is-ok { color: var(--leaf-text); background: var(--lime-soft); }
+.nc-tl-tile.is-danger { color: var(--red-text); background: var(--red-soft); }
+.nc-tl-tile.is-warn { color: var(--amber); background: var(--amber-soft); }
+.nc-tl-tile.is-neutral { color: var(--ink-faint); background: var(--hover-bg); }
+.nc-tl-main { grid-area: main; display: flex; min-width: 0; flex-direction: column; gap: 2px; }
+.nc-tl-main strong { overflow: hidden; font-size: 13px; font-weight: 650; letter-spacing: -.005em; text-overflow: ellipsis; white-space: nowrap; }
+.nc-tl-main small { overflow: hidden; color: var(--ink-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.nc-tl-pills { grid-area: pills; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.nc-tl-side { grid-area: side; display: inline-flex; align-items: center; gap: 10px; }
+.nc-tl-side > svg { flex: none; color: var(--ink-faint); transition: transform .2s var(--ease-premium), color .15s ease; }
+.nc-tl-row:hover .nc-tl-side > svg { color: var(--ink-soft); transform: translateX(2px); }
+.nc-tl-empty { padding: 28px 20px 30px; color: var(--ink-muted); font-size: 12.5px; text-align: center; }
+.nc-tl-foot { display: flex; justify-content: center; padding: 12px 20px 16px; border-top: 1px solid var(--line); }
+.nc-pill { --c: var(--ink-soft); display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px 0 7px; border: 1px solid var(--line-strong); border-radius: 999px; color: var(--ink); background: var(--hover-bg); font-size: 12px; line-height: 1; white-space: nowrap; }
+.nc-pill svg { flex: none; color: var(--c); }
+.nc-pill-name { color: var(--ink); font-weight: 600; }
+.nc-pill-state { color: var(--ink-muted); font-weight: 620; }
+.nc-pill.is-ok .nc-pill-state { color: var(--leaf-text); }
+.nc-pill.is-info .nc-pill-state { color: var(--blue); }
+.nc-pill.is-danger { border-color: color-mix(in srgb, var(--red) 30%, transparent); background: var(--red-soft); }
+.nc-pill.is-danger svg, .nc-pill.is-danger .nc-pill-state { color: var(--red-text); }
+.nc-pill.is-warn { border-color: color-mix(in srgb, var(--amber) 34%, transparent); background: var(--amber-soft); }
+.nc-pill.is-warn svg, .nc-pill.is-warn .nc-pill-state { color: var(--amber); }
+.nc-pill.is-mute svg { color: var(--ink-faint); }
+@media (max-width: 760px) {
+  .nc-tl-row { grid-template-columns: 34px minmax(0, 1fr) auto; grid-template-areas: "tile main side" ". pills pills"; row-gap: 8px; }
 }
 
 .status-list {

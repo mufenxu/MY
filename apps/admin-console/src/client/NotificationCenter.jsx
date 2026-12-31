@@ -1,5 +1,5 @@
-import { useCallback, useState } from 'react';
-import { Bell, CheckCircle2, ChevronRight, Mail, MessageSquare, Radio, Smartphone, Webhook, X } from 'lucide-react';
+import { Fragment, useCallback, useState } from 'react';
+import { Bell, Check, CheckCircle2, ChevronRight, Mail, MessageSquare, Minus, Radio, Smartphone, TriangleAlert, Webhook, X } from 'lucide-react';
 import { SelectControl } from './UiControls.jsx';
 import { formatDateTime } from './shared.jsx';
 import { requestJson } from './api.js';
@@ -30,6 +30,79 @@ function channelHint(c) {
 
 function bindingNeeded(c, contact) {
   return c.binding && !contact?.bindings?.[c.id] ? '未绑定' + c.binding : '';
+}
+
+/* 消息记录（时间线）：状态图标块 + 渠道胶囊 + 结论标签，按天分组。 */
+const delivered = (r) => success(r) || r.status === 'recovered';
+const toneOf = (r) => r.readAt ? 'info' : delivered(r) ? 'ok' : r.status === 'failed' ? 'danger' : ['retrying', 'disabled'].includes(r.status) ? 'warn' : 'mute';
+const stateText = (r) => label(r) || r.status;
+const toneIcons = { ok: Check, danger: X, warn: TriangleAlert, neutral: Minus };
+const clockOf = (value) => {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? '--:--' : new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(date);
+};
+const dateKeyOf = (value) => {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? 'unknown' : date.getFullYear() + '-' + (date.getMonth() + 1) + '-' + date.getDate();
+};
+function dayHeading(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return { title: '未知日期', sub: '' };
+  const now = new Date();
+  const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  const week = '周' + '日一二三四五六'[date.getDay()];
+  const sub = (date.getMonth() + 1) + ' 月 ' + date.getDate() + ' 日 · ' + week;
+  if (sameDay(date, now)) return { title: '今天', sub };
+  if (sameDay(date, yesterday)) return { title: '昨天', sub };
+  return { title: (date.getMonth() + 1) + ' 月 ' + date.getDate() + ' 日', sub: date.getFullYear() === now.getFullYear() ? week : date.getFullYear() + ' 年 · ' + week };
+}
+function recordSummary(row) {
+  const total = row.results.length;
+  const good = row.results.filter(delivered).length;
+  const failed = row.results.filter((r) => r.status === 'failed').length;
+  const retrying = row.results.filter((r) => r.status === 'retrying').length;
+  const others = row.results.filter((r) => !delivered(r) && !['failed', 'retrying'].includes(r.status));
+  if (!total) return { tone: 'neutral', label: '规则停发' };
+  if (failed) return { tone: 'danger', label: good ? failed + ' 个渠道失败' : '投递失败' };
+  if (retrying) return { tone: 'warn', label: '等待重试' };
+  if (others.length) return { tone: 'warn', label: good ? '部分未送达' : others.every((r) => r.status === 'disabled') ? '渠道停用' : '未送达' };
+  return { tone: 'ok', label: good + '/' + total + ' 已受理' };
+}
+
+function ResultPill({ item }) {
+  const Icon = icons[item.channel] || Webhook;
+  return <span className={'nc-pill is-' + toneOf(item)} data-ch={item.channel}>
+    <Icon size={13} />
+    <span className="nc-pill-name">{names[item.channel] || item.channel}</span>
+    <span className="nc-pill-state">{stateText(item)}</span>
+  </span>;
+}
+
+function Timeline({ records, catalog, inspect }) {
+  const groups = [];
+  for (const row of records) {
+    const key = dateKeyOf(row.createdAt);
+    const current = groups[groups.length - 1];
+    if (current?.key === key) current.items.push(row);
+    else groups.push({ key, ...dayHeading(row.createdAt), items: [row] });
+  }
+  return <div className="nc-tl">{groups.map((group) => <Fragment key={group.key}>
+    <div className="nc-tl-day"><b>{group.title}</b>{group.sub && <span>{group.sub}</span>}<span className="nc-tl-count">{group.items.length} 条</span></div>
+    {group.items.map((row) => {
+      const summary = recordSummary(row);
+      const Icon = toneIcons[summary.tone];
+      return <button type="button" className="nc-tl-row" key={row.id} onClick={() => inspect(row)}>
+        <span className={'nc-tl-tile is-' + summary.tone}><Icon size={17} strokeWidth={2.3} /></span>
+        <span className="nc-tl-main"><strong>{row.title}</strong><small>{catalog?.[row.category]?.[1] || row.category} · {clockOf(row.createdAt)}</small></span>
+        <span className="nc-tl-pills">{row.results.map((item, index) => <ResultPill key={index} item={item} />)}</span>
+        <span className="nc-tl-side"><span className={'tag tone-' + summary.tone}><i className="tag-dot" />{summary.label}</span><ChevronRight size={15} /></span>
+      </button>;
+    })}
+  </Fragment>)}
+    {!records.length && <div className="nc-tl-empty">没有匹配的消息</div>}
+  </div>;
 }
 
 function Overview({ data, go, inspect }) {
@@ -352,11 +425,9 @@ export default function NotificationCenter({ tab, go, data, reload, admin, templ
       <input placeholder="搜索标题、来源、账号" aria-label="搜索消息" value={query} onChange={(e) => setQuery(e.target.value)} />
       <button className="btn btn-secondary btn-sm" onClick={() => setStatus(status ? '' : 'failed')}>{status ? '显示全部' : '仅看异常'}</button>
       <button className="btn btn-secondary btn-sm" onClick={() => go('records')}>渠道原始台账</button></div><small>最近 500 条 · 匹配 {records.length} 条</small></div>
-      <div className="panel-body nc-stack">{records.slice(0, limit).map((r) => <button className="nc-row nc-link" key={r.id} onClick={() => inspect(r)}>
-        <span className="cell-stack"><strong>{r.title}</strong><small>{data.catalog[r.category]?.[1] || r.category} · {formatDateTime(r.createdAt)}</small></span>
-        <span className="cell-stack"><span>{r.results.filter(success).length} / {r.results.length} 已受理</span><small>{r.results.slice(0, 3).map((i) => names[i.channel] + ' ' + label(i)).join(' · ') || '规则停发'}</small></span><ChevronRight size={15} /></button>)}
-        {!records.length && <small>没有匹配的消息</small>}{records.length > limit && <button className="btn btn-secondary" onClick={() => setLimit(limit + 25)}>加载更多</button>}
-      </div></section>}
+      <Timeline records={records.slice(0, limit)} catalog={data.catalog} inspect={inspect} />
+      {records.length > limit && <div className="nc-tl-foot"><button className="btn btn-secondary" onClick={() => setLimit(limit + 25)}>加载更多</button></div>}
+    </section>}
     {editor && <Editor key={editor.kind} editor={editor} edit={edit} preferences={preferences} close={() => editor.previous ? edit(editor.previous) : setEditor(null)} data={data} save={save} admin={admin} templates={templates} busy={busy} error={error} devices={devices} />}
   </div>;
 }
