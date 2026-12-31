@@ -13,6 +13,11 @@ import java.net.URI
 import java.time.YearMonth
 
 class CampusRepository internal constructor(private val http: PlatformHttpClient) {
+    suspend fun reportLowBalance(balance: Double, threshold: Double): Boolean = withContext(Dispatchers.IO) {
+        val body = JSONObject().put("balance", balance).put("threshold", threshold)
+        http.execute("/api/app/energy-alert", "POST", body).json.optBoolean("managed")
+    }
+
     suspend fun energyReport(month: String): JSONObject = withContext(Dispatchers.IO) {
         http.withRequestMetadata(allowCache = false) {
             campusData("$CAMPUS_ENERGY_SUMMARY_PATH?time=${YearMonth.parse(month)}")

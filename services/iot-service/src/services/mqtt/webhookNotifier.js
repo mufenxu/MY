@@ -1,3 +1,4 @@
+const { issueServiceRequest } = require('@my-platform/platform-auth');
 const http = require('http');
 const https = require('https');
 
@@ -47,12 +48,28 @@ function postJson(webhookUrl, payload, timeout = 5000) {
   });
 }
 
-async function sendDevicePresenceWebhook(config, type, device) {
-  if (!config.api.webhookEnabled || !config.api.webhookUrl) {
-    return;
+async function sendCenterEvent(category, title, content, eventId) {
+  const { NOTIFICATION_SERVICE_URL: origin, NOTIFY_API_KEY: secret } = process.env;
+  if (!origin || !secret) return false;
+  const body = JSON.stringify({ category, title, eventId, msg_type: 'text', data: { content } });
+  const pathname = '/notify';
+  try {
+    const response = await fetch(new URL(pathname, origin), {
+      method: 'POST', body, signal: AbortSignal.timeout(8000), redirect: 'error',
+      headers: { 'Content-Type': 'application/json', ...issueServiceRequest({ caller: 'iot-service', secret, method: 'POST', pathname, body }) },
+    });
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    return (await response.json()).managed === true;
+  } catch {
+    console.warn('物联网通知提交失败。');
+    return false;
   }
+}
 
+async function sendDevicePresenceWebhook(config, type, device) {
   const payload = createDevicePresencePayload(type, device, config.api.deviceOnlineThreshold);
+  if (await sendCenterEvent('iot.' + type, payload.title, payload.message, [type, device.id, payload.timestamp].join('-'))) return;
+  if (!config.api.webhookEnabled || !config.api.webhookUrl) return;
 
   try {
     await postJson(config.api.webhookUrl, payload);
@@ -64,5 +81,6 @@ async function sendDevicePresenceWebhook(config, type, device) {
 module.exports = {
   createDevicePresencePayload,
   postJson,
+  sendCenterEvent,
   sendDevicePresenceWebhook
 };

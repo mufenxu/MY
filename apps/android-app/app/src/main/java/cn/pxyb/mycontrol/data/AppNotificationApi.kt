@@ -61,9 +61,9 @@ internal fun JSONObject.toAppNotificationPreference(): AppNotificationPreference
     val quietHours = optJSONObject("quietHours") ?: JSONObject()
     return AppNotificationPreference(
         enabled = optBoolean("enabled", true),
-        quietHoursEnabled = quietHours.optBoolean("enabled"),
-        quietStartHour = quietHours.optInt("startHour", 22),
-        quietEndHour = quietHours.optInt("endHour", 7),
+        quietHoursEnabled = quietHours.optBoolean("enabled") || quietHours.optString("start").isNotBlank(),
+        quietStartHour = quietHours.optString("start").substringBefore(':').toIntOrNull() ?: quietHours.optInt("startHour", 22),
+        quietEndHour = quietHours.optString("end").substringBefore(':').toIntOrNull() ?: quietHours.optInt("endHour", 7),
         timezoneOffsetMinutes = optInt("timezoneOffsetMinutes", 480),
     )
 }

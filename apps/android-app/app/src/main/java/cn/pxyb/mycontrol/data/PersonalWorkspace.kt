@@ -131,6 +131,7 @@ class PersonalWorkspaceStore(context: Context) {
 
     fun readAlertPreferences(): AlertPreferences = synchronized(storeLock) {
         AlertPreferences(
+            remoteEnabled = scopedKey(KEY_REMOTE_ENABLED)?.let { preferences.getBoolean(it, true) } ?: true,
             quietHoursEnabled = scopedKey(KEY_QUIET_ENABLED)?.let { preferences.getBoolean(it, false) } ?: false,
             quietStartHour = scopedKey(KEY_QUIET_START)?.let { preferences.getInt(it, 22) }?.coerceIn(0, 23) ?: 22,
             quietEndHour = scopedKey(KEY_QUIET_END)?.let { preferences.getInt(it, 7) }?.coerceIn(0, 23) ?: 7,
@@ -153,6 +154,7 @@ class PersonalWorkspaceStore(context: Context) {
     fun writeAlertPreferences(value: AlertPreferences) = synchronized(storeLock) {
         val scope = accountScope ?: return@synchronized
         preferences.edit()
+            .putBoolean("account_${scope}_$KEY_REMOTE_ENABLED", value.remoteEnabled)
             .putBoolean("account_${scope}_$KEY_QUIET_ENABLED", value.quietHoursEnabled)
             .putInt("account_${scope}_$KEY_QUIET_START", value.quietStartHour.coerceIn(0, 23))
             .putInt("account_${scope}_$KEY_QUIET_END", value.quietEndHour.coerceIn(0, 23))
@@ -264,6 +266,7 @@ class PersonalWorkspaceStore(context: Context) {
         const val KEY_TODOS = "todos"
         const val KEY_TODO_QUEUE = "todo_queue"
         const val KEY_ALERTS = "alerts"
+        const val KEY_REMOTE_ENABLED = "remote_enabled"
         const val KEY_QUIET_ENABLED = "quiet_enabled"
         const val KEY_QUIET_START = "quiet_start"
         const val KEY_QUIET_END = "quiet_end"

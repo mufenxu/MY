@@ -597,6 +597,7 @@ data class AlertPreferences(
     val campusAlerts: Boolean = true,
     val backupAlerts: Boolean = true,
     val courseReminderMinutes: Int = COURSE_REMINDER_DEFAULT_MINUTES,
+    val remoteEnabled: Boolean = true,
 )
 
 @Immutable

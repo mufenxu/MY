@@ -12,6 +12,7 @@ export function SelectControl({
   onChange,
   ariaLabel,
   disabled = false,
+  portalContainer,
   className = '',
 }) {
   const [open, setOpen] = useState(false);
@@ -164,7 +165,7 @@ export function SelectControl({
         );
       })}
     </div>,
-    document.body,
+    portalContainer || document.body,
   );
 
   return (

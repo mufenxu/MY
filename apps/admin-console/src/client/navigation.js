@@ -44,7 +44,7 @@ export const NAV_GROUPS = Object.freeze([
     label: '工具',
     defaultView: 'notification',
     views: [
-      { id: 'notification', label: '消息通知' },
+      { id: 'notification', label: '通知中心' },
       { id: 'automation', label: '自动任务' },
     ],
   },

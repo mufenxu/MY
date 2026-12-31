@@ -1,3 +1,4 @@
+const { sendCenterEvent } = require('./mqtt/webhookNotifier');
 const crypto = require('crypto');
 const { EventEmitter } = require('events');
 
@@ -339,6 +340,8 @@ class AutomationEngine extends EventEmitter {
     if (failures === run.results.length) run.state = 'failed';
     else if (failures > 0) run.state = 'partially_queued';
     await this.db.saveAutomationRun(run);
+    if (failures > 0) void sendCenterEvent('iot.failure', '设备自动化执行失败',
+      run.source_name + ' 有 ' + failures + ' 项指令未成功下发。', run.id);
     this.emit('run', run);
     return run;
   }

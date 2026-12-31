@@ -60,6 +60,10 @@ class OperationalSyncWorker(
                 sessionStore.withRequestSession(session) { }
                 // 通知先独立同步，校园等服务暂不可用时仍可投递平台消息。
                 optionalSync { flushNotificationMutations(api, personalStore) }
+                if (inputData.getBoolean("refresh_push", false)) {
+                    optionalSync { registerPushDevice(applicationContext, api) }
+                }
+                val remotePreference = optionalSync { api.notifications.preference() }
                 val remoteNotifications = optionalSync { api.notifications.listAll() }
                 if (remoteNotifications != null) {
                     val currentById = sessionStore.withRequestSession(session) {
@@ -76,11 +80,18 @@ class OperationalSyncWorker(
                     sessionStore.withRequestSession(session) {
                         val mergedAlerts = mergeRemoteAlerts(personalStore.readAlerts(), remoteNotifications)
                         personalStore.writeAlerts(mergedAlerts)
+                        remotePreference?.let {
+                            personalStore.writeAlertPreferences(personalStore.readAlertPreferences().copy(
+                                remoteEnabled = it.enabled, quietHoursEnabled = it.quietHoursEnabled,
+                                quietStartHour = it.quietStartHour, quietEndHour = it.quietEndHour,
+                            ))
+                        }
                         alertNotifier.evaluateRemote(mergedAlerts)
                     }
                 }
 
                 // 提醒、待办和课程保持 15 分钟同步；概要、设备和安全巡检每小时更新。
+                if (inputData.getBoolean("push_only", false)) return@withRequestMetadata syncResult()
                 val incidents = optionalSync { api.operations.incidents() }
                 val tasks = optionalSync { api.operations.tasks().tasks }
                 val syncedTodo = optionalSync { TodoRepository(applicationContext, api, sessionStore).sync(refresh = true).snapshot }
@@ -101,10 +112,10 @@ class OperationalSyncWorker(
                 if (energySettings.read().optBoolean("enabled")) {
                     val month = java.time.YearMonth.now().toString()
                     val energy = optionalSync { api.campus.energyReport(month) }
-                    if (energy != null) sessionStore.withRequestSession(session) {
-                        energySettings.record(energy, month)
+                    if (energy != null) {
+                        sessionStore.withRequestSession(session) { energySettings.record(energy, month) }
                         energySettings.notifyLowBalance(applicationContext, accountUsername,
-                            energy.optJSONObject("wallet")?.optJSONObject("account")?.optString("remainingSum")?.let { cn.pxyb.mycontrol.ui.feature.campus.energy.energyNumber(it) })
+                            energy.optJSONObject("wallet")?.optJSONObject("account")?.optString("remainingSum")?.let { cn.pxyb.mycontrol.ui.feature.campus.energy.energyNumber(it) }, api.campus)
                     }
                 }
                 val overview = optionalSync { api.operations.overview() }
@@ -217,14 +228,14 @@ object OperationalSyncScheduler {
         )
     }
 
-    fun runNow(context: Context) {
+    fun runNow(context: Context, pushOnly: Boolean = false, refreshPush: Boolean = false) {
         val request = OneTimeWorkRequestBuilder<OperationalSyncWorker>()
-            .setInputData(androidx.work.workDataOf("force_full" to true))
+            .setInputData(androidx.work.workDataOf("force_full" to !pushOnly, "push_only" to pushOnly, "refresh_push" to refreshPush))
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 2, TimeUnit.MINUTES)
             .build()
         WorkManager.getInstance(context).enqueueUniqueWork(
-            "$WORK_NAME-now",
+            if (refreshPush) "$WORK_NAME-token" else if (pushOnly) "$WORK_NAME-push" else "$WORK_NAME-now",
             ExistingWorkPolicy.REPLACE,
             request,
         )

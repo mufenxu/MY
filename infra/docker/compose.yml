@@ -303,7 +303,7 @@ services:
       NOTIFY_API_KEY: ${NOTIFY_API_KEY:?Set NOTIFY_API_KEY}
       NOTIFY_MANAGEMENT_API_KEY: ${NOTIFY_MANAGEMENT_API_KEY:-}
       PLATFORM_INTERNAL_AUTH_PUBLIC_KEY: ${PLATFORM_INTERNAL_AUTH_PUBLIC_KEY:?Set PLATFORM_INTERNAL_AUTH_PUBLIC_KEY}
-      NOTIFY_INTERNAL_CALLERS: ${NOTIFY_INTERNAL_CALLERS:-platform-api,core-api,campus-service}
+      NOTIFY_INTERNAL_CALLERS: ${NOTIFY_INTERNAL_CALLERS:-platform-api,core-api,campus-service,iot-service}
       NOTIFY_MANAGEMENT_CALLERS: ${NOTIFY_MANAGEMENT_CALLERS:-admin-console}
       NOTIFICATION_MONGODB_URI: mongodb://${MONGO_NOTIFICATION_USERNAME:-notification_app}:${MONGO_NOTIFICATION_PASSWORD}@mongodb:27017/notification_app?authSource=notification_app&replicaSet=rs0
       NOTIFICATION_MONGODB_DATABASE: notification_app
@@ -455,6 +455,8 @@ services:
     environment:
       NODE_ENV: production
       TZ: ${TZ:-Asia/Shanghai}
+      NOTIFICATION_SERVICE_URL: http://notification-service:3000
+      NOTIFY_API_KEY: ${NOTIFY_API_KEY:?Set NOTIFY_API_KEY}
       IOT_PORT: 22102
       IOT_TRUST_PROXY: "1"
       IOT_MONGODB_URI: mongodb://${MONGO_IOT_USERNAME:-iot_app}:${MONGO_IOT_PASSWORD}@mongodb:27017/iot_app?authSource=iot_app&replicaSet=rs0

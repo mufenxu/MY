@@ -88,6 +88,7 @@ function sendAppNotification(payload, options) {
 module.exports = {
     getNotificationApiKey,
     getNotificationServiceUrl,
+    getResourceReminder: (options) => postSignedNotification('/internal/resource-reminder', {}, options),
     isTransientNotificationError,
     sendAppNotification,
     sendNotification,

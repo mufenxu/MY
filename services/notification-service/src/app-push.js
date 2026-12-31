@@ -1,7 +1,9 @@
+const { nextAllowedTime } = require('./notification-orchestrator');
+
 function createAppPushDispatcher({ providers = {} } = {}) {
   const providerMap = { ...providers };
 
-  async function dispatch({ store, notification, recipients, now = new Date() }) {
+  async function dispatch({ store, notification, recipients, urgent = false, now = new Date() }) {
     const results = [];
     if (!store || typeof store.listAppDeliveryDevices !== 'function') {
       return { attempted: 0, sent: 0, deferred: 0, failed: 0, suppressed: 0, results };
@@ -10,7 +12,7 @@ function createAppPushDispatcher({ providers = {} } = {}) {
       const preference = typeof store.getRecipientPreference === 'function'
         ? await store.getRecipientPreference(recipientId)
         : null;
-      if (isPushSuppressed(preference, now)) {
+      if (preference?.enabled === false || (!urgent && isPushSuppressed(preference, now))) {
         results.push({ recipientId, status: 'suppressed' });
         continue;
       }
@@ -57,15 +59,7 @@ function createAppPushDispatcher({ providers = {} } = {}) {
 function isPushSuppressed(preference, now = new Date()) {
   if (!preference) return false;
   if (preference.enabled === false) return true;
-  const quiet = preference.quietHours;
-  if (!quiet?.enabled) return false;
-  const offsetMinutes = Math.min(Math.max(Number(preference.timezoneOffsetMinutes) || 0, -840), 840);
-  const localHour = new Date(now.getTime() + offsetMinutes * 60_000).getUTCHours();
-  const start = Number(quiet.startHour);
-  const end = Number(quiet.endHour);
-  if (!Number.isInteger(start) || !Number.isInteger(end)) return false;
-  if (start === end) return true;
-  return start < end ? localHour >= start && localHour < end : localHour >= start || localHour < end;
+  return nextAllowedTime(now, preference) > now;
 }
 
 module.exports = { createAppPushDispatcher, isPushSuppressed };

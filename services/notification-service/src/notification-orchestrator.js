@@ -101,6 +101,8 @@ function createNotificationOrchestrator({
   store,
   deliver,
   deliverApp,
+  retryChannel,
+  deliverManual,
   now = () => new Date(),
   concurrency = 4,
   leaseMs = 120000,
@@ -162,7 +164,8 @@ function createNotificationOrchestrator({
     const recipients = [...input.audience.users].sort();
     // 单收件人时与企微通道保持一致：落在安静时段内的通知顺延到时段结束，而不是丢掉；
     // 多人广播保持立即入箱，由 App 推送分发器按收件人各自静音。
-    const preference = recipients.length === 1 ? await store.getRecipientPreference(recipients[0]) : null;
+    const rule = !apiClient && store.center ? (await store.center.settings()).rules[input.category] : null;
+    const preference = recipients.length === 1 && !rule?.urgent && !rule?.target ? await store.getRecipientPreference(recipients[0]) : null;
     const scheduledAt = nextAllowedTime(requestedAt > now() ? requestedAt : now(), preference);
     return store.createNotificationJob({
       caller,
@@ -203,9 +206,10 @@ function createNotificationOrchestrator({
 
     try {
       try {
-        const delivery = job.deliveryKind === 'app' ? deliverApp : deliver;
+        const delivery = { center: retryChannel, manual: deliverManual, app: deliverApp }[job.deliveryKind] || deliver;
         if (typeof delivery !== 'function') throw new Error(`Notification delivery handler is unavailable for ${job.deliveryKind || 'wecom'} jobs.`);
         const outcome = await delivery(job.payload, {
+          job: true, moreAttempts: job.attempts < job.maxAttempts,
           caller: job.caller || 'notification-orchestrator',
           actor: job.actor,
           requestId: job.requestId || `notification-job-${job.id}`,
@@ -216,14 +220,14 @@ function createNotificationOrchestrator({
           } : null,
         });
         return await store.updateNotificationJob(job.id, {
-          status: 'sent',
-          sentAt: now(),
-          deliveryId: outcome.delivery?.id || outcome.wecomDeliveryId || outcome.notificationId || null,
+          status: outcome.delivered === false ? 'suppressed' : 'sent',
+          sentAt: outcome.delivered === false ? null : now(),
+          deliveryId: outcome.delivery?.id || outcome.wecomDeliveryId || outcome.notificationId || outcome.recordId || null,
           lastError: '',
         }, { leaseId: job.leaseId });
       } catch (error) {
-        const exhausted = Number(job.attempts) >= Number(job.maxAttempts || 4);
-        const delaySeconds = Math.min(3600, 30 * (2 ** Math.max(0, Number(job.attempts) - 1)));
+        const exhausted = error.exhausted === true || Number(job.attempts) >= Number(job.maxAttempts || 4);
+        const delaySeconds = Math.min(3600, (job.payload.interval || error.interval || 30) * (2 ** Math.max(0, Number(job.attempts) - 1)));
         return await store.updateNotificationJob(job.id, {
           status: exhausted ? 'failed' : 'retrying',
           scheduledAt: exhausted ? job.scheduledAt : new Date(now().getTime() + delaySeconds * 1000),
@@ -274,7 +278,18 @@ function createNotificationOrchestrator({
     whenIdle: () => activeRun || Promise.resolve(),
     getQueueOverview: () => store.getNotificationQueueOverview(),
     listJobs: (filters) => store.listNotificationJobs(filters),
-    cancelJob: (id) => store.cancelNotificationJob(id),
+    async cancelJob(id) {
+      const job = await store.cancelNotificationJob(id);
+      if (job?.centerId) await store.center.run(job.centerId, null, async (record, persist) => {
+        const item = record.results[job.centerIndex];
+        if (item?.jobId === id && item.status === 'retrying') {
+          item.status = 'cancelled';
+          record.history.push({ index: job.centerIndex, at: new Date().toISOString(), status: 'cancelled' });
+          await persist();
+        }
+      });
+      return job;
+    },
     listTemplates: () => store.listTemplates(),
     saveTemplate: (input) => store.saveTemplate(notificationTemplateSchema.parse(input)),
     deleteTemplate: (key) => store.deleteTemplate(templateKey.parse(key)),

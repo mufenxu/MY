@@ -68,12 +68,21 @@ class EnergyStore(context: Context, username: String) {
         codec.write(key, root.toString())
         readings
     }
-    fun notifyLowBalance(context: Context, username: String, balance: Double?) = synchronized(energyLock) {
+    suspend fun notifyLowBalance(context: Context, username: String, balance: Double?, campus: CampusRepository) {
         val root = read()
-        if (!root.optBoolean("enabled") || balance == null) return@synchronized
+        if (!root.optBoolean("enabled") || balance == null) return
         val threshold = root.optDouble("threshold", 20.0)
         val date = LocalDate.now().toString()
-        if (balance >= threshold || root.optString("lastNotice") == date) return@synchronized
+        if (balance >= threshold || root.optString("lastNotice") == date) return
+        val managed = try {
+            campus.reportLowBalance(balance, threshold)
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            throw cancel
+        } catch (_: Exception) { false }
+        if (managed) {
+            synchronized(energyLock) { codec.write(key, read().put("lastNotice", date).toString()) }
+            return
+        }
         val alert = AppAlertRecord("energy:$date", "campus", "energy", "宿舍电费余额偏低", "当前余额 %.2f 元，低于您设置的 %.2f 元。".format(balance, threshold), System.currentTimeMillis())
         PersonalWorkspaceStore(context).apply { setAccount(username); appendAlerts(listOf(alert)) }
         if (AlertNotifier(context).apply { setAccount(username) }.notifyRecord(alert)) {
@@ -100,7 +109,7 @@ class EnergyStateHolder(parent: CoroutineScope, private val context: Context, pr
             val history = store.record(report, month)
             val settings = store.read()
             val balance = report.optJSONObject("wallet")?.optJSONObject("account")?.optString("remainingSum")?.let(::energyNumber)
-            store.notifyLowBalance(context, username, balance)
+            store.notifyLowBalance(context, username, balance, campus)
             EnergyUiState(month = month, balance = balance, rows = energyBillRows(report.optJSONArray("bill")), history = history,
                 enabled = settings.optBoolean("enabled"), threshold = settings.optDouble("threshold", 20.0), loaded = true)
         }

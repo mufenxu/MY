@@ -64,12 +64,13 @@ export function createOperationsNotifier({
 } = {}) {
   const configured = Boolean(enabled && serviceUrl && apiKey);
 
-  async function sendText(content, duplicateCheckInterval = 1800) {
+  async function sendText(category, content, duplicateCheckInterval = 1800, eventId) {
     if (!configured) return { delivered: false, reason: 'not_configured' };
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const body = JSON.stringify({
+        category, eventId,
         msg_type: 'text',
         data: { content },
         enable_duplicate_check: 1,
@@ -93,6 +94,11 @@ export function createOperationsNotifier({
         body,
       });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      if (response.json) {
+        const outcome = await response.json();
+        if (outcome.managed) return { delivered: outcome.delivered, reason: outcome.delivered ? undefined : 'not_delivered' };
+        if (outcome.wecom !== 'sent' || outcome.errcode !== 0) return { delivered: false, reason: outcome.wecom === 'disabled' ? 'disabled' : 'request_failed' };
+      }
       return { delivered: true };
     } catch (error) {
       return {
@@ -121,13 +127,16 @@ export function createOperationsNotifier({
       }
     },
     async sendIncident(incident, transition) {
-      return sendText(incidentMessage(incident, transition, publicOrigin));
+      return sendText(incident.source === 'backup' ? 'ops.backup' : 'ops.incident', incidentMessage(incident, transition, publicOrigin));
+    },
+    async sendBackupFailure(job) {
+      return sendText('ops.backup', '备份任务失败，请在备份中心检查执行记录。', 1800, 'backup-' + job.id);
     },
     async sendRelease(event) {
-      return sendText(releaseMessage(event, publicOrigin), 300);
+      return sendText('ops.release', releaseMessage(event, publicOrigin), 300);
     },
     async sendSecurityAlert(event) {
-      return sendText(securityMessage(event, publicOrigin), 300);
+      return sendText('ops.security', securityMessage(event, publicOrigin), 300);
     },
   };
 }

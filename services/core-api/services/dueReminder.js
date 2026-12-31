@@ -21,7 +21,7 @@ const {
 const ResourceConfig = require('../models/ResourceConfig');
 const NotifyConfig = require('../models/NotifyConfig');
 const User = require('../models/User');
-const { getNotificationApiKey, sendAppNotification } = require('./notificationClient');
+const { getNotificationApiKey, getResourceReminder, sendAppNotification } = require('./notificationClient');
 const logger = require('../utils/logger');
 
 function buildTransport(cfg) {
@@ -458,17 +458,22 @@ async function checkAndNotify(force = false) {
                 'domains.renewPeriod': 1
             })
             .lean();
+        const policy = appEnabled ? await getResourceReminder({ apiKey: cfg.qywxApiKey, maxAttempts: 1 })
+            .then((response) => response.data).catch(() => null) : null;
         const defaultAdvanceDays = parseAdvanceDays(cfg.advanceDays, 7);
+        const dueForReminder = (item) => !force && policy?.days?.length
+            ? Boolean(item.expiresAt) && policy.days.includes(dayjs(item.expiresAt).diff(dayjs().startOf('day'), 'day'))
+            : isDue(item.expiresAt, parseAdvanceDays(item.advanceNoticeDays, defaultAdvanceDays));
         const dueByOwner = new Map();
         allResources.forEach((resource) => {
             const resourceOwnerId = String(resource.ownerId || '').trim();
             if (!resourceOwnerId) return;
             const dueServers = (Array.isArray(resource.servers) ? resource.servers : [])
                 .map(safeReminderItem)
-                .filter((item) => isDue(item.expiresAt, parseAdvanceDays(item.advanceNoticeDays, defaultAdvanceDays)));
+                .filter(dueForReminder);
             const dueDomains = (Array.isArray(resource.domains) ? resource.domains : [])
                 .map(safeReminderItem)
-                .filter((item) => isDue(item.expiresAt, parseAdvanceDays(item.advanceNoticeDays, defaultAdvanceDays)));
+                .filter(dueForReminder);
             if (dueServers.length || dueDomains.length) {
                 dueByOwner.set(resourceOwnerId, { servers: dueServers, domains: dueDomains });
             }
@@ -555,10 +560,13 @@ async function checkAndNotify(force = false) {
                         }),
                         { apiKey: cfg.qywxApiKey },
                     );
+                    if (response.data?.managed && resourceOwnerId === deliveryOwnerId) {
+                        result.channels.email = { status: response.data.channels.email, success: response.data.channels.email === 'accepted' };
+                    }
                     const delivery = normalizeAppDeliveryResponse(recipientId, response.data);
                     deliveries.push(delivery);
                     sent += delivery.inboxAccepted ? 1 : 0;
-                    result.sent = result.sent || delivery.inboxAccepted;
+                    result.sent = result.sent || delivery.inboxAccepted || Boolean(response.data?.delivered);
                     Object.keys(push).forEach((key) => { push[key] += delivery.push[key]; });
                     if (includeWecom) {
                         const wecomStatus = delivery.wecomStatus;
@@ -570,7 +578,7 @@ async function checkAndNotify(force = false) {
                 } catch (error) {
                     failed += 1;
                     logger.error(`发送资源 App 通知失败 (owner=${resourceOwnerId}): ${error.message || error}`);
-                    if (includeWecom) {
+                    if (includeWecom && !policy?.managed) {
                         try {
                             const resp = await dispatchWecom(cfg, buildWecomText(group.servers, group.domains));
                             const ok = isWecomResponseOk(resp);
@@ -597,7 +605,7 @@ async function checkAndNotify(force = false) {
         const configuredOwnerDue = dueByOwner.get(deliveryOwnerId) || { servers: [], domains: [] };
 
         // 发送邮件通知
-        if (emailEnabled && configuredOwnerDue.servers.length + configuredOwnerDue.domains.length > 0) {
+        if (emailEnabled && policy?.emailEnabled !== false && !policy?.managed && !result.channels.email && configuredOwnerDue.servers.length + configuredOwnerDue.domains.length > 0) {
             try {
                 const transporter = buildTransport(cfg);
                 const to = (cfg.toList || '')

@@ -1164,7 +1164,7 @@ export function createBackgroundSchedulers({
                 wecomId: String(preference?.recipient_id || "").trim()
               });
               if (!payload) continue;
-              await enqueueCampusNotification(payload, { requestId: `library-seat-reminder-${randomUUID()}` });
+              await sendCampusNotification(payload, { requestId: `library-seat-reminder-${randomUUID()}` });
               sent.set(key, {
                 key,
                 expiresAt: new Date(Date.now() + LIBRARY_SEAT_REMINDER_STATE_MS).toISOString()

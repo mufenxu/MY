@@ -22,7 +22,7 @@ function pickAppDeepLink(actions) {
 }
 
 /**
- * WxPusher 推送客户端（自用：只投递给配置里写死的 UID 列表）。
+ * WxPusher 推送客户端（优先使用接收人绑定）。
  *
  * 接口返回 code 1000 只代表「已受理发送任务」，没有可靠的送达回执，
  * 不能当成消息已经到手机的证据。
@@ -38,10 +38,10 @@ function createWxPusherClient({
   const token = String(appToken || '').trim();
   const targets = [...new Set((Array.isArray(uids) ? uids : []).map((uid) => String(uid || '').trim()).filter(Boolean))];
   const base = String(apiBase || DEFAULT_API_BASE).trim().replace(/\/+$/, '');
-  const enabled = Boolean(token) && targets.length > 0;
+  const enabled = Boolean(token);
 
-  async function send({ title = '', summary = '', content = null, actions = [] } = {}) {
-    if (!enabled) throw createWxPusherError('WxPusher 通道未配置', 'WXPUSHER_NOT_CONFIGURED', 503);
+  async function send({ title = '', summary = '', content = null, actions = [], uid = '' } = {}) {
+    if (!enabled || (!uid && !targets.length)) throw createWxPusherError('WxPusher 通道未配置', 'WXPUSHER_NOT_CONFIGURED', 503);
     if (typeof fetchImpl !== 'function') throw createWxPusherError('当前运行环境没有可用的 fetch', 'WXPUSHER_FETCH_UNAVAILABLE', 500);
 
     const text = (content ? contentToText(content, MAX_CONTENT_LENGTH) : String(title || '')).trim();
@@ -51,7 +51,7 @@ function createWxPusherClient({
       appToken: token,
       content: text,
       contentType: 1,
-      uids: targets,
+      uids: uid ? [uid] : targets,
     };
     const summaryText = String(summary || '').trim().slice(0, MAX_SUMMARY_LENGTH);
     if (summaryText) payload.summary = summaryText;

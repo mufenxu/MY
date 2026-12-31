@@ -1,3 +1,4 @@
+const { createCenterStore } = require('./center-store');
 const crypto = require('crypto');
 const { MongoClient } = require('mongodb');
 const { createPayloadProtector } = require('./history-crypto');
@@ -78,6 +79,7 @@ function createMemoryNotificationStore({ encryptionKey, retentionDays = 30, now 
   }
 
   return {
+    center: createCenterStore({ protector, retentionDays, appRecipients }),
     async createAppNotification(input) {
       prune();
       const timestamp = now();
@@ -857,17 +859,17 @@ async function createMongoNotificationStore({
     );
   }
 
+  const center = createCenterStore({ db, protector, retentionDays, appRecipients });
+  await center.initialize();
   return {
+    center,
     async createAppNotification(input) {
       const timestamp = new Date();
       const dedupeScopeKey = appDedupeScopeKey(input.caller, input.idempotencyKey, input.recipients);
-      const notification = {
-        id: crypto.randomUUID(),
-        caller: input.caller,
-        dedupeScopeKey,
-        category: input.message.category,
-        priority: input.message.priority,
-        createdAt: timestamp,
+      let deduplicated = false;
+      let notification = {
+        id: crypto.randomUUID(), caller: input.caller, dedupeScopeKey,
+        category: input.message.category, priority: input.message.priority, createdAt: timestamp,
         expiresAt: input.message.expiresAt || new Date(timestamp.getTime() + retentionDays * 86400000),
         encryptedPayload: protector.encrypt(input.message),
       };
@@ -876,8 +878,9 @@ async function createMongoNotificationStore({
       } catch (error) {
         if (Number(error?.code) !== 11000) throw error;
         const duplicate = await appMessages.findOne({ dedupeScopeKey }, { projection: { _id: 0 } });
-        if (duplicate) return { notification: serializeDocument(duplicate), deduplicated: true };
-        throw error;
+        if (!duplicate) throw error;
+        notification = duplicate;
+        deduplicated = true;
       }
       const recipients = [...new Set(input.recipients)].map((recipientId) => ({
         id: crypto.randomUUID(),
@@ -890,8 +893,12 @@ async function createMongoNotificationStore({
         snoozedUntil: null,
         expiresAt: notification.expiresAt,
       }));
-      if (recipients.length) await appRecipients.insertMany(recipients, { ordered: false });
-      return { notification: serializeDocument(notification), deduplicated: false };
+      // 失败后重放只补齐缺失的收件人，不重置已读和归档状态。
+      if (recipients.length) await appRecipients.bulkWrite(recipients.map((row) => ({ updateOne: {
+        filter: { recipientId: row.recipientId, messageId: row.messageId },
+        update: { $setOnInsert: { ...row, createdAt: notification.createdAt } }, upsert: true,
+      } })), { ordered: false });
+      return { notification: serializeDocument(notification), deduplicated };
     },
     async listAppNotifications(recipientId, filters = {}) {
       const normalizedRecipient = String(recipientId || '').trim();

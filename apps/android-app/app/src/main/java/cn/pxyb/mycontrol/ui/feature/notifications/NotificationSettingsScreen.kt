@@ -40,7 +40,8 @@ fun NotificationSettingsScreen(
     onSave: (AlertPreferences, (String?) -> Unit) -> Unit,
     username: String? = null,
 ) {
-    var quietEnabled by rememberSaveable { mutableStateOf(preferences.quietHoursEnabled) }
+    var remoteEnabled by rememberSaveable(preferences.remoteEnabled) { mutableStateOf(preferences.remoteEnabled) }
+    var quietEnabled by rememberSaveable(preferences.quietHoursEnabled) { mutableStateOf(preferences.quietHoursEnabled) }
     var quietStart by rememberSaveable { mutableStateOf(preferences.quietStartHour) }
     var quietEnd by rememberSaveable { mutableStateOf(preferences.quietEndHour) }
     var severity by rememberSaveable { mutableStateOf(preferences.severityFilter) }
@@ -59,6 +60,7 @@ fun NotificationSettingsScreen(
     var saving by remember { mutableStateOf(false) }
     var saveError by remember { mutableStateOf<String?>(null) }
     val draft = preferences.copy(
+        remoteEnabled = remoteEnabled,
         quietHoursEnabled = quietEnabled,
         quietStartHour = quietStart,
         quietEndHour = quietEnd,
@@ -95,6 +97,8 @@ fun NotificationSettingsScreen(
         item(key = "quiet-title") { AppSectionHeader(title = "免打扰与专注", subtitle = "设置普通提醒的接收时段") }
         item(key = "quiet") {
             AppPanel {
+                AppSwitchRow("接收平台提醒", remoteEnabled, { remoteEnabled = it }, enabled = !saving, subtitle = "关闭后保留收件箱，暂停平台推送和外部渠道提醒")
+                AppDivider()
                 AppSwitchRow("启用安静时段", quietEnabled, { quietEnabled = it }, enabled = !saving, subtitle = "安静时段仍保留通知历史")
                 if (quietEnabled) {
                     AppDivider()

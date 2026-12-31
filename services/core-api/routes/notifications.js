@@ -59,6 +59,19 @@ router.get('/', auth, authorize('admin', 'super_admin'), async (req, res) => {
     }
 });
 
+function publishAnnouncement(notification) {
+    if (!notification.is_published) return;
+    const { getNotificationApiKey, sendNotification } = require('../services/notificationClient');
+    if (!getNotificationApiKey()) return;
+    sendNotification({
+        category: 'platform.announcement',
+        eventId: 'announcement-' + notification.id + '-' + Number(new Date(notification.updatedAt)),
+        title: notification.title,
+        msg_type: 'text',
+        data: { content: notification.content },
+    }).catch(() => console.warn('平台公告通知提交失败。'));
+}
+
 // Create notification (Admin)
 router.post('/', auth, authorize('admin', 'super_admin'), validate(notificationSchema), async (req, res) => {
     try {
@@ -73,6 +86,7 @@ router.post('/', auth, authorize('admin', 'super_admin'), validate(notificationS
             updatedAt: Date.now()
         });
         await notification.save();
+        publishAnnouncement(notification);
         res.json({ success: true, item: notification });
     } catch (err) {
         res.status(500).json({ success: false, message: err.message });
@@ -99,6 +113,7 @@ router.put('/:id', auth, authorize('admin', 'super_admin'), validate(notificatio
         if (!notification) {
             return res.status(404).json({ success: false, message: 'Notification not found' });
         }
+        publishAnnouncement(notification);
         res.json({ success: true, item: notification });
     } catch (err) {
         res.status(500).json({ success: false, message: err.message });

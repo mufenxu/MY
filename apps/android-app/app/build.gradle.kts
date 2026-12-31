@@ -54,6 +54,11 @@ android {
     defaultConfig {
         applicationId = "cn.pxyb.mycontrol"
         minSdk = 28
+        val firebase = listOf("google_app_id", "google_api_key", "project_id", "gcm_defaultSenderId")
+            .associateWith { providers.gradleProperty("firebase.$it").orNull.orEmpty() }
+        if (firebase.values.all { it.isNotBlank() }) {
+            firebase.forEach { (name, value) -> resValue("string", name, value) }
+        }
         targetSdk = 36
         versionCode = appVersionCode.get()
         versionName = appVersionName.get()
@@ -202,6 +207,7 @@ kover {
 }
 
 dependencies {
+    implementation(libs.firebase.messaging)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

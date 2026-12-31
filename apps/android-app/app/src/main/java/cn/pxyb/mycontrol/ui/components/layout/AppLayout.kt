@@ -105,7 +105,6 @@ import cn.pxyb.mycontrol.ui.theme.Forest
 import cn.pxyb.mycontrol.ui.theme.isAppInDarkTheme
 import cn.pxyb.mycontrol.ui.theme.isReduceMotionEnabled
 import cn.pxyb.mycontrol.ui.components.feedback.AppCircularProgressIndicator
-import com.kyant.backdrop.backdrops.emptyBackdrop
 import cn.pxyb.mycontrol.ui.theme.LocalLowPowerGlass
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
@@ -235,8 +234,10 @@ internal fun AppTopBarSurface(
     val surfaceHeight = surfaceHeightOverride ?: (56.dp - 12.dp * collapseProgress).coerceIn(44.dp, 56.dp)
     val dark = isAppInDarkTheme()
     val colors = MaterialTheme.colorScheme
+    // 没有同页取样的 Backdrop 宿主（如全屏覆盖层里的页面）时不伪造空层：空层经透镜后会渲染成灰胶囊。
+    // 此时与 Android 9–11 一致退回主题实色表面，由调用方自行决定是否提供真实 backdrop。
     val backdrop = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        LocalTopBarBackdrop.current ?: emptyBackdrop()
+        LocalTopBarBackdrop.current
     } else {
         null
     }

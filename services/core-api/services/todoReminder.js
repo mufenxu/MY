@@ -236,7 +236,7 @@ async function checkAndNotifyTodos(options = {}) {
                 status: delivery.wecomStatus,
                 success: !wecomEnabled || ['sent', 'deduplicated'].includes(delivery.wecomStatus),
             };
-            ok = delivery.inboxAccepted;
+            ok = delivery.inboxAccepted || Boolean(data?.delivered);
         } catch (error) {
             channels.app = { success: false, status: 'failed', error: error.message || '发送失败' };
             if (!wecomEnabled) throw error;

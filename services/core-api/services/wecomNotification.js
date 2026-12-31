@@ -47,7 +47,7 @@ function buildWecomPayload(config = {}, text, extra = {}) {
 }
 
 function isWecomResponseOk(response) {
-    if (!response || typeof response !== 'object' || response.errcode !== 0) return false;
+    if (!response || typeof response !== 'object' || response.errcode !== 0 || response.wecom === 'disabled') return false;
     return !response.detail
         || typeof response.detail !== 'object'
         || response.detail.errcode === undefined

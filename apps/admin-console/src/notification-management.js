@@ -211,6 +211,11 @@ export function createNotificationManagementClient({
 
   return {
     configured,
+    center(method = 'GET', body = null) {
+      return request(method === 'POST' ? '/management/center/action' : '/management/center', {
+        method, body, requestTimeoutMs: method === 'POST' ? 30000 : timeoutMs,
+      });
+    },
     async getOverview() {
       if (!configured) return { configured: false, storageHealthy: null, retentionDays: null, wecom: {}, history: null };
       return request('/management/overview');

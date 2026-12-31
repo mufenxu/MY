@@ -96,13 +96,14 @@ class NotificationRepository internal constructor(private val http: PlatformHttp
         Unit
     }
 
-    suspend fun registerDevice(installationId: String) = withContext(Dispatchers.IO) {
+    suspend fun registerDevice(installationId: String, token: String = "") = withContext(Dispatchers.IO) {
         http.execute(
             "/api/app/devices",
             "POST",
             JSONObject()
                 .put("installationId", installationId)
-                .put("provider", "poll")
+                .put("provider", if (token.isBlank()) "poll" else "fcm")
+                .put("token", token)
                 .put("appVersion", BuildConfig.VERSION_NAME)
                 .put("deviceModel", "${Build.MANUFACTURER} ${Build.MODEL}".trim()),
         )

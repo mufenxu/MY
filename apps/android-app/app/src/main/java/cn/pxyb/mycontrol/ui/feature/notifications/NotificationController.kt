@@ -16,7 +16,7 @@ import cn.pxyb.mycontrol.ui.feature.workspace.PersonalWorkspaceStateHolder
 import cn.pxyb.mycontrol.ui.state.handleFeatureRequestFailure
 import java.time.Instant
 import java.time.ZoneId
-import java.util.UUID
+import cn.pxyb.mycontrol.registerPushDevice
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -44,13 +44,6 @@ internal class NotificationController(
     private val onSync: () -> Unit,
 ) {
     private val scope = CoroutineScope(parentScope.coroutineContext + SupervisorJob(parentScope.coroutineContext[Job]))
-    private val installationId by lazy {
-        application.getSharedPreferences("app_notification_device", 0).let { preferences ->
-            preferences.getString("installation_id", null) ?: UUID.randomUUID().toString().also { id ->
-                preferences.edit().putString("installation_id", id).apply()
-            }
-        }
-    }
     private var deviceRegistered = false
     @Volatile private var courseReminderPulledAt = 0L
     private val preferenceMutex = Mutex()
@@ -133,11 +126,12 @@ internal class NotificationController(
             try {
                 preferenceMutex.withLock {
                     val previous = withStore { readAlertPreferences() }
-                    if (previous.quietHoursEnabled != preferences.quietHoursEnabled ||
+                    if (previous.remoteEnabled != preferences.remoteEnabled || previous.quietHoursEnabled != preferences.quietHoursEnabled ||
                         previous.quietStartHour != preferences.quietStartHour || previous.quietEndHour != preferences.quietEndHour
                     ) {
                         api.notifications.savePreference(
                             AppNotificationPreference(
+                                enabled = preferences.remoteEnabled,
                                 quietHoursEnabled = preferences.quietHoursEnabled,
                                 quietStartHour = preferences.quietStartHour,
                                 quietEndHour = preferences.quietEndHour,
@@ -181,7 +175,7 @@ internal class NotificationController(
     suspend fun sync() {
         flushNotificationMutations(api, store)
         val registrationError = if (!deviceRegistered) {
-            request { api.notifications.registerDevice(withContext(Dispatchers.IO) { installationId }) }
+            request { registerPushDevice(application, api) }
                 .onSuccess { deviceRegistered = true }
                 .exceptionOrNull()
         } else null
@@ -192,6 +186,7 @@ internal class NotificationController(
                     request { api.withRequestMetadata(allowCache = false) { api.notifications.preference() }.value }.getOrNull()?.let { remote ->
                         val merged = withStore {
                             readAlertPreferences().copy(
+                                remoteEnabled = remote.enabled,
                                 quietHoursEnabled = remote.quietHoursEnabled,
                                 quietStartHour = remote.quietStartHour.coerceIn(0, 23),
                                 quietEndHour = remote.quietEndHour.coerceIn(0, 23),

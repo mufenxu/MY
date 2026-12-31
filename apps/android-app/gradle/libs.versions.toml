@@ -1,4 +1,5 @@
 [versions]
+firebaseMessaging = "24.1.2"
 agp = "8.13.2"
 kotlin = "2.2.21"
 composeBom = "2026.06.01"
@@ -29,6 +30,7 @@ json = "20240303"
 kover = "0.9.11"
 
 [libraries]
+firebase-messaging = { group = "com.google.firebase", name = "firebase-messaging", version.ref = "firebaseMessaging" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 androidx-activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activityCompose" }
 androidx-lifecycle-runtime-ktx = { group = "androidx.lifecycle", name = "lifecycle-runtime-ktx", version.ref = "lifecycle" }

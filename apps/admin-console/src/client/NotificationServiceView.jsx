@@ -26,6 +26,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { requestJson } from './api.js';
+import NotificationCenter from './NotificationCenter.jsx';
 import NotificationApiAccess from './NotificationApiAccess.jsx';
 import { formatDateTime as formatSharedDateTime } from './shared.jsx';
 import { ConfirmDialog, SegmentedTabs, SelectControl } from './UiControls.jsx';
@@ -127,6 +128,7 @@ function callerLabel(value) {
 
 function typeLabel(value) {
   return {
+    manual: '多渠道通知', app: 'App 通知', wecom: '企业微信', wxpusher: 'WxPusher', email: '电子邮件', cmcc: '移动新消息', webhook: 'Webhook',
     text: '文本（兼容微信）',
     markdown: 'Markdown（仅企业微信）',
     textcard: '文本卡片',
@@ -206,6 +208,7 @@ function StatusRow({ ready, label, detail }) {
 
 export default function NotificationServiceView({ session }) {
   const [tab, setTab] = useState('overview');
+  const [center, setCenter] = useState(null);
   const [overview, setOverview] = useState(null);
   const [deliveries, setDeliveries] = useState({ items: [], page: 1, pageSize: 20, total: 0 });
   const [filters, setFilters] = useState({ status: '', caller: '', msgType: '', targetType: '' });
@@ -242,6 +245,12 @@ export default function NotificationServiceView({ session }) {
   const [submitting, setSubmitting] = useState(false);
   const canOperate = roleAtLeast(session.user?.role, 'operator');
   const canManageCommands = session.user?.role === 'super_admin';
+
+  const loadCenter = useCallback(async () => {
+    if (canOperate) setCenter(await requestJson('/api/notifications/center'));
+  }, [canOperate]);
+  const refreshCenter = useCallback(() => loadCenter().catch((err) => setError(err.message)), [loadCenter]);
+  useViewLoad(refreshCenter);
 
   const load = useCallback(async ({ quiet = false, appUser = appOverviewUser } = {}) => {
     if (quiet) setRefreshing(true);
@@ -434,13 +443,17 @@ export default function NotificationServiceView({ session }) {
     finally { setSubmitting(false); }
   }
 
-  async function loadPreference() {
-    if (!preferenceForm.targetId.trim()) return;
+  async function loadPreference(targetId = preferenceForm.targetId) {
+    if (!targetId.trim()) return;
     setError('');
     try {
-      const result = await requestJson(`/api/notifications/preferences/${encodeURIComponent(preferenceForm.targetId.trim())}`);
+      const result = await requestJson(`/api/notifications/preferences/${encodeURIComponent(targetId.trim())}`);
       const preference = result.preference || {};
-      setPreferenceForm((current) => ({ ...current, enabled: preference.enabled ?? true, quietStart: preference.quietHours?.start || '22:00', quietEnd: preference.quietHours?.end || '07:00' }));
+      const quiet = preference.quietHours;
+      const hour = (value) => String(value).padStart(2, '0') + ':00';
+      setPreferenceForm({ targetId, enabled: preference.enabled ?? true, quietEnabled: Boolean(quiet?.enabled || quiet?.start),
+        quietStart: quiet?.start || hour(quiet?.startHour ?? 22), quietEnd: quiet?.end || hour(quiet?.endHour ?? 7),
+        timezoneOffsetMinutes: preference.timezoneOffsetMinutes ?? 480 });
       setMessage(preference.targetId ? '已读取接收偏好' : '该用户尚未设置偏好');
     } catch (requestError) { setError(requestError.message); }
   }
@@ -449,7 +462,7 @@ export default function NotificationServiceView({ session }) {
     setSubmitting(true); setError(''); setMessage('');
     try {
       await requestJson(`/api/notifications/preferences/${encodeURIComponent(preferenceForm.targetId.trim())}`, {
-        method: 'PUT', body: JSON.stringify({ enabled: preferenceForm.enabled, quietHours: { start: preferenceForm.quietStart, end: preferenceForm.quietEnd }, timezoneOffsetMinutes: 480 }),
+        method: 'PUT', body: JSON.stringify({ enabled: preferenceForm.enabled, quietHours: preferenceForm.quietEnabled ? { start: preferenceForm.quietStart, end: preferenceForm.quietEnd } : null, timezoneOffsetMinutes: preferenceForm.timezoneOffsetMinutes ?? 480 }),
       });
       setMessage('接收偏好已保存');
     } catch (requestError) { setError(requestError.message); }
@@ -534,15 +547,15 @@ export default function NotificationServiceView({ session }) {
   }
 
   const primaryTab = ['records', 'test'].includes(tab)
-    ? 'records'
-    : ['jobs', 'templates'].includes(tab) ? 'jobs'
-      : ['cmcc', 'cmccInbox', 'cmccMedia', 'cmccCommands'].includes(tab) ? 'cmcc' : tab;
+    ? 'timeline'
+    : ['cmcc', 'cmccInbox', 'cmccMedia', 'cmccCommands', 'app', 'technical'].includes(tab) ? 'channels'
+      : tab === 'preferences' ? 'contacts' : tab;
   const panelLabelledBy = ['records', 'test'].includes(tab)
-    ? `notify-primary-tab-records notify-send-tab-${tab}`
+    ? `notify-primary-tab-timeline notify-send-tab-${tab}`
     : ['jobs', 'templates'].includes(tab)
-      ? `notify-primary-tab-jobs notify-orchestration-tab-${tab}`
+      ? `notify-primary-tab-${primaryTab} notify-orchestration-tab-${tab}`
       : ['cmcc', 'cmccInbox', 'cmccMedia', 'cmccCommands'].includes(tab)
-        ? `notify-primary-tab-cmcc notify-cmcc-tab-${tab}`
+        ? `notify-primary-tab-channels notify-cmcc-tab-${tab}`
         : `notify-primary-tab-${primaryTab}`;
   const confirmTitle = pendingAction?.type === 'retry' ? '重试失败通知'
     : pendingAction?.type === 'cancel-job' ? '取消计划任务'
@@ -577,11 +590,12 @@ export default function NotificationServiceView({ session }) {
             panelId="notify-view-panel"
             items={[
               { id: 'overview', label: '概览' },
-              { id: 'records', label: '发送' },
-              { id: 'app', label: 'App 通知' },
-              { id: 'cmcc', label: '新消息' },
-              { id: 'jobs', label: '编排' },
-              { id: 'preferences', label: '接收偏好' },
+              { id: 'channels', label: '渠道管理' },
+              { id: 'rules', label: '通知规则' },
+              { id: 'contacts', label: '接收人' },
+              { id: 'templates', label: '消息模板' },
+              { id: 'timeline', label: '消息记录' },
+              { id: 'jobs', label: '定时任务' },
               { id: 'api', label: 'API 接入' },
             ]}
             value={primaryTab}
@@ -589,12 +603,16 @@ export default function NotificationServiceView({ session }) {
           />
           {tab !== 'api' && (
             <div className="toolbar-end">
-              <button className="btn btn-secondary btn-sm" type="button" title="刷新通知数据" aria-label="刷新通知数据" disabled={refreshing} onClick={() => load({ quiet: true })}>
+              <button className="btn btn-secondary btn-sm" type="button" title="刷新通知数据" aria-label="刷新通知数据" disabled={refreshing} onClick={() => { load({ quiet: true }); refreshCenter(); }}>
                 <RefreshCw className={refreshing ? 'spin' : ''} size={15} />刷新
               </button>
             </div>
           )}
         </div>
+        {primaryTab === 'channels' && <SegmentedTabs className="segmented notify-context-tabs" ariaLabel="渠道管理视图" idPrefix="notify-channel-tab" panelId="notify-view-panel" items={[
+          { id: 'channels', label: '全部渠道' }, { id: 'app', label: 'App 通知' }, { id: 'cmcc', label: '移动新消息' }, { id: 'technical', label: '运行详情' },
+        ]} value={tab.startsWith('cmcc') ? 'cmcc' : tab} onChange={setTab} />}
+        {['contacts', 'preferences'].includes(tab) && <SegmentedTabs className="segmented notify-context-tabs" ariaLabel="接收人视图" idPrefix="notify-people-tab" panelId="notify-view-panel" items={[{ id: 'contacts', label: '档案与接收组' }, { id: 'preferences', label: '接收偏好' }]} value={tab} onChange={setTab} />}
         {['records', 'test'].includes(tab) && <SegmentedTabs className="segmented notify-context-tabs" ariaLabel="发送视图" idPrefix="notify-send-tab" panelId="notify-view-panel" items={[{ id: 'records', label: '发送记录' }, { id: 'test', label: '发送测试' }]} value={tab} onChange={setTab} />}
         {['jobs', 'templates'].includes(tab) && <SegmentedTabs className="segmented notify-context-tabs" ariaLabel="编排视图" idPrefix="notify-orchestration-tab" panelId="notify-view-panel" items={[{ id: 'jobs', label: '计划任务' }, { id: 'templates', label: '消息模板' }]} value={tab} onChange={setTab} />}
         {['cmcc', 'cmccInbox', 'cmccMedia', 'cmccCommands'].includes(tab) && <SegmentedTabs className="segmented notify-context-tabs" ariaLabel="新消息视图" idPrefix="notify-cmcc-tab" panelId="notify-view-panel" items={[{ id: 'cmcc', label: '通道与文本' }, { id: 'cmccInbox', label: '上行消息' }, { id: 'cmccMedia', label: '富媒体' }, { id: 'cmccCommands', label: '指令规则' }]} value={tab} onChange={setTab} />}
@@ -602,7 +620,12 @@ export default function NotificationServiceView({ session }) {
 
         <div className="notify-view-panel" id="notify-view-panel" role="tabpanel" aria-labelledby={panelLabelledBy}>
 
-        {tab === 'overview' && (
+        {['overview', 'channels', 'rules', 'contacts', 'timeline'].includes(tab) && (
+          <NotificationCenter tab={tab} go={setTab} data={center} reload={async () => { await Promise.all([loadCenter(), load({ quiet: true })]); }} admin={canManageCommands}
+            templates={templates} devices={{ ...appDevices, users: registeredAppUsers }}
+            preferences={(targetId) => { setTab('preferences'); loadPreference(targetId); }} />
+        )}
+        {tab === 'technical' && (
           <>
             <div className="stat-strip">
               <article className="stat-card">
@@ -1095,10 +1118,10 @@ export default function NotificationServiceView({ session }) {
                 {jobs.items?.length ? jobs.items.map((job) => (
                   <div className="data-row col-template" key={job.id}>
                     <span className="cell-stack">
-                      <strong>{job.templateKey || typeLabel(job.msgType)}</strong>
+                      <strong>{job.deliveryKind === 'center' ? '渠道重试 · ' : ''}{job.templateKey || typeLabel(job.msgType)}</strong>
                       <small>{targetLabel(job)} · {formatDateTime(job.scheduledAt)}</small>
                     </span>
-                    <span className={`tag tone-${['scheduled', 'retrying', 'queued'].includes(job.status) ? 'info' : job.status === 'failed' ? 'danger' : 'ok'}`}>{job.status}</span>
+                    <span className={`tag tone-${['scheduled', 'retrying', 'queued'].includes(job.status) ? 'info' : job.status === 'failed' ? 'danger' : 'ok'}`}>{({ scheduled: '待发送', retrying: '重试中', processing: '处理中', sent: '已提交', failed: '失败', cancelled: '已取消', suppressed: '未投递' })[job.status] || job.status}</span>
                     <button className="icon-action danger" type="button" title="取消任务" aria-label="取消任务" disabled={!canOperate || !['scheduled', 'retrying'].includes(job.status)} onClick={() => setPendingAction({ type: 'cancel-job', job })}><X size={15} /></button>
                   </div>
                 )) : <div className="data-list-empty"><span>暂无计划任务</span></div>}
@@ -1159,13 +1182,14 @@ export default function NotificationServiceView({ session }) {
             <div className="panel-body">
               <div className="preference-form">
                 <label className="config-field"><span>平台用户 ID</span><input value={preferenceForm.targetId} maxLength={64} onChange={(event) => setPreferenceForm({ ...preferenceForm, targetId: event.target.value })} /></label>
-                <button className="btn btn-secondary" type="button" disabled={!canOperate || !preferenceForm.targetId.trim()} onClick={loadPreference}>读取</button>
+                <button className="btn btn-secondary" type="button" disabled={!canOperate || !preferenceForm.targetId.trim()} onClick={() => loadPreference()}>读取</button>
                 <label className="config-toggle">
-                  <span><strong>允许接收</strong><small>关闭后不再下发任何通知</small></span>
+                  <span><strong>允许接收</strong><small>关闭后保留收件箱，暂停外部提醒</small></span>
                   <input type="checkbox" checked={preferenceForm.enabled} onChange={(event) => setPreferenceForm({ ...preferenceForm, enabled: event.target.checked })} />
                 </label>
-                <label className="config-field"><span>免打扰开始</span><input type="time" value={preferenceForm.quietStart} onChange={(event) => setPreferenceForm({ ...preferenceForm, quietStart: event.target.value })} /></label>
-                <label className="config-field"><span>免打扰结束</span><input type="time" value={preferenceForm.quietEnd} onChange={(event) => setPreferenceForm({ ...preferenceForm, quietEnd: event.target.value })} /></label>
+                <label className="config-toggle"><span>启用免打扰</span><input type="checkbox" checked={Boolean(preferenceForm.quietEnabled)} onChange={(event) => setPreferenceForm({ ...preferenceForm, quietEnabled: event.target.checked })} /></label>
+                <label className="config-field"><span>免打扰开始</span><input type="time" step="3600" value={preferenceForm.quietStart} onChange={(event) => setPreferenceForm({ ...preferenceForm, quietStart: event.target.value })} /></label>
+                <label className="config-field"><span>免打扰结束</span><input type="time" step="3600" value={preferenceForm.quietEnd} onChange={(event) => setPreferenceForm({ ...preferenceForm, quietEnd: event.target.value })} /></label>
                 <button className="btn btn-primary" type="button" disabled={!canOperate || !preferenceForm.targetId.trim() || submitting} onClick={savePreference}><Save size={15} />保存偏好</button>
               </div>
             </div>

@@ -33,7 +33,7 @@ const parseInteger = (value, name) => {
 };
 
 function parseInternalCallers(value) {
-  const callers = String(value || "platform-api,core-api,campus-service")
+  const callers = String(value || "platform-api,core-api,campus-service,iot-service")
     .split(",")
     .map((item) => item.trim())
     .filter((item) => /^[a-z0-9][a-z0-9._-]{0,63}$/i.test(item));
@@ -97,7 +97,7 @@ function parseCmccConfig() {
   };
 }
 
-// WxPusher 通道只为自用场景服务：固定投递给 WXPUSHER_UIDS 列出的 UID，两者留空即停用该通道。
+// 统一通知按接收人绑定投递，兼容原有默认 UID 配置。
 function parseWxPusherConfig() {
   const appToken = String(process.env.WXPUSHER_APP_TOKEN || '').trim();
   const uids = String(process.env.WXPUSHER_UIDS || '')
@@ -105,7 +105,7 @@ function parseWxPusherConfig() {
     .map((item) => item.trim())
     .filter((item) => /^UID_[A-Za-z0-9]{8,64}$/.test(item));
   if (!appToken && uids.length === 0) return { enabled: false, appToken: '', uids: [] };
-  if (!appToken || uids.length === 0) throw new Error('WXPUSHER_APP_TOKEN 与 WXPUSHER_UIDS 必须同时配置');
+  if (!appToken) throw new Error('请配置 WXPUSHER_APP_TOKEN');
   if (!/^AT_[A-Za-z0-9]{8,64}$/.test(appToken)) throw new Error('WXPUSHER_APP_TOKEN 必须以 AT_ 开头');
   return { enabled: true, appToken, uids: [...new Set(uids)] };
 }

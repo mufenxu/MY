@@ -744,6 +744,7 @@ export function createOperationsCenter({
             : null,
         },
       });
+      if (job.status === 'failed' && job.type === 'backup') await notifier.sendBackupFailure?.(job);
     }
     observedBackupJobs.add(job.id);
     backupQualityCache = null;

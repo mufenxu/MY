@@ -88,6 +88,25 @@ export function registerNotificationRoutes(app, {
     message: { error: '通知测试或重试操作过于频繁。', code: 'NOTIFICATION_SEND_RATE_LIMITED' },
   });
 
+  router.get('/api/notifications/center', requireRole('operator'), async (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json(await notificationManagement.center());
+  });
+
+  router.put('/api/notifications/center', requireConsoleRequest, requireRole('super_admin'), async (req, res) => {
+    const result = await notificationManagement.center('PUT', req.body);
+    await recordAudit(req, { action: 'notification.center_update', targetType: 'notification_center',
+      targetId: req.body.kind, details: { version: result.version, remove: req.body.remove === true } });
+    return res.json(result);
+  });
+
+  router.post('/api/notifications/center/action', notificationSendLimiter, requireConsoleRequest, requireRole('operator'), async (req, res) => {
+    const result = await notificationManagement.center('POST', req.body);
+    await recordAudit(req, { action: req.body.kind === 'retry' ? 'notification.channel_retry' : 'notification.channel_test',
+      targetType: 'notification_record', targetId: result.recordId, details: { delivered: result.delivered } });
+    return res.json(result);
+  });
+
   router.post('/api/notifications/test', notificationSendLimiter, requireConsoleRequest, requireRole('operator'), async (req, res) => {
     const result = await notificationManagement.sendTest(req.body || {}, req.consoleUser.username);
     await recordAudit(req, {

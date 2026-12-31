@@ -248,6 +248,7 @@ class AlertNotifier(context: Context) {
         if (accountScope == null || session.accountScope != accountScope) return false
         return sessionStore.withRequestSession(session) {
             if (alert.read || alert.snoozedUntil?.let { it > System.currentTimeMillis() } == true) return@withRequestSession false
+            if (alert.origin == "remote" && !personalStore.readAlertPreferences().remoteEnabled) return@withRequestSession false
             val alertKind = alert.kind()
             val critical = alert.isHighPriority() || alertKind == NotificationKind.Alert
             if (isSuppressed(alert.type, critical)) return@withRequestSession false

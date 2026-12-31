@@ -13,13 +13,15 @@ const { resolveCmccAutoReply } = require('./cmcc-commands');
 const { notificationSchema, buildWeComPayload } = require('./notification-schema');
 const { createNotificationOrchestrator } = require('./notification-orchestrator');
 const { createMemoryNotificationStore } = require('./notification-store');
-const { createAppPushDispatcher, isPushSuppressed } = require('./app-push');
+const { createAppPushDispatcher } = require('./app-push');
+const { createFcmProvider } = require('./center-providers');
+const { createNotificationCenter } = require('./notification-center');
 const {
   appDeviceSchema,
   appNotificationSchema,
   appPreferenceSchema,
   toCmccText,
-  toWeComMessage,
+
 } = require('./app-notification-schema');
 const {
   API_CLIENT_SCOPES,
@@ -172,7 +174,7 @@ function createApp({
     encryptionKey: config.historyEncryptionKey,
     retentionDays: config.historyRetentionDays,
   });
-  const pushDispatcher = appPushDispatcher || createAppPushDispatcher();
+  const pushDispatcher = appPushDispatcher || createAppPushDispatcher({ providers: { fcm: createFcmProvider(store) } });
   const cmcc = cmccClient || (config.cmcc?.enabled
     ? new CmccClient({
       apiKey: config.cmcc.apiKey,
@@ -190,9 +192,13 @@ function createApp({
     return disabledChannels.has(channel);
   }
 
-  function requireChannelEnabled(channel, label) {
-    if (isChannelDisabled(channel)) {
-      throw httpError(503, 'CHANNEL_DISABLED', `${label}渠道已被 NOTIFY_DISABLED_CHANNELS 停用。`);
+  async function channelStopped(channel) {
+    return isChannelDisabled(channel) || (await store.center.settings()).channels[channel]?.enabled === false;
+  }
+
+  async function requireChannelEnabled(channel, label) {
+    if (await channelStopped(channel)) {
+      throw httpError(503, 'CHANNEL_DISABLED', `${label}渠道已停用。`);
     }
   }
 
@@ -370,10 +376,10 @@ function createApp({
     return cmcc;
   }
 
-  async function deliverCmcc(content, { caller, actor = '', requestId, apiClient = null } = {}) {
-    requireChannelEnabled('cmcc', '中国移动新消息');
+  async function deliverCmcc(content, { caller, actor = '', requestId, apiClient = null } = {}, recipient) {
+    await requireChannelEnabled('cmcc', '中国移动新消息');
     const channel = requireCmccChannel();
-    const to = config.cmcc.recipient;
+    const to = recipient || config.cmcc.recipient;
     const text = toCmccText(content);
     const startedAt = Date.now();
     const delivery = await safelyCreateDelivery({
@@ -417,7 +423,7 @@ function createApp({
   }
 
   async function deliverCmccMedia(input, { caller, actor = '', requestId, apiClient = null } = {}) {
-    requireChannelEnabled('cmcc', '中国移动新消息');
+    await requireChannelEnabled('cmcc', '中国移动新消息');
     const channel = requireCmccChannel();
     const to = cmccTargetPhone();
     const startedAt = Date.now();
@@ -482,7 +488,7 @@ function createApp({
       console.error('[cmcc] 上行消息写入失败', error);
     }
     if (created?.duplicate) return;
-    if (!config.cmcc?.replyEnabled) return;
+    if (!config.cmcc?.replyEnabled || await channelStopped('cmcc')) return;
     let rules = [];
     try {
       rules = await store.listCmccCommands();
@@ -541,7 +547,7 @@ function createApp({
   }
 
   async function deliver(body, { caller, actor = '', requestId, parentDeliveryId = null, apiClient = null } = {}) {
-    requireChannelEnabled('wecom', '企业微信');
+    await requireChannelEnabled('wecom', '企业微信');
     const parsed = notificationSchema.parse(body);
     const target = targetMetadata(parsed);
     const startedAt = Date.now();
@@ -579,7 +585,7 @@ function createApp({
       .split('|')
       .map((value) => value.trim())
       .filter((value) => value !== '@all' && /^[A-Za-z0-9._:@-]{1,128}$/.test(value));
-    if (appRecipients.length === 0) return null;
+    if (appRecipients.length === 0 || await channelStopped('app')) return null;
     try {
       const legacy = notificationSchema.parse(req.body);
       const contentText = [
@@ -615,7 +621,7 @@ function createApp({
           notification: { id: created.notification.id, category: 'system', priority: 'normal' },
           recipients: appRecipients,
         });
-        await deliverWxPusher({ content, actions: [], recipients: appRecipients });
+
       }
       return created.notification?.id || null;
     } catch (error) {
@@ -633,93 +639,17 @@ function createApp({
     }
   }
 
-  // WxPusher 是 App 通道的第三方投递方式：只按固定 UID 发送，安静时段等偏好沿用本通道判定。
-  async function deliverWxPusher({ content, actions, recipients }) {
-    if (!wxPusher?.enabled) return 'not-requested';
-    if (isChannelDisabled('wxpusher')) return 'disabled';
-    for (const recipientId of [...new Set(recipients || [])]) {
-      const preference = typeof store.getRecipientPreference === 'function'
-        ? await store.getRecipientPreference(recipientId)
-        : null;
-      if (isPushSuppressed(preference)) continue;
-      try {
-        await wxPusher.send({ title: content?.title, summary: content?.summary, content, actions });
-        return 'accepted';
-      } catch (error) {
-        console.error(`[wxpusher] app push failed: ${error?.code || error?.message || error}`);
-        return 'failed';
-      }
-    }
-    return 'suppressed';
-  }
-
-  async function deliverAppNotification(rawInput, { caller, requestId, apiClient = null } = {}) {
-    const parsed = appNotificationSchema.parse(rawInput);
-    const created = await store.createAppNotification({
-      caller,
-      idempotencyKey: parsed.dedupeKey,
-      recipients: parsed.audience.users,
-      message: {
-        category: parsed.category,
-        priority: parsed.priority,
-        title: parsed.content.title,
-        summary: parsed.content.summary,
-        content: parsed.content,
-        source: parsed.source,
-        actions: parsed.actions,
-        expiresAt: parsed.expiresAt,
-      },
-    });
-    const push = created.deduplicated
-      ? { attempted: 0, sent: 0, deferred: 0, failed: 0, suppressed: 0, results: [] }
-      : await safelyDispatchAppPush(requestId, {
-        store,
-        notification: { id: created.notification.id, category: parsed.category, priority: parsed.priority },
-        recipients: parsed.audience.users,
-      });
-    const wxPusherStatus = created.deduplicated
-      ? 'deduplicated'
-      : await deliverWxPusher({ content: parsed.content, actions: parsed.actions, recipients: parsed.audience.users });
-    let wecomDeliveryId = null;
-    let wecomStatus = plannedChannelStatus(parsed.channels, 'wecom', 'deduplicated');
-    if (parsed.channels.includes('wecom') && !created.deduplicated && !isChannelDisabled('wecom')) {
-      const delivered = await deliver(toWeComMessage(parsed), { caller, requestId, apiClient });
-      wecomDeliveryId = delivered.delivery?.id || null;
-      wecomStatus = 'sent';
-    }
-    let cmccDeliveryId = null;
-    let cmccStatus = plannedChannelStatus(parsed.channels, 'cmcc', 'deduplicated');
-    if (parsed.channels.includes('cmcc') && !created.deduplicated && !isChannelDisabled('cmcc')) {
-      const delivered = await deliverCmcc(parsed.content, { caller, requestId, apiClient });
-      cmccDeliveryId = delivered.delivery?.id || null;
-      // 网关没有投递回执，只记录已提交。
-      cmccStatus = 'accepted';
-    }
-    return {
-      notificationId: created.notification.id,
-      deduplicated: created.deduplicated,
-      channels: {
-        app: created.deduplicated ? 'deduplicated' : 'accepted',
-        wecom: wecomStatus,
-        cmcc: cmccStatus,
-      },
-      push: {
-        attempted: push.attempted,
-        sent: push.sent,
-        deferred: push.deferred,
-        failed: push.failed,
-        suppressed: push.suppressed,
-      },
-      wecomDeliveryId,
-      cmccDeliveryId,
-      wxPusherStatus,
-    };
-  }
+  const center = createNotificationCenter({
+    store, config, deliver, deliverCmcc, wxPusher, push: safelyDispatchAppPush, disabled: isChannelDisabled,
+  });
+  const deliverAppNotification = center.dispatch;
 
   const orchestrator = createNotificationOrchestrator({
     store,
     deliver,
     deliverApp: deliverAppNotification,
+    retryChannel: center.retry,
+    deliverManual: center.manual,
     concurrency: config.orchestrationConcurrency,
     leaseMs: config.orchestrationLeaseMs,
   });
@@ -784,9 +714,20 @@ function createApp({
   enforceManagedTarget('/notify', (body) => body),
   async (req, res, next) => {
     try {
+      if (['platform-api', 'iot-service', 'core-api', 'campus-service'].includes(req.serviceCaller) && req.body?.category) {
+        const prefixes = { 'platform-api': 'ops.', 'iot-service': 'iot.', 'core-api': 'platform.', 'campus-service': 'campus.' };
+        const category = String(req.body.category);
+        if (!category.startsWith(prefixes[req.serviceCaller])) throw httpError(400, 'VALIDATION_ERROR', '事件来源不匹配。');
+        const summary = String(req.body.data?.content || '');
+        const outcome = await center.event({ category, key: req.body.eventId || req.id,
+          title: String(req.body.title || summary.split(String.fromCharCode(10))[0]).slice(0, 120), summary },
+        { caller: req.serviceCaller, requestId: req.id });
+        if (outcome) return res.json({ ...outcome, errcode: 0, wecom: outcome.channels.wecom });
+        if (req.serviceCaller !== 'platform-api') return res.json({ delivered: false, managed: false });
+      }
       const appNotificationId = await createLegacyAppNotification(req);
       // 企业微信渠道被停用时明示 disabled 且不发送，但不阻断请求：App 收件箱那条照常写入。
-      const wecomDisabled = isChannelDisabled('wecom');
+      const wecomDisabled = await channelStopped('wecom');
       const delivered = wecomDisabled ? null : await deliver(req.body, {
         caller: req.serviceCaller,
         requestId: req.id,
@@ -811,6 +752,12 @@ function createApp({
       next(error);
       return undefined;
     }
+  });
+
+  app.post('/internal/resource-reminder', checkNotifyAccess, async (req, res) => {
+    if (req.serviceCaller !== 'core-api') throw httpError(403, 'FORBIDDEN', '仅允许资源服务读取提醒日期。');
+    const rule = (await store.center.settings()).rules['resource.expiry'];
+    return res.json({ days: rule?.days || [], managed: Boolean(rule), emailEnabled: !(await channelStopped('email')) });
   });
 
   app.post('/v1/notifications', rateLimit({
@@ -970,6 +917,18 @@ function createApp({
       next(error);
       return undefined;
     }
+  });
+
+  app.post('/app/energy-alert', checkAppAccess, rateLimit({ windowMs: 60000, limit: 10 }), async (req, res) => {
+    const { balance, threshold } = z.object({ balance: z.number().finite(), threshold: z.number().nonnegative() }).parse(req.body);
+    const category = 'campus.energy.low';
+    const rule = (await store.center.settings()).rules[category];
+    if (!rule || balance >= threshold) return res.json({ managed: false });
+    const day = new Date(Date.now() + 480 * 60000).toISOString().slice(0, 10);
+    const outcome = await center.dispatch({ idempotencyKey: 'energy-' + day, category, audience: { users: [req.appUserId] },
+      content: { kind: 'text', title: '宿舍电费余额偏低', summary: '当前余额 ' + balance.toFixed(2) + ' 元，低于设置的 ' + threshold.toFixed(2) + ' 元。' },
+      source: { service: 'android-app', entityType: 'energy' } }, { caller: 'android-app', requestId: req.id }, rule);
+    return res.json({ managed: outcome.managed });
   });
 
   app.get('/app/preferences', checkAppAccess, async (req, res, next) => {
@@ -1223,6 +1182,9 @@ function createApp({
   app.put('/management/templates/:key', checkManagementAccess, async (req, res, next) => {
     try {
       const actor = z.string().trim().min(1).max(128).parse(req.body?.actor);
+      if (req.body.enabled === false && Object.values((await store.center.settings()).rules).some((rule) => rule.templateKey === req.params.key)) {
+        throw httpError(409, 'CONFLICT', '该模板已关联通知规则，请先解除关联。');
+      }
       const template = await orchestrator.saveTemplate({ ...req.body, key: req.params.key });
       return res.json({ template, actor });
     } catch (error) {
@@ -1233,6 +1195,9 @@ function createApp({
 
   app.delete('/management/templates/:key', checkManagementAccess, async (req, res, next) => {
     try {
+      if (Object.values((await store.center.settings()).rules).some((rule) => rule.templateKey === req.params.key)) {
+        throw httpError(409, 'CONFLICT', '该模板已关联通知规则，请先解除关联。');
+      }
       const deleted = await orchestrator.deleteTemplate(req.params.key);
       if (!deleted) throw httpError(404, 'TEMPLATE_NOT_FOUND', '通知模板不存在。');
       return res.status(204).end();
@@ -1309,6 +1274,17 @@ function createApp({
     standardHeaders: 'draft-8',
     legacyHeaders: false,
     message: { error: '测试或重试操作过于频繁，请稍后再试。', code: 'MANAGEMENT_SEND_RATE_LIMITED' },
+  });
+
+  app.get('/management/center', checkManagementAccess, async (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(await center.overview());
+  });
+  app.put('/management/center', checkManagementAccess, async (req, res) => {
+    res.json(await center.save(req.body));
+  });
+  app.post('/management/center/action', managementSendLimiter, checkManagementAccess, async (req, res) => {
+    res.json(await center.action(req.body, { caller: req.serviceCaller, requestId: req.id }));
   });
 
   app.post('/management/test', managementSendLimiter, checkManagementAccess, async (req, res, next) => {
@@ -1474,6 +1450,7 @@ function createApp({
 
   app.post('/management/app/test', managementSendLimiter, checkManagementAccess, async (req, res, next) => {
     try {
+      await requireChannelEnabled('app', 'App');
       const input = appTestNotificationSchema.parse(req.body);
       const registration = await store.getAppOverview({ userId: input.userId, limit: 1 });
       if (registration.devices.total === 0) {
