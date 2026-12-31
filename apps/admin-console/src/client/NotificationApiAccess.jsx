@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useViewLoad } from './useLatestRequest.js';
 import { createPortal } from 'react-dom';
 import {
   Ban,
@@ -146,7 +147,7 @@ export default function NotificationApiAccess({ session, onError, onMessage }) {
     }
   }, [onError]);
 
-  useEffect(() => { loadAccess(); }, [loadAccess]);
+  useViewLoad(loadAccess);
 
   const loadRequests = useCallback(async () => {
     if (mode !== 'logs') return;
@@ -165,7 +166,7 @@ export default function NotificationApiAccess({ session, onError, onMessage }) {
     }
   }, [mode, onError, requestFilters, requestPage]);
 
-  useEffect(() => { loadRequests(); }, [loadRequests]);
+  useViewLoad(loadRequests, mode === 'logs');
 
   const apiBaseUrl = useMemo(() => `${window.location.origin}${access.apiBasePath}`, [access.apiBasePath]);
   const curlExample = useMemo(() => [

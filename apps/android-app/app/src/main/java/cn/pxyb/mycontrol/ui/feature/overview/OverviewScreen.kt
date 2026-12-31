@@ -104,15 +104,18 @@ fun OverviewScreen(
     var retryExternalApplicationId by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val isTablet = useTwoPaneLayout()
     val width = appContentWidth()
+    val isTablet = useTwoPaneLayout()
     val quickActionWidth = if (isTablet) (width - AppPageHorizontalPadding * 2 - 24.dp) / 2.6f else width
     val quickActionColumns = quickActionColumnCount(quickActionWidth, LocalDensity.current.fontScale)
     val quickActionRows = remember(state.homeQuickActionOrder, state.hiddenHomeQuickActions, quickActionColumns) {
         state.homeQuickActionOrder.filterNot { it in state.hiddenHomeQuickActions }.chunked(quickActionColumns)
     }
     val visibleQuickActionRows = if (showAllQuickActions) quickActionRows else quickActionRows.take(1)
-    val applicationRows = remember(state.externalApplications) { state.externalApplications.chunked(2) }
+    val applicationColumns = cn.pxyb.mycontrol.ui.components.layout.adaptiveGridColumnCount(
+        width - AppPageHorizontalPadding * 2, LocalDensity.current.fontScale, 144.dp, 2,
+    )
+    val applicationRows = remember(state.externalApplications, applicationColumns) { state.externalApplications.chunked(applicationColumns) }
     val applicationsLoad = state.sectionLoadStates[DataSection.ExternalApplications]
     val listState = rememberLazyListState()
     val dark = isAppInDarkTheme()
@@ -242,12 +245,16 @@ fun OverviewScreen(
             if (state.offlineMode) {
                 item(key = "offline-notice") { OfflineSnapshotNotice(state.cachedAtMillis) }
             }
-            item(key = "overview-workspace") {
-                AppSectionColumns(
-                    leadingWeight = 1.6f,
-                    leading = { HomeScheduleCard(state, onOpenWorkspace, onOpenTodo, onSetTodoCompleted, onRetrySection) },
-                    trailing = quickActions,
-                )
+            val schedule: @Composable () -> Unit = {
+                HomeScheduleCard(state, onOpenWorkspace, onOpenTodo, onSetTodoCompleted, onRetrySection)
+            }
+            if (isTablet) {
+                item(key = "overview-workspace", contentType = "workspace") {
+                    AppSectionColumns(leadingWeight = 1.6f, leading = schedule, trailing = quickActions)
+                }
+            } else {
+                item(key = "overview-schedule", contentType = "schedule") { schedule() }
+                item(key = "overview-actions", contentType = "actions") { quickActions() }
             }
             item(key = "campus-services") {
                 AppPanel {
@@ -300,7 +307,7 @@ fun OverviewScreen(
                                     }
                                 }
                             }
-                            if (row.size == 1) Spacer(Modifier.weight(1f))
+                            if (row.size < applicationColumns) Spacer(Modifier.weight(1f))
                         }
                     }
                 }

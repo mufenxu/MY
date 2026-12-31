@@ -4,19 +4,21 @@ ARG NODE_IMAGE=node:24-bookworm-slim@sha256:6f7b03f7c2c8e2e784dcf9295400527b9b12
 
 FROM ${NODE_IMAGE} AS admin-build
 WORKDIR /build/apps/exam-admin
+COPY packages/platform-browser-runtime/package.json /build/packages/platform-browser-runtime/
+COPY packages/pearl-tokens/package.json /build/packages/pearl-tokens/
+COPY apps/exam-admin/package*.json ./
+RUN --mount=type=cache,target=/root/.npm npm ci --prefer-offline --no-audit --no-fund
 COPY packages/platform-browser-runtime/ /build/packages/platform-browser-runtime/
 COPY packages/pearl-tokens/ /build/packages/pearl-tokens/
-COPY apps/exam-admin/package*.json ./
-RUN npm ci --no-audit --no-fund
 COPY apps/exam-admin/ ./
 RUN npm run build
 
 FROM ${NODE_IMAGE} AS api-deps
 WORKDIR /build/services/exam-api
-COPY packages/platform-auth/ /build/packages/platform-auth/
-COPY packages/api-contract/ /build/packages/api-contract/
+COPY packages/platform-auth/package.json /build/packages/platform-auth/
+COPY packages/api-contract/package.json /build/packages/api-contract/
 COPY services/exam-api/package*.json ./
-RUN npm ci --omit=dev --no-audit --no-fund
+RUN --mount=type=cache,target=/root/.npm npm ci --prefer-offline --omit=dev --no-audit --no-fund
 
 FROM ${NODE_IMAGE} AS runtime
 ENV NODE_ENV=production \

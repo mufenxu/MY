@@ -7,9 +7,18 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.material.icons.outlined.Refresh
 import cn.pxyb.mycontrol.ui.components.layout.AppPageHorizontalPadding
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.verticalScroll
+import cn.pxyb.mycontrol.ui.DataSection
+import cn.pxyb.mycontrol.ui.components.button.AppDialogPrimaryButton
+import androidx.compose.material.icons.outlined.Build
+import cn.pxyb.mycontrol.ui.components.dialog.AppDialog
+import cn.pxyb.mycontrol.ui.components.display.AppDetailRow
+import cn.pxyb.mycontrol.ui.feature.agenda.AgendaSource
+import cn.pxyb.mycontrol.ui.feature.agenda.agendaCourseWeek
+import cn.pxyb.mycontrol.ui.feature.agenda.agendaTime
+import cn.pxyb.mycontrol.ui.feature.agenda.buildAgenda
+import cn.pxyb.mycontrol.ui.feature.campus.timetable.CourseDetailDialog
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -22,26 +31,22 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CalendarMonth
-import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.layout.Box
 import cn.pxyb.mycontrol.ui.components.layout.appPageContentPadding
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import cn.pxyb.mycontrol.ui.feature.agenda.AgendaUiState
 import cn.pxyb.mycontrol.ui.feature.agenda.agendaItems
@@ -50,7 +55,6 @@ import cn.pxyb.mycontrol.data.TodoTask
 import cn.pxyb.mycontrol.ui.components.dialog.AppConfirmDialog
 import cn.pxyb.mycontrol.ui.components.display.AppIconTile
 import cn.pxyb.mycontrol.ui.components.display.AppSectionHeader
-import cn.pxyb.mycontrol.ui.components.feedback.AppEmptyState
 import cn.pxyb.mycontrol.ui.components.feedback.AppFeedbackBanner
 import cn.pxyb.mycontrol.ui.components.feedback.AppSkeletonList
 import cn.pxyb.mycontrol.ui.components.filter.AppFilterChip
@@ -69,7 +73,6 @@ import cn.pxyb.mycontrol.ui.feature.todos.TodoEditorDialog
 import cn.pxyb.mycontrol.ui.feature.todos.TodoEditorSave
 import cn.pxyb.mycontrol.ui.navigation.AppRoute
 import cn.pxyb.mycontrol.ui.navigation.WorkspaceDestination
-import cn.pxyb.mycontrol.ui.theme.ColorTokens
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import cn.pxyb.mycontrol.ui.components.feedback.AppUndoBanner
@@ -83,6 +86,8 @@ fun TodayScreen(
     state: TodayUiState,
     agendaState: AgendaUiState,
     onRefreshAgenda: () -> Unit,
+    onRetryAgenda: (AgendaSource) -> Unit,
+    onRetrySection: (DataSection) -> Unit,
     contentPadding: PaddingValues,
     onBack: () -> Unit,
     onRefresh: () -> Unit,
@@ -114,6 +119,17 @@ fun TodayScreen(
         state.todoSnapshot.tasks.filterNot { it.id == pendingRemoval.id }
     }
     val queueTodoDelete: (String) -> Unit = { pendingRemoval.stage(it, onDeleteTodo) }
+    var showTools by rememberSaveable { mutableStateOf(false) }
+    if (showTools) AppDialog(title = "日程工具", onDismissRequest = { showTools = false }) {
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            listOf("截图转待办" to AppRoute.Screenshot, "学习计时" to AppRoute.Study).forEach { (name, route) ->
+                cn.pxyb.mycontrol.ui.components.button.AppDialogSecondaryButton(name, onClick = {
+                    showTools = false
+                    onOpenFeature(route)
+                }, modifier = Modifier.fillMaxWidth())
+            }
+        }
+    }
     var confirmCalendarSync by remember { mutableStateOf(false) }
     var workspaceSection by rememberSaveable(initialSection) {
         mutableStateOf(when (initialSection) {
@@ -128,15 +144,13 @@ fun TodayScreen(
         WorkspaceSection.Timetable -> WorkspaceDestination.Timetable
         WorkspaceSection.Todos -> WorkspaceDestination.Todos
     }
-    val sections = remember(workspaceSection, state.sectionLoadStates) {
-        when (workspaceSection) {
-            WorkspaceSection.Timetable -> listOf(cn.pxyb.mycontrol.ui.DataSection.Campus)
-            WorkspaceSection.Todos -> listOf(cn.pxyb.mycontrol.ui.DataSection.Todos)
-            WorkspaceSection.Today -> listOf(cn.pxyb.mycontrol.ui.DataSection.Campus, cn.pxyb.mycontrol.ui.DataSection.Todos, cn.pxyb.mycontrol.ui.DataSection.Resources)
-        }.mapNotNull { state.sectionLoadStates[it] }
+    val sectionKeys = when (workspaceSection) {
+        WorkspaceSection.Timetable -> listOf(DataSection.Campus)
+        WorkspaceSection.Todos -> listOf(DataSection.Todos)
+        WorkspaceSection.Today -> listOf(DataSection.Campus, DataSection.Todos, DataSection.Resources)
     }
-    val refreshing = remember(sections) { sections.any { it.refreshing } }
-    val sectionError = remember(sections) { sections.mapNotNull { it.error }.firstOrNull() }
+    val sections = sectionKeys.mapNotNull { state.sectionLoadStates[it] }
+    val refreshing = sections.any { it.refreshing }
     val cachedAtMillis = remember(sections) { sections.filter { it.fromCache }.mapNotNull { it.cachedAtMillis }.minOrNull() }
     LaunchedEffect(workspaceSection) {
         onSectionChange(visibleDestination)
@@ -160,35 +174,55 @@ fun TodayScreen(
             addingTodo = true
         }
     }
-    val week = remember(state.timetable?.currentCalendarText) {
-        Regex("第(\\d+)周").find(state.timetable?.currentCalendarText.orEmpty())?.groupValues?.getOrNull(1)?.toIntOrNull()
-    }
     val currentDate = LocalDate.now()
-    val tomorrowDate = currentDate.plusDays(1)
-    val today = currentDate.dayOfWeek.value
-    val tomorrow = tomorrowDate.dayOfWeek.value
-    val currentWeek = week
-    val tomorrowWeek = if (today == 7 && currentWeek != null) currentWeek + 1 else currentWeek
-
-    val courses = remember(state.timetable, currentWeek, today) {
-        state.timetable?.courses.orEmpty()
-            .filter { it.day == today && (currentWeek == null || it.weeks.isEmpty() || currentWeek in it.weeks) }
-            .sortedBy(CampusCourse::startSection)
+    val date = remember(selectedDate) { LocalDate.parse(selectedDate) }
+    val inAgenda = workspaceSection == WorkspaceSection.Today
+    val entries = remember(inAgenda, date, currentDate, state.timetable, visibleTodos, agendaState.rooms, agendaState.seats) {
+        if (inAgenda) buildAgenda(date, state.timetable, visibleTodos, agendaState.rooms, agendaState.seats) else emptyList()
     }
-    val tomorrowCourses = remember(state.timetable, tomorrowWeek, tomorrow) {
-        state.timetable?.courses.orEmpty()
-            .filter { it.day == tomorrow && (tomorrowWeek == null || it.weeks.isEmpty() || tomorrowWeek in it.weeks) }
-            .sortedBy(CampusCourse::startSection)
+    var selectedEntryId by rememberSaveable { mutableStateOf<String?>(null) }
+    selectedEntryId?.let { id ->
+        val entry = entries.firstOrNull { it.id == id }
+        val dismiss = { selectedEntryId = null }
+        if (entry == null) {
+            LaunchedEffect(id) { dismiss() }
+        } else if (id.startsWith("course:")) {
+            state.timetable?.let { timetable ->
+                timetable.courses.firstOrNull { "course:${it.id}:$date" == id }?.let { course ->
+                    CourseDetailDialog(course, agendaCourseWeek(timetable, date) ?: 0, dismiss)
+                }
+            }
+        } else {
+            val room = agendaState.rooms.firstOrNull { "room:${it.id}" == id }
+            val seat = agendaState.seats.firstOrNull { "seat:${it.id}" == id }
+            AppDialog(
+                title = entry.title, subtitle = "${entry.kind}预约详情", onDismissRequest = dismiss,
+                footer = {
+                    AppDialogPrimaryButton("管理预约", onClick = {
+                        dismiss()
+                        if (room != null) onOpenReservation() else onOpenLibrarySeatReservation()
+                    }, modifier = Modifier.fillMaxWidth())
+                },
+            ) {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    AppDetailRow("日期", date.toString())
+                    AppDetailRow("时间", "${agendaTime(entry.start)} – ${agendaTime(entry.end)}")
+                    if (entry.location.isNotBlank()) AppDetailRow("地点", entry.location)
+                    AppDetailRow("状态", room?.statusText ?: seat?.statusText.orEmpty())
+                    seat?.message?.takeIf(String::isNotBlank)?.let { AppDetailRow("说明", it) }
+                    agendaState.sourceErrors[if (room != null) AgendaSource.Rooms else AgendaSource.Seats]?.let {
+                        Text(it, color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+        }
     }
-    val tomorrowDayName = when (tomorrow) {
-        1 -> "周一"
-        2 -> "周二"
-        3 -> "周三"
-        4 -> "周四"
-        5 -> "周五"
-        6 -> "周六"
-        7 -> "周日"
-        else -> "明日"
+    val tomorrowDate = date.plusDays(1)
+    val tomorrowWeek = state.timetable?.let { agendaCourseWeek(it, tomorrowDate) }
+    val tomorrowCourses = remember(inAgenda, state.timetable, tomorrowDate, tomorrowWeek) {
+        if (!inAgenda) emptyList() else state.timetable?.courses.orEmpty()
+            .filter { it.day == tomorrowDate.dayOfWeek.value && (it.weeks.isEmpty() || tomorrowWeek != null && tomorrowWeek in it.weeks) }
+            .sortedBy(CampusCourse::startSection)
     }
     val activeTodos = remember(visibleTodos) {
         visibleTodos.filterNot(TodoTask::completed)
@@ -213,7 +247,14 @@ fun TodayScreen(
         }
     }
     val isTablet = useTwoPaneLayout()
-    val pageListState = rememberLazyListState()
+    val agendaListState = rememberLazyListState()
+    val todoListState = rememberLazyListState()
+    val timetableListState = rememberLazyListState()
+    val pageListState = when (workspaceSection) {
+        WorkspaceSection.Today -> agendaListState
+        WorkspaceSection.Todos -> todoListState
+        WorkspaceSection.Timetable -> timetableListState
+    }
     val attentionListState = rememberLazyListState()
     LaunchedEffect(searchTarget) {
         if (initialSection == WorkspaceDestination.Timetable &&
@@ -229,7 +270,7 @@ fun TodayScreen(
     val timetableState = rememberSaveableStateHolder()
     val workspaceTabs: @Composable () -> Unit = {
         Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             listOf(
@@ -264,7 +305,10 @@ fun TodayScreen(
                 },
             )
         }
-        if (visibleTodos.isEmpty()) {
+        val todoLoad = state.sectionLoadStates[DataSection.Todos]
+        if (visibleTodos.isEmpty() && todoLoad?.refreshing == true && todoLoad.updatedAtMillis == null) {
+            item(key = "todos-loading") { AppSkeletonList() }
+        } else if (visibleTodos.isEmpty() && todoLoad?.error == null) {
             item(key = "todos-empty", contentType = "empty") {
                 AppPanel(onClick = { addingTodo = true }) {
                     Row(
@@ -284,21 +328,11 @@ fun TodayScreen(
         }
     }
 
-    @Composable
-    fun featureLinks() {
-        val entries = listOf("截图转待办" to AppRoute.Screenshot, "学习计时" to AppRoute.Study)
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            entries.forEach { (label, route) ->
-                cn.pxyb.mycontrol.ui.components.button.AppSecondaryButton(text = label, onClick = { onOpenFeature(route) })
-            }
-        }
+    val workspaceSubtitle = when (workspaceSection) {
+        WorkspaceSection.Timetable -> state.timetable?.currentCalendarText.orEmpty()
+        WorkspaceSection.Todos -> ""
+        WorkspaceSection.Today -> "${date.monthValue}月${date.dayOfMonth}日 · ${entries.count { it.kind == "课程" }} 节课 · ${entries.count { it.kind == "待办截止" }} 项待办到期"
     }
-
-    val workspaceSubtitle = listOfNotNull(
-            state.timetable?.currentCalendarText?.takeIf(String::isNotBlank),
-            "${courses.size} 节课",
-            "${activeTodos.size} 项待办",
-        ).joinToString(" · ")
 
     val workspaceHeaderContent: LazyListScope.() -> Unit = {
         val hasPendingTodos = workspaceSection != WorkspaceSection.Timetable && state.pendingTodoMutations > 0
@@ -315,15 +349,23 @@ fun TodayScreen(
                 )
             }
         }
-        sectionError?.let { message ->
-            item(key = "today-error", contentType = "banner") {
-                AppFeedbackBanner(message, error = true, onRetry = refreshWorkspace)
+        sectionKeys.forEach { section ->
+            val load = state.sectionLoadStates[section] ?: return@forEach
+            load.error?.let { message ->
+                item(key = "workspace-error-$section", contentType = "banner") {
+                    val label = when (section) {
+                        DataSection.Campus -> "课表"
+                        DataSection.Todos -> "待办"
+                        else -> "到期资源"
+                    }
+                    AppFeedbackBanner(message, title = "${label}刷新失败", type = AppFeedbackType.Error,
+                        onRetry = if (load.refreshing) null else ({ onRetrySection(section) }))
+                }
             }
         }
 
         if (workspaceSection != WorkspaceSection.Timetable) {
             item(key = "workspace-sections", contentType = "filter") { workspaceTabs() }
-            item(key = "workspace-features") { featureLinks() }
         }
     }
 
@@ -331,17 +373,16 @@ fun TodayScreen(
         agendaItems(
             state = agendaState,
             timetable = state.timetable,
-            todos = visibleTodos,
-            date =LocalDate.parse(selectedDate),
+            items = entries,
+            date = date,
             onDateChange = { selectedDate = it.toString() },
-            onRefresh = refreshWorkspace,
-            onOpen = { kind ->
-                when (kind) {
-                    "课程" -> onOpenFeature(AppRoute.Timetable)
-                    "研讨间" -> onOpenReservation()
-                    "座位" -> onOpenLibrarySeatReservation()
-                    else -> workspaceSection = WorkspaceSection.Todos
-                }
+            courseLoad = state.sectionLoadStates[DataSection.Campus],
+            todoLoad = state.sectionLoadStates[DataSection.Todos],
+            onRetryCourse = { onRetrySection(DataSection.Campus) },
+            onRetryAgenda = onRetryAgenda,
+            onOpen = { entry ->
+                if (entry.id.startsWith("todo:")) editingTodoId = entry.id.removePrefix("todo:")
+                else selectedEntryId = entry.id
             },
             wide = isTablet,
         )
@@ -354,56 +395,19 @@ fun TodayScreen(
     }
 
     val attentionContent: LazyListScope.() -> Unit = {
-        // 🌟 明日课程预告
-        item(key = "tomorrow-courses-title", contentType = "section") {
-            AppSectionHeader(
-                title = "明日课程预告",
-                subtitle = if (tomorrowCourses.isNotEmpty()) {
-                    "第${tomorrowWeek ?: currentWeek ?: 1}周 · $tomorrowDayName (共 ${tomorrowCourses.size} 节)"
-                } else {
-                    "$tomorrowDayName 暂无排课"
-                },
-            )
-        }
-        if (tomorrowCourses.isEmpty()) {
-            item(key = "tomorrow-courses-empty", contentType = "empty") {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                    border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        AppIconTile(
-                            icon = Icons.Outlined.CheckCircle,
-                            tint = ColorTokens.Green.foreground,
-                            background = ColorTokens.Green.container,
-                            modifier = Modifier.size(34.dp),
-                        )
-                        Column {
-                            Text(
-                                "明天暂无排课",
-                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                            )
-                            Text(
-                                "可以提前规划自主学习或处理个人待办",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
+        val previewLabel = if (date == currentDate) "明日" else "次日"
+        if (tomorrowCourses.isNotEmpty()) {
+            item(key = "tomorrow-courses-title", contentType = "section") {
+                AppSectionHeader(
+                    title = "${previewLabel}课程预告",
+                    subtitle = "${tomorrowDate.monthValue}月${tomorrowDate.dayOfMonth}日 · ${tomorrowCourses.size} 节课",
+                )
             }
-        } else {
             items(tomorrowCourses, key = { "tomorrow-${it.id}" }, contentType = { "course-tomorrow" }) { course ->
                 CourseCard(
                     course = course,
                     selectedWeek = tomorrowWeek,
-                    tag = "明日",
+                    tag = previewLabel,
                 )
             }
         }
@@ -441,7 +445,7 @@ fun TodayScreen(
             WorkspaceSection.Timetable -> "课表"
             WorkspaceSection.Todos -> "个人待办"
         },
-        subtitle = if (workspaceSection == WorkspaceSection.Timetable) state.timetable?.currentCalendarText.orEmpty() else workspaceSubtitle,
+        subtitle = workspaceSubtitle,
         listState = pageListState,
         body = if (isTablet && workspaceSection == WorkspaceSection.Today) ({ topPadding ->
             Row(Modifier.fillMaxSize()) {
@@ -474,6 +478,9 @@ fun TodayScreen(
         refreshing = refreshing || (workspaceSection == WorkspaceSection.Today && agendaState.loading),
         onRefresh = refreshWorkspace,
         actions = {
+            if (workspaceSection != WorkspaceSection.Timetable) {
+                AppHeaderIconButton(icon = Icons.Outlined.Build, contentDescription = "日程工具", onClick = { showTools = true })
+            }
             if (wideTimetable) {
                 AppHeaderIconButton(
                     icon = Icons.Outlined.Refresh,

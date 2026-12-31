@@ -133,6 +133,7 @@ import cn.pxyb.mycontrol.ui.feature.tools.ToolsScreen
 import cn.pxyb.mycontrol.ui.feature.tools.PumpPage
 import cn.pxyb.mycontrol.ui.theme.ColorTokens
 import cn.pxyb.mycontrol.ui.theme.MotionTokens
+import cn.pxyb.mycontrol.ui.theme.LocalLowPowerGlass
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlin.math.abs
@@ -578,7 +579,7 @@ internal fun AuthenticatedShell(
                     startDestination = initialRoute,
                     // 键盘只改变页面的测量空间，避免逐帧更新外层共享尺寸并重组导航内容。
                     modifier = Modifier.fillMaxSize().imePadding().then(
-                        if (pageBackdrop != null && (bottomDockVisible || railAssistantVisible || toastGlassVisible)) {
+                        if (pageBackdrop != null && !LocalLowPowerGlass.current && (bottomDockVisible || railAssistantVisible || toastGlassVisible)) {
                             Modifier.layerBackdrop(pageBackdrop)
                         } else {
                             Modifier

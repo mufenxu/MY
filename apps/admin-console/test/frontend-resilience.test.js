@@ -263,7 +263,9 @@ test('console session, transfer and deep-link fixes stay in place', () => {
   assert.match(backup, /\/api\/backups\/upload[\s\S]*?timeoutMs: 10 \* 60 \* 1000/);
   assert.match(notifications, /\/api\/notifications\/cmcc\/media[\s\S]*?timeoutMs: 2 \* 60 \* 1000/);
   // 深链目标只同步一次，不能把每次渲染都新建的数组当作依赖。
-  assert.match(platform, /\}, \[targetAvailable, targetEntityId\]\);/);
+  assert.ok(dashboard.includes('<DiagnosticsView key={activeEntity}'));
+  assert.ok(platform.includes("const [serviceId, setServiceId] = useState(() => targetEntityId || 'all')"));
+  assert.ok(!platform.includes('setServiceId(targetEntityId)'));
   // 线上站点根路径是品牌官网，控制台入口不能指向 `/`。
   assert.doesNotMatch(platform, /<a href="\/"/);
   assert.doesNotMatch(automation, /href: '\/\?view=/);

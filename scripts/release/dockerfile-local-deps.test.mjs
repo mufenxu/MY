@@ -62,25 +62,21 @@ test('each image build stage copies every local package the app installs', async
       const app = buildStageApp(stage);
       if (!app) continue;
 
-      const installAt = stage.lines.findIndex((line) => /^RUN\s+npm\s+ci\b/.test(line));
-      if (installAt < 0) continue;
-
-      const copied = new Set();
-      stage.lines.forEach((line, index) => {
-        const copy = /^COPY\s+(?:--\S+\s+)*packages\/([^/\s]+)\//.exec(line);
-        if (!copy) return;
-        if (index > installAt) {
-          problems.push(`${name}:${stage.name} 在 npm ci 之后才复制 packages/${copy[1]}，依赖解析会失败`);
-          return;
+      const installAt = stage.lines.findIndex((line) => /^RUN\s+(?:--\S+\s+)*npm\s+ci\b/.test(line));
+      if (installAt < 0) {
+        problems.push(name + ':' + stage.name + ' 缺少 npm ci');
+        continue;
+      }
+      const buildAt = stage.lines.findIndex((line) => /^RUN\s+npm\s+run\s+build\b/.test(line));
+      for (const { packageDir } of await fileDependencies(app.kind, app.name)) {
+        const prefix = 'COPY packages/' + packageDir + '/';
+        const manifestAt = stage.lines.findIndex((line) => line.startsWith(prefix + 'package.json '));
+        const sourceAt = stage.lines.findIndex((line) => line.startsWith(prefix + ' '));
+        if (manifestAt < 0 || manifestAt >= installAt || (sourceAt >= 0 && sourceAt < installAt)) {
+          problems.push(name + ':' + stage.name + ' 安装前应只复制 ' + packageDir + ' 的 package.json');
         }
-        copied.add(copy[1]);
-      });
-
-      for (const dependency of await fileDependencies(app.kind, app.name)) {
-        if (!copied.has(dependency.packageDir)) {
-          problems.push(
-            `${name}:${stage.name} 构建 ${app.kind}/${app.name} 依赖 ${dependency.dependency}（packages/${dependency.packageDir}），但没有先复制该目录`,
-          );
+        if (app.kind === 'apps' && (sourceAt < 0 || sourceAt >= buildAt)) {
+          problems.push(name + ':' + stage.name + ' 构建前未复制 ' + packageDir + ' 源码');
         }
       }
     }

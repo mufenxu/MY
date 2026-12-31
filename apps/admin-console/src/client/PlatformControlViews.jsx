@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useViewLoad } from './useLatestRequest.js';
 import {
   Activity,
   AlertTriangle,
@@ -72,7 +73,7 @@ export function TaskCenterView({ onNavigate, targetEntityId = '' }) {
     }
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useViewLoad(load);
   // 深链定位只做一次：任务列表每 15 秒轮询刷新，如果每次都重跑，
   // 用户的筛选会被清空、页面会被反复滚回目标行。
   const locatedTaskRef = useRef('');
@@ -80,8 +81,6 @@ export function TaskCenterView({ onNavigate, targetEntityId = '' }) {
     if (!targetEntityId || !data?.tasks) return undefined;
     if (locatedTaskRef.current === targetEntityId) return undefined;
     locatedTaskRef.current = targetEntityId;
-    setStatusFilter('all');
-    setSourceFilter('all');
     const frame = window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
       const target = [...document.querySelectorAll('[data-task-entity-id]')]
         .find((element) => element.dataset.taskEntityId === targetEntityId);
@@ -245,7 +244,7 @@ export function ConfigurationView({ session, targetEntityId = '', services = [] 
     }
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useViewLoad(load);
   useEffect(() => {
     if (!targetEntityId || !overview?.changes) return undefined;
     const frame = window.requestAnimationFrame(() => {
@@ -482,13 +481,6 @@ export function DiagnosticsView({ services, session, targetEntityId = '' }) {
   const [error, setError] = useState('');
   const canRun = hasRole(session.user?.role, 'operator');
 
-  // 只在深链目标本身变化（或它所在的服务列表首次到位）时同步一次。
-  // monitoredServices 每次渲染都是新数组，直接作依赖会让下拉框被反复改回目标服务。
-  const targetAvailable = Boolean(targetEntityId) && monitoredServices.some((service) => service.id === targetEntityId);
-  useEffect(() => {
-    if (targetAvailable) setServiceId(targetEntityId);
-  }, [targetAvailable, targetEntityId]);
-
   async function runTrace() {
     setBusy('trace'); setError('');
     try {
@@ -606,8 +598,8 @@ export function PublicStatusView() {
     finally { setLoading(false); }
   }, []);
 
+  useViewLoad(load);
   useEffect(() => {
-    load();
     // 公开状态页常被长期挂在后台标签页里：隐藏时不轮询，回到前台立即补一次。
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') load();

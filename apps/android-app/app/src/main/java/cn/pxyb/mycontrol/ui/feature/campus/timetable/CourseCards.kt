@@ -194,7 +194,11 @@ internal fun CourseDetailContent(course: CampusCourse, selectedWeek: Int) {
         AppDetailRow(label = "课程代码", value = course.courseCode.ifBlank { "无" }, icon = Icons.Outlined.Info)
         AppDetailRow(
             label = "当前状态",
-            value = if (isThisWeek) "本周 (第 $selectedWeek 周) 有课安排" else "第 $selectedWeek 周无课 (非本周)",
+            value = when {
+                selectedWeek <= 0 -> "教学周次尚未确定"
+                isThisWeek -> "第 $selectedWeek 周有课"
+                else -> "第 $selectedWeek 周无课"
+            },
             icon = Icons.Outlined.CheckCircle,
         )
     }

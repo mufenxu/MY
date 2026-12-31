@@ -9,34 +9,46 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+enum class AgendaSource { Rooms, Seats }
+
 @Immutable
 data class AgendaUiState(
     val loading: Boolean = false,
     val rooms: List<CampusMyReservation> = emptyList(),
     val seats: List<LibrarySeatReservationRecord> = emptyList(),
     val loaded: Boolean = false,
-    val errors: List<String> = emptyList(),
+    val sourceErrors: Map<AgendaSource, String> = emptyMap(),
 )
 
 class AgendaStateHolder(parentScope: CoroutineScope, private val campus: CampusRepository, onExpired: (String) -> Unit,
     onSchoolAccountRequired: () -> Unit = {}) :
     FeatureStateHolder<AgendaUiState>(parentScope, AgendaUiState(), onExpired, onSchoolAccountRequired) {
-    fun refresh() {
+    fun refresh(source: AgendaSource? = null) {
         if (mutableState.value.loading) return
         scope.launch {
-            mutableState.update { it.copy(loading = true, errors = emptyList()) }
-            val errors = mutableListOf<String>()
+            mutableState.update { it.copy(loading = true) }
+            val errors = mutableState.value.sourceErrors.toMutableMap()
             var rooms = mutableState.value.rooms
             var seats = mutableState.value.seats
-            try { rooms = campus.campusMyReservations() } catch (error: Throwable) {
-                handleRequestFailure(error)
-                errors += "研讨间记录未更新：${error.message ?: "请稍后重试"}"
+            if (source == null || source == AgendaSource.Rooms) {
+                try {
+                    errors.remove(AgendaSource.Rooms)
+                    rooms = campus.campusMyReservations()
+                } catch (error: Throwable) {
+                    handleRequestFailure(error)
+                    errors[AgendaSource.Rooms] = "研讨间记录未更新：${error.message ?: "请稍后重试"}"
+                }
             }
-            try { seats = campus.librarySeatReservations() } catch (error: Throwable) {
-                handleRequestFailure(error)
-                errors += "座位记录未更新：${error.message ?: "请稍后重试"}"
+            if (source == null || source == AgendaSource.Seats) {
+                try {
+                    errors.remove(AgendaSource.Seats)
+                    seats = campus.librarySeatReservations()
+                } catch (error: Throwable) {
+                    handleRequestFailure(error)
+                    errors[AgendaSource.Seats] = "座位记录未更新：${error.message ?: "请稍后重试"}"
+                }
             }
-            mutableState.update { it.copy(loading = false, rooms = rooms, seats = seats, loaded = true, errors = errors) }
+            mutableState.update { it.copy(loading = false, rooms = rooms, seats = seats, loaded = true, sourceErrors = errors) }
         }
     }
     override fun clearPendingState(current: AgendaUiState) = current.copy(loading = false)

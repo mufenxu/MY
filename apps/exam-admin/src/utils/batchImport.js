@@ -5,7 +5,6 @@
  */
 
 const SPREADSHEET_OPTION_LABELS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
-let excelParserPromise = null;
 let csvParserPromise = null;
 const MAX_SPREADSHEET_FILE_BYTES = 10 * 1024 * 1024;
 const MAX_SPREADSHEET_ROWS = 10000;
@@ -376,12 +375,12 @@ const decodeSpreadsheetCsv = (arrayBuffer) => {
         }
     }
 };
-
-const getExcelParser = () => {
-    if (!excelParserPromise) {
-        excelParserPromise = import('exceljs').then((module) => module.default || module);
-    }
-    return excelParserPromise;
+// Vite 的页面与 Worker 共用同一个带内容哈希的浏览器包。Node 直接返回 CommonJS 导出。
+const getExcelParser = async () => {
+    const { default: source } = await import('exceljs/dist/exceljs.min.js?url');
+    if (typeof source !== 'string') return source;
+    await import(/* @vite-ignore */ source);
+    return globalThis.ExcelJS;
 };
 
 const getCsvParser = () => {
@@ -464,10 +463,13 @@ export async function readQuestionsFromSpreadsheetFile(file) {
     const fileName = file.name || '';
     const extension = fileName.split('.').pop()?.toLowerCase() || '';
     if (!['csv', 'xlsx'].includes(extension)) throw new Error('只支持 .xlsx 或 .csv 文件');
-    const isCsv = extension === 'csv';
     const arrayBuffer = await file.arrayBuffer();
-    // Worker 与 Node 共用下方解析路径，保持压缩包、行列限制和单元格语义一致。
-    if (!isCsv && typeof window !== 'undefined' && typeof window.Worker === 'function') {
+    if (extension === 'csv') {
+        const Papa = await getCsvParser();
+        const rows = parseCsvRows(Papa, decodeSpreadsheetCsv(arrayBuffer));
+        return createQuestionTextFromSpreadsheetRows(rows, fileName);
+    }
+    if (typeof window !== 'undefined' && typeof window.Worker === 'function') {
         return new Promise((resolve, reject) => {
             const worker = new Worker(new URL('./spreadsheet.worker.js', import.meta.url), { type: 'module' });
             const fail = (message) => {
@@ -484,34 +486,33 @@ export async function readQuestionsFromSpreadsheetFile(file) {
             worker.postMessage({ arrayBuffer, fileName }, [arrayBuffer]);
         });
     }
-    let rows;
-    if (isCsv) {
-        const Papa = await getCsvParser();
-        rows = parseCsvRows(Papa, decodeSpreadsheetCsv(arrayBuffer));
-    } else {
-        inspectXlsxArchive(arrayBuffer);
-        const ExcelJS = await getExcelParser();
-        const workbook = new ExcelJS.Workbook();
-        await workbook.xlsx.load(arrayBuffer);
-        const sheet = workbook.worksheets[0];
-        if (!sheet) return '';
-        if (sheet.rowCount > MAX_SPREADSHEET_ROWS || sheet.columnCount > MAX_SPREADSHEET_COLUMNS) {
-            throw new Error('表格最多允许 10000 行、100 列');
-        }
-        rows = [];
-        sheet.eachRow({ includeEmpty: false }, (row) => {
-            rows.push(Array.from({ length: sheet.columnCount }, (_, index) => {
-                const cell = row.getCell(index + 1);
-                if (cell.value == null) return '';
-                if (cell.value instanceof Date) return cell.value.toISOString();
-                if (typeof cell.value === 'object' && 'result' in cell.value) return String(cell.value.result ?? '');
-                if (typeof cell.value === 'object' && Array.isArray(cell.value.richText)) {
-                    return cell.value.richText.map((part) => part.text || '').join('');
-                }
-                return cell.text || String(cell.value);
-            }));
-        });
+    return readQuestionsFromXlsxBuffer(arrayBuffer, fileName);
+}
+
+export async function readQuestionsFromXlsxBuffer(arrayBuffer, fileName) {
+    if (arrayBuffer.byteLength > MAX_SPREADSHEET_FILE_BYTES) throw new Error('表格文件不能超过 10 MiB');
+    inspectXlsxArchive(arrayBuffer);
+    const ExcelJS = await getExcelParser();
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(arrayBuffer);
+    const sheet = workbook.worksheets[0];
+    if (!sheet) return '';
+    if (sheet.rowCount > MAX_SPREADSHEET_ROWS || sheet.columnCount > MAX_SPREADSHEET_COLUMNS) {
+        throw new Error('表格最多允许 10000 行、100 列');
     }
+    const rows = [];
+    sheet.eachRow({ includeEmpty: false }, (row) => {
+        rows.push(Array.from({ length: sheet.columnCount }, (_, index) => {
+            const cell = row.getCell(index + 1);
+            if (cell.value == null) return '';
+            if (cell.value instanceof Date) return cell.value.toISOString();
+            if (typeof cell.value === 'object' && 'result' in cell.value) return String(cell.value.result ?? '');
+            if (typeof cell.value === 'object' && Array.isArray(cell.value.richText)) {
+                return cell.value.richText.map((part) => part.text || '').join('');
+            }
+            return cell.text || String(cell.value);
+        }));
+    });
     return createQuestionTextFromSpreadsheetRows(rows, fileName);
 }
 

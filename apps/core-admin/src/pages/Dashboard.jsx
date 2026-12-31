@@ -78,7 +78,7 @@ const Dashboard = () => {
         return () => window.clearTimeout(timerId);
     }, [fetchStats, loadTodos]);
 
-    // 图表延后到空闲时再挂载，避免首页首屏被 recharts 拖慢
+    // 图表延后到空闲时再挂载，优先展示统计和待办
     useEffect(() => {
         const reveal = () => setShowTrendChart(true);
         const idleId = 'requestIdleCallback' in window

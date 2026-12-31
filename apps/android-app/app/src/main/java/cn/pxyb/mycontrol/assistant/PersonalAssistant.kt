@@ -269,14 +269,14 @@ internal fun CampusTimetable.currentTeachingWeek(): Int? =
     schoolCalendar?.currentWeek
         ?: Regex("第(\\d+)(?:教学)?周").find(currentCalendarText)?.groupValues?.getOrNull(1)?.toIntOrNull()
 
-private fun todayCourses(timetable: CampusTimetable?, date: LocalDate): List<CampusCourse> {
+internal fun todayCourses(timetable: CampusTimetable?, date: LocalDate): List<CampusCourse> {
     val week = timetable?.currentTeachingWeek()
     return timetable?.courses.orEmpty()
         .filter { it.day == date.dayOfWeek.value && (week == null || it.weeks.isEmpty() || week in it.weeks) }
         .sortedBy { it.startSection }
 }
 
-private fun parseCourseRange(date: LocalDate, value: String, zoneId: ZoneId): Pair<Long, Long>? {
+internal fun parseCourseRange(date: LocalDate, value: String, zoneId: ZoneId): Pair<Long, Long>? {
     val matches = Regex("(\\d{1,2}):(\\d{2})").findAll(value).toList()
     if (matches.size < 2) return null
     fun time(match: MatchResult): LocalTime? = runCatching {

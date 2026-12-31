@@ -20,7 +20,7 @@ internal fun rememberReservationConflictGuard(timetable: CampusTimetable?, agend
         val date = runCatching { LocalDate.parse(dateText) }.getOrNull()
         val items = date?.let { buildAgenda(it, timetable, emptyList(), agenda.rooms, agenda.seats) }.orEmpty()
         val conflicts = date?.let { agendaConflicts(items, agendaInstant(it, start), agendaInstant(it, end), excludeId) }.orEmpty()
-        val incomplete = date == null || agendaCourseWarning(timetable, date) != null || !agenda.loaded || agenda.loading || agenda.errors.isNotEmpty()
+        val incomplete = date == null || agendaCourseWarning(timetable, date) != null || !agenda.loaded || agenda.loading || agenda.sourceErrors.isNotEmpty()
         if (conflicts.isEmpty() && !incomplete) action() else {
             detail = buildString {
                 if (conflicts.isNotEmpty()) append("该时段与以下日程重叠：\n" + conflicts.joinToString("\n") { "${agendaTime(it.start)}—${agendaTime(it.end)} ${it.title}" })

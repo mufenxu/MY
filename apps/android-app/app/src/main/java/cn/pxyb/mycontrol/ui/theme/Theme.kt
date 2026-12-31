@@ -1,6 +1,18 @@
 package cn.pxyb.mycontrol.ui.theme
 
 import android.app.Activity
+import android.content.BroadcastReceiver
+import android.content.Intent
+import android.content.IntentFilter
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
 import android.content.Context
 import android.content.ContextWrapper
 import android.graphics.drawable.ColorDrawable
@@ -104,6 +116,7 @@ private val DarkColors = darkColorScheme(
 )
 
 private val LocalAppDarkTheme = staticCompositionLocalOf { false }
+internal val LocalLowPowerGlass = staticCompositionLocalOf { false }
 private val LocalAppReduceMotion = staticCompositionLocalOf { false }
 
 @Composable
@@ -135,20 +148,32 @@ fun MYControlTheme(
     } else {
         LightColors
     }
-    val reduceMotion = if (view.isInEditMode) {
-        false
-    } else {
-        remember(context) {
-            runCatching {
-                Settings.Global.getFloat(
-                    context.contentResolver,
-                    Settings.Global.ANIMATOR_DURATION_SCALE,
-                    1f,
-                ) == 0f
-            }.getOrDefault(false)
-        }
-    }
+    fun animationsDisabled() = Settings.Global.getFloat(
+        context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f,
+    ) == 0f
+    val power = remember(context) { if (view.isInEditMode) null else context.getSystemService(PowerManager::class.java) }
+    var powerSave by remember(context) { mutableStateOf(power?.isPowerSaveMode == true) }
+    var reduceMotion by remember(context) { mutableStateOf(!view.isInEditMode && animationsDisabled()) }
     if (!view.isInEditMode) {
+        DisposableEffect(context) {
+            val receiver = object : BroadcastReceiver() {
+                override fun onReceive(context: Context, intent: Intent) {
+                    powerSave = power?.isPowerSaveMode == true
+                }
+            }
+            ContextCompat.registerReceiver(context, receiver, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED),
+                ContextCompat.RECEIVER_NOT_EXPORTED)
+            val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+                override fun onChange(selfChange: Boolean) { reduceMotion = animationsDisabled() }
+            }
+            context.contentResolver.registerContentObserver(
+                Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, observer,
+            )
+            onDispose {
+                context.unregisterReceiver(receiver)
+                context.contentResolver.unregisterContentObserver(observer)
+            }
+        }
         SideEffect {
             val activity = view.context.findActivity() ?: return@SideEffect
             val window = activity.window
@@ -185,6 +210,7 @@ fun MYControlTheme(
     CompositionLocalProvider(
         LocalAppDarkTheme provides darkTheme,
         LocalAppReduceMotion provides reduceMotion,
+        LocalLowPowerGlass provides (powerSave || reduceMotion),
         LocalContentColor provides colors.onBackground,
     ) {
         MaterialTheme(

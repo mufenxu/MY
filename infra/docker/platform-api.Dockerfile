@@ -4,59 +4,67 @@ ARG NODE_IMAGE=node:24-bookworm-slim@sha256:6f7b03f7c2c8e2e784dcf9295400527b9b12
 
 FROM ${NODE_IMAGE} AS admin-console-build
 WORKDIR /build/apps/admin-console
+COPY packages/platform-auth/package.json /build/packages/platform-auth/
+COPY packages/pearl-tokens/package.json /build/packages/pearl-tokens/
+COPY packages/platform-browser-runtime/package.json /build/packages/platform-browser-runtime/
+COPY apps/admin-console/package*.json ./
+RUN --mount=type=cache,target=/root/.npm npm ci --prefer-offline --no-audit --no-fund
 COPY packages/platform-auth/ /build/packages/platform-auth/
 COPY packages/pearl-tokens/ /build/packages/pearl-tokens/
 COPY packages/platform-browser-runtime/ /build/packages/platform-browser-runtime/
-COPY apps/admin-console/package*.json ./
-RUN npm ci --no-audit --no-fund
 COPY apps/admin-console/ ./
 RUN npm run build && npm prune --omit=dev --no-audit --no-fund
 
 FROM ${NODE_IMAGE} AS official-website-build
 WORKDIR /build/apps/official-website
-COPY packages/pearl-tokens/ /build/packages/pearl-tokens/
+COPY packages/pearl-tokens/package.json /build/packages/pearl-tokens/
 COPY apps/official-website/package*.json ./
-RUN npm ci --no-audit --no-fund
+RUN --mount=type=cache,target=/root/.npm npm ci --prefer-offline --no-audit --no-fund
+COPY packages/pearl-tokens/ /build/packages/pearl-tokens/
 COPY apps/official-website/ ./
 RUN npm run build
 
 FROM ${NODE_IMAGE} AS platform-api-deps
 WORKDIR /build/services/platform-api
-COPY packages/platform-auth/ /build/packages/platform-auth/
+COPY packages/platform-auth/package.json /build/packages/platform-auth/
 COPY services/platform-api/package*.json ./
-RUN npm ci --omit=dev --no-audit --no-fund
+RUN --mount=type=cache,target=/root/.npm npm ci --prefer-offline --omit=dev --no-audit --no-fund
 
 FROM ${NODE_IMAGE} AS core-admin-build
 WORKDIR /build/apps/core-admin
+COPY packages/platform-browser-runtime/package.json /build/packages/platform-browser-runtime/
+COPY packages/pearl-tokens/package.json /build/packages/pearl-tokens/
+COPY apps/core-admin/package*.json ./
+RUN --mount=type=cache,target=/root/.npm npm ci --prefer-offline --no-audit --no-fund
 COPY packages/platform-browser-runtime/ /build/packages/platform-browser-runtime/
 COPY packages/pearl-tokens/ /build/packages/pearl-tokens/
-COPY apps/core-admin/package*.json ./
-RUN npm ci --no-audit --no-fund
 COPY apps/core-admin/ ./
 RUN npm run build
 
 FROM ${NODE_IMAGE} AS exam-admin-build
 WORKDIR /build/apps/exam-admin
+COPY packages/platform-browser-runtime/package.json /build/packages/platform-browser-runtime/
+COPY packages/pearl-tokens/package.json /build/packages/pearl-tokens/
+COPY apps/exam-admin/package*.json ./
+RUN --mount=type=cache,target=/root/.npm npm ci --prefer-offline --no-audit --no-fund
 COPY packages/platform-browser-runtime/ /build/packages/platform-browser-runtime/
 COPY packages/pearl-tokens/ /build/packages/pearl-tokens/
-COPY apps/exam-admin/package*.json ./
-RUN npm ci --no-audit --no-fund
 COPY apps/exam-admin/ ./
 RUN npm run build
 
 FROM ${NODE_IMAGE} AS core-api-deps
 WORKDIR /build/services/core-api
-COPY packages/platform-auth/ /build/packages/platform-auth/
-COPY packages/api-contract/ /build/packages/api-contract/
+COPY packages/platform-auth/package.json /build/packages/platform-auth/
+COPY packages/api-contract/package.json /build/packages/api-contract/
 COPY services/core-api/package*.json ./
-RUN npm ci --omit=dev --no-audit --no-fund
+RUN --mount=type=cache,target=/root/.npm npm ci --prefer-offline --omit=dev --no-audit --no-fund
 
 FROM ${NODE_IMAGE} AS exam-api-deps
 WORKDIR /build/services/exam-api
-COPY packages/platform-auth/ /build/packages/platform-auth/
-COPY packages/api-contract/ /build/packages/api-contract/
+COPY packages/platform-auth/package.json /build/packages/platform-auth/
+COPY packages/api-contract/package.json /build/packages/api-contract/
 COPY services/exam-api/package*.json ./
-RUN npm ci --omit=dev --no-audit --no-fund
+RUN --mount=type=cache,target=/root/.npm npm ci --prefer-offline --omit=dev --no-audit --no-fund
 
 FROM ${NODE_IMAGE} AS runtime
 ARG BUILD_REVISION=unknown
@@ -89,7 +97,8 @@ COPY --from=core-admin-build --chown=node:node /build/apps/core-admin/dist ./app
 COPY --chown=node:node services/exam-api/ ./services/exam-api/
 COPY --from=exam-api-deps --chown=node:node /build/services/exam-api/node_modules ./services/exam-api/node_modules
 COPY --from=exam-admin-build --chown=node:node /build/apps/exam-admin/dist ./services/exam-api/frontend/dist
-COPY --chown=node:node apps/admin-console/src ./apps/admin-console/src
+COPY --chown=node:node apps/admin-console/src/*.js ./apps/admin-console/src/
+COPY --chown=node:node apps/admin-console/src/routes/ ./apps/admin-console/src/routes/
 COPY --chown=node:node apps/admin-console/scripts ./apps/admin-console/scripts
 COPY --chown=node:node apps/admin-console/package.json ./apps/admin-console/package.json
 COPY --from=admin-console-build --chown=node:node /build/apps/admin-console/node_modules ./apps/admin-console/node_modules

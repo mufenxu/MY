@@ -1,5 +1,6 @@
 package cn.pxyb.mycontrol.ui.feature.operations
 
+import cn.pxyb.mycontrol.ui.components.button.AppTextAction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -131,9 +132,10 @@ fun OperationsScreen(
         )
     }
     val twoPane = useTwoPaneLayout()
+    var expandServices by rememberSaveable { mutableStateOf(false) }
     val previewLimit = if (twoPane) 6 else 4
-    val previewServices = remember(services, previewLimit) {
-        selectOperationsPreviewServices(services, previewLimit)
+    val previewServices = remember(services, previewLimit, expandServices) {
+        if (expandServices) services else selectOperationsPreviewServices(services, previewLimit)
     }
     fun openService(service: ServiceInfo) {
         val adminUrl = service.adminUrl?.takeIf(String::isNotBlank) ?: return
@@ -158,7 +160,17 @@ fun OperationsScreen(
     var resolveTarget by remember { mutableStateOf<IncidentInfo?>(null) }
     var noteText by remember { mutableStateOf("") }
     val canOperate = state.user?.role in setOf("operator", "super_admin")
-    val unresolvedIncidents = state.incidents.filter { it.status != "resolved" }
+    val unresolvedIncidents = remember(state.incidents) {
+        state.incidents.filter { it.status != "resolved" }.sortedBy {
+            when (it.severity.lowercase()) {
+                "critical" -> 0
+                "high" -> 1
+                "warning" -> 2
+                else -> 3
+            }
+        }
+    }
+    var expandIncidents by rememberSaveable { mutableStateOf(false) }
     val activeIncidents = unresolvedIncidents.size
     val monitoredServices = state.overview?.monitoredCount ?: 0
     val healthyServices = state.overview?.healthyCount ?: 0
@@ -205,13 +217,20 @@ fun OperationsScreen(
         maxColumns = 4,
     )
     val contentLimit = if (twoPane) 8 else 6
-    val listState = rememberLazyListState()
+    val overviewList = rememberLazyListState()
+    val servicesList = rememberLazyListState()
+    val maintenanceList = rememberLazyListState()
+    val listState = when (selectedTab) {
+        OperationsTab.Overview -> overviewList
+        OperationsTab.Services -> servicesList
+        OperationsTab.Maintenance -> maintenanceList
+    }
 
     fun selectTab(tab: OperationsTab, section: MaintenanceSection? = null) {
         if (selectedTab == tab && maintenanceSection == section) return
         selectedTab = tab
         maintenanceSection = section
-        listState.requestScrollToItem(0)
+        if (tab == OperationsTab.Maintenance && maintenanceSection != null) maintenanceList.requestScrollToItem(0)
     }
 
     services.firstOrNull { it.id == (focusedId ?: selectedServiceId) }?.let { service ->
@@ -320,6 +339,28 @@ fun OperationsScreen(
                     )
                 }
 
+                if (unresolvedIncidents.isNotEmpty()) {
+                    item(key = "incidents-title", contentType = "section") {
+                        AppSectionHeader(title = "待处理事件 · $activeIncidents 项", trailing = {
+                            if (activeIncidents > contentLimit) AppTextAction(if (expandIncidents) "收起" else "展开全部",
+                                onClick = { expandIncidents = !expandIncidents })
+                        })
+                    }
+                    items(
+                        items = if (expandIncidents) unresolvedIncidents else unresolvedIncidents.take(contentLimit),
+                        key = { "attention-incident:${it.id}" },
+                        contentType = { "incident" },
+                    ) { incident ->
+                        OperationsIncidentCard(
+                            incident = incident,
+                            canOperate = canOperate,
+                            onNote = { noteTarget = incident; noteText = "" },
+                            onMute = { muteTarget = incident },
+                            onResolve = { resolveTarget = incident },
+                        )
+                    }
+                }
+
                 item(key = "workbench-metrics", contentType = "metrics") {
                     val network = state.networkHealth
                     val hasMeasurement = network.checkedAtMillis != null && network.status != "measuring"
@@ -391,6 +432,59 @@ fun OperationsScreen(
                     )
                 }
 
+                item(key = "workbench-services-title", contentType = "section") {
+                    OperationsWorkbenchHeading("服务状态", "全部服务") { selectTab(OperationsTab.Services) }
+                }
+                if (services.isEmpty()) {
+                    item(key = "workbench-services-empty", contentType = "empty") {
+                        if (state.refreshing) {
+                            GlassShimmerList(itemCount = 2, itemHeight = 56.dp)
+                        } else if (state.sectionError == null) {
+                            AppEmptyState("暂无服务数据", detail = "下拉刷新可重新获取服务状态。")
+                        }
+                    }
+                } else {
+                    appGridItems(
+                        values = previewServices,
+                        columns = serviceColumns,
+                        itemKey = { it.id },
+                        contentType = "workbench-service",
+                        expandLastRow = true,
+                    ) { service ->
+                        OperationsServiceTile(service, onClick = { selectedServiceId = service.id })
+                    }
+                }
+
+                if (expandServices || previewServices.size < services.size) {
+                    item(key = "toggle-services", contentType = "action") {
+                        AppSecondaryButton(
+                            text = if (expandServices) "收起服务" else "展开其余 ${services.size - previewServices.size} 项服务",
+                            onClick = { expandServices = !expandServices },
+                            modifier = Modifier.fillMaxWidth(), height = 36.dp, compact = true,
+                        )
+                    }
+                }
+                item(key = "workbench-resources", contentType = "resource-strip") {
+                    val nearest = upcomingResources.firstOrNull()
+                    val headline = nearest?.let { (resource, days) ->
+                        "${resource.name} · ${resourceExpiryLabel(days)}"
+                    } ?: "资源与续期"
+                    val detail = when {
+                        nearest != null && upcomingResources.size > 1 ->
+                            "另有 ${upcomingResources.size - 1} 项资源临近到期 · 点击查看全部"
+                        nearest != null -> "${nearest.first.type} · 点击查看续期清单"
+                        state.resourcesAvailable -> "近期无到期域名、证书或个人资源"
+                        else -> "等待同步资源续期数据"
+                    }
+                    OperationsResourceStrip(
+                        headline = headline,
+                        detail = detail,
+                        urgentCount = upcomingResources.size,
+                        hasCritical = upcomingResources.any { it.second <= 7 },
+                        onClick = { selectTab(OperationsTab.Maintenance, MaintenanceSection.Resources) },
+                    )
+                }
+
                 item(key = "workbench-engineering-title", contentType = "section") {
                     OperationsWorkbenchHeading("工程与运维直达", "项目与 CT8", onClick = onOpenProjects)
                 }
@@ -430,70 +524,6 @@ fun OperationsScreen(
                         columns = quickEntryColumns,
                     )
                 }
-
-                item(key = "workbench-services-title", contentType = "section") {
-                    val actionLabel = if (services.isNotEmpty()) "全部 ${services.size} 项" else "全部服务"
-                    OperationsWorkbenchHeading("服务状态", actionLabel) { selectTab(OperationsTab.Services) }
-                }
-                if (services.isEmpty()) {
-                    item(key = "workbench-services-empty", contentType = "empty") {
-                        if (state.refreshing) {
-                            GlassShimmerList(itemCount = 2, itemHeight = 56.dp)
-                        } else {
-                            AppEmptyState("暂无服务数据", detail = "下拉刷新可重新获取服务状态。")
-                        }
-                    }
-                } else {
-                    appGridItems(
-                        values = previewServices,
-                        columns = serviceColumns,
-                        itemKey = { it.id },
-                        contentType = "workbench-service",
-                        expandLastRow = true,
-                    ) { service ->
-                        OperationsServiceTile(service, onClick = { selectedServiceId = service.id })
-                    }
-                }
-
-                item(key = "workbench-resources", contentType = "resource-strip") {
-                    val nearest = upcomingResources.firstOrNull()
-                    val headline = nearest?.let { (resource, days) ->
-                        "${resource.name} · ${resourceExpiryLabel(days)}"
-                    } ?: "资源与续期"
-                    val detail = when {
-                        nearest != null && upcomingResources.size > 1 ->
-                            "另有 ${upcomingResources.size - 1} 项资源临近到期 · 点击查看全部"
-                        nearest != null -> "${nearest.first.type} · 点击查看续期清单"
-                        state.resourcesAvailable -> "近期无到期域名、证书或个人资源"
-                        else -> "等待同步资源续期数据"
-                    }
-                    OperationsResourceStrip(
-                        headline = headline,
-                        detail = detail,
-                        urgentCount = upcomingResources.size,
-                        hasCritical = upcomingResources.any { it.second <= 7 },
-                        onClick = { selectTab(OperationsTab.Maintenance, MaintenanceSection.Resources) },
-                    )
-                }
-
-                if (unresolvedIncidents.isNotEmpty()) {
-                    item(key = "incidents-title", contentType = "section") {
-                        AppSectionHeader(title = "待处理事件", subtitle = "共 $activeIncidents 项")
-                    }
-                    items(
-                        items = unresolvedIncidents.take(contentLimit),
-                        key = { "attention-incident:${it.id}" },
-                        contentType = { "incident" },
-                    ) { incident ->
-                        OperationsIncidentCard(
-                            incident = incident,
-                            canOperate = canOperate,
-                            onNote = { noteTarget = incident; noteText = "" },
-                            onMute = { muteTarget = incident },
-                            onResolve = { resolveTarget = incident },
-                        )
-                    }
-                }
             }
 
             OperationsTab.Services -> {
@@ -504,7 +534,7 @@ fun OperationsScreen(
                     item(key = "services-empty", contentType = "empty") {
                         if (state.refreshing) {
                             GlassShimmerList(itemCount = 2, itemHeight = 72.dp)
-                        } else {
+                        } else if (state.sectionError == null) {
                             AppEmptyState("暂无服务数据", detail = "下拉刷新可重新获取服务状态。")
                         }
                     }

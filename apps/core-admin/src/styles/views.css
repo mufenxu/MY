@@ -616,7 +616,68 @@
   overflow-x: auto;
 }
 
-.chart-tip {
+.dashboard-trend {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  color: var(--ink-faint);
+  font-size: 11px;
+}
+
+.dashboard-trend .chart-legend {
+  align-self: flex-end;
+}
+
+.trend-plot {
+  position: relative;
+  flex: 1;
+  margin: 22px 16px 32px 38px;
+}
+
+.trend-grid {
+  position: absolute;
+  width: 100%;
+  border-top: 1px dashed var(--line);
+}
+
+.trend-grid span {
+  position: absolute;
+  right: calc(100% + 6px);
+  transform: translateY(-50%);
+}
+
+.trend-plot svg {
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  overflow: visible;
+}
+
+.trend-day {
+  position: absolute;
+  height: 100%;
+  transform: translateX(-50%);
+  text-align: center;
+  white-space: nowrap;
+  cursor: crosshair;
+}
+
+.trend-day > span {
+  position: relative;
+  top: calc(100% + 8px);
+}
+
+.trend-day:is(:hover, :focus-visible) {
+  z-index: 1;
+  background: linear-gradient(var(--blue), var(--blue)) center / 1px 100% no-repeat;
+}
+
+.trend-day .chart-tip {
+  position: absolute;
+  top: 12%;
+  text-align: left;
+  pointer-events: none;
+  visibility: hidden;
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -626,6 +687,10 @@
   background: var(--surface-solid);
   box-shadow: var(--e2);
   font-size: var(--type-caption);
+}
+
+.trend-day:is(:hover, :focus-visible) .chart-tip {
+  visibility: visible;
 }
 
 .chart-tip strong {

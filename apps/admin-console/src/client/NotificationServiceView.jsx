@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
+import { useViewLoad } from './useLatestRequest.js';
 import {
   Activity,
   BellRing,
@@ -277,7 +278,7 @@ export default function NotificationServiceView({ session }) {
     }
   }, [appOverviewUser, cmccFilters, filters, page]);
 
-  useEffect(() => { load(); }, [load]);
+  useViewLoad(load);
 
   const totalPages = Math.max(1, Math.ceil(deliveries.total / deliveries.pageSize));
   const history = overview?.history || {};
@@ -296,7 +297,7 @@ export default function NotificationServiceView({ session }) {
   const preview = useMemo(() => form.content.trim() || '消息预览', [form.content]);
   const appDevices = appOverview?.devices || EMPTY_APP_OVERVIEW.devices;
   const appItems = appOverview?.items || [];
-  const registeredAppUsers = appOverview.registeredUsers || [];
+  const registeredAppUsers = appOverview.registeredUsers || EMPTY_APP_OVERVIEW.registeredUsers;
   const appUserOptions = useMemo(() => [
     { value: '', label: registeredAppUsers.length ? '选择已注册用户' : '暂无已注册用户', disabled: true },
     ...registeredAppUsers.map((user) => ({

@@ -26,6 +26,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.items
+import cn.pxyb.mycontrol.ui.components.feedback.GlassShimmerList
+import cn.pxyb.mycontrol.data.PumpAccess
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -156,43 +159,53 @@ internal fun ToolsScreen(
     val telemetryInsight = iot?.insights?.firstOrNull { it.deviceId == sensorDevice?.id }
     val isTablet = useTwoPaneLayout()
     val listState = rememberLazyListState()
-    val activeRelayCount = targets.count { target ->
-        iot?.devices?.firstOrNull { it.id == target.deviceId }?.relays?.get(target.relayId)?.equals("ON", ignoreCase = true) == true
+    val devicesById = remember(iot?.devices) { iot?.devices.orEmpty().associateBy { it.id } }
+    val knownRelays = targets.mapNotNull { target ->
+        val device = devicesById[target.deviceId]
+        if (device?.online != true || iot?.mqttConnected != true || state.cachedAtMillis != null ||
+            state.relayFeedback["relay:${target.deviceId}:${target.relayId}"] != null) null
+        else device.relays[target.relayId]?.uppercase()?.takeIf { it == "ON" || it == "OFF" }
     }
+    val activeRelayCount = knownRelays.count { it == "ON" }
     val enabledRuleCount = iot?.rules?.count { it.enabled } ?: 0
     val pumpKnown = pump.status != null && pump.error == null
     val pumpOnline = pumpKnown && pump.status?.online == true
     val activeCount = activeRelayCount + if (pumpOnline && pump.status?.power == true) 1 else 0
 
-    val controls: @Composable () -> Unit = {
+    val deviceHeading: @Composable () -> Unit = {
+        AppSectionHeader(
+            title = "常用设备",
+            subtitle = when {
+                activeCount > 0 -> "$activeCount 台已确认开启"
+                knownRelays.size < targets.size || pumpKnown && !pumpOnline || pump.error != null -> "部分设备状态待确认"
+                else -> "暂无设备开启"
+            },
+            accent = ColorTokens.Amber.foreground,
+        )
+    }
+    val relayTile: @Composable (RelayTarget) -> Unit = { target ->
+        val action = "relay:${target.deviceId}:${target.relayId}"
+        RelayControlTile(
+            target = target,
+            device = devicesById[target.deviceId],
+            mqttConnected = iot?.mqttConnected == true,
+            cached = state.cachedAtMillis != null,
+            canOperate = canOperate,
+            busy = action in state.busyActions,
+            feedback = state.relayFeedback[action],
+            enabled = !state.busyActions.blocksAction(action),
+            onControlRelay = onControlRelay,
+            modifier = Modifier,
+        )
+    }
+    val scenes: @Composable () -> Unit = {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            AppSectionHeader(
-                title = "常用设备",
-                subtitle = if (activeCount > 0) "$activeCount 台已开启" else "暂无设备开启",
-                accent = ColorTokens.Amber.foreground,
-            )
-            HeatPumpTile(pump, onOpenPump, onPumpControl)
-            targets.forEach { target ->
-                        val action = "relay:${target.deviceId}:${target.relayId}"
-                        RelayControlTile(
-                            target = target,
-                            device = iot?.devices?.firstOrNull { it.id == target.deviceId },
-                            mqttConnected = iot?.mqttConnected == true,
-                            canOperate = canOperate,
-                            busy = action in state.busyActions,
-                            feedback = state.relayFeedback[action],
-                            enabled = !state.busyActions.blocksAction(action),
-                            onControlRelay = onControlRelay,
-                            modifier = Modifier,
-                        )
-            }
-
             AppSectionHeader(
                 title = "快捷场景",
                 accent = ColorTokens.Purple.foreground,
                 trailing = {
                     AppTextAction(
-                        text = if (enabledRuleCount > 0) "全部 ($enabledRuleCount)" else "全部",
+                        text = "全部场景",
                         onClick = onOpenScenes,
                         showChevron = true,
                     )
@@ -271,6 +284,7 @@ internal fun ToolsScreen(
                 onlineCount = (iot?.devices?.count { it.online } ?: 0) + if (pumpOnline) 1 else 0,
                 totalCount = (iot?.devices?.size ?: 0) + if (pumpKnown) 1 else 0,
                 loaded = iot != null || pumpKnown,
+                cached = state.cachedAtMillis != null,
                 mqttConnected = iot?.mqttConnected == true,
                 messagesReceived = iot?.messagesReceived ?: 0L,
                 enabledRuleCount = enabledRuleCount,
@@ -280,15 +294,34 @@ internal fun ToolsScreen(
         }
         state.sectionError?.let { message ->
             item(key = "tools-error") {
-                AppFeedbackBanner("设备数据暂不可用：$message", error = true, onRetry = onRefresh)
+                AppFeedbackBanner("设备数据刷新失败：$message", error = true, onRetry = onRefresh)
             }
         }
-        item(key = "device-columns") {
-            AppSectionColumns(
-                leadingWeight = if (isTablet) 1.15f else 1f,
-                leading = controls,
-                trailing = environment,
-            )
+        val loading = iot == null && state.refreshing
+        if (isTablet) {
+            item(key = "device-columns", contentType = "devices") {
+                AppSectionColumns(leadingWeight = 1.15f, leading = {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        deviceHeading()
+                        HeatPumpTile(pump, onOpenPump, onPumpControl)
+                        if (loading) GlassShimmerList(itemCount = targets.size, itemHeight = 88.dp)
+                        else targets.forEach { relayTile(it) }
+                        scenes()
+                    }
+                }, trailing = environment)
+            }
+        } else {
+            item(key = "device-heading", contentType = "section") { deviceHeading() }
+            if (pump.access != PumpAccess.Hidden && (pump.access != null || pump.error != null)) {
+                item(key = "heat-pump", contentType = "pump") { HeatPumpTile(pump, onOpenPump, onPumpControl) }
+            }
+            if (loading) {
+                item(key = "relay-loading") { GlassShimmerList(itemCount = targets.size, itemHeight = 88.dp) }
+            } else {
+                items(targets, key = { "relay:${it.deviceId}:${it.relayId}" }, contentType = { "relay" }) { relayTile(it) }
+            }
+            item(key = "scenes", contentType = "scenes") { scenes() }
+            item(key = "environment", contentType = "environment") { environment() }
         }
     }
 

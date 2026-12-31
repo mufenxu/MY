@@ -16,10 +16,10 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=mongo-tools /usr/bin/mongodump /usr/bin/mongorestore /usr/local/bin/
-COPY --chown=node:node packages/platform-auth ./packages/platform-auth
+COPY --chown=node:node packages/platform-auth/package.json ./packages/platform-auth/
 COPY --chown=node:node apps/admin-console/package.json apps/admin-console/package-lock.json ./apps/admin-console/
-RUN npm ci --omit=dev --prefix apps/admin-console \
-    && npm cache clean --force
+RUN --mount=type=cache,target=/root/.npm npm ci --prefer-offline --omit=dev --prefix apps/admin-console --no-audit --no-fund
+COPY --chown=node:node packages/platform-auth ./packages/platform-auth
 COPY --chown=node:node apps/admin-console/src/backups.js apps/admin-console/src/backupArchives.js apps/admin-console/src/backupStorage.js ./apps/admin-console/src/
 COPY --chown=node:node scripts/database/backup-runner.mjs scripts/database/backup-mongodb-container.mjs scripts/database/restore-mongodb-container.mjs ./scripts/database/
 

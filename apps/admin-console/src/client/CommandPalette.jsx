@@ -65,20 +65,9 @@ export function CommandPalette({ open, onClose, onNavigate }) {
   }, [open]);
 
   useEffect(() => {
-    if (!open || normalizedQuery.length < 2) {
-      requestRef.current?.abort();
-      requestRef.current = null;
-      setData(null);
-      setLoading(false);
-      setError('');
-      setActiveIndex(0);
-      return undefined;
-    }
+    if (!open || normalizedQuery.length < 2) return undefined;
     const controller = new AbortController();
-    requestRef.current?.abort();
     requestRef.current = controller;
-    setLoading(true);
-    setError('');
     const timer = window.setTimeout(async () => {
       try {
         const search = new URLSearchParams({ q: normalizedQuery, limit: '20' });
@@ -148,7 +137,16 @@ export function CommandPalette({ open, onClose, onNavigate }) {
             aria-label="搜索内容"
             aria-controls="command-palette-results"
             aria-activedescendant={items[activeIndex] ? `command-option-${activeIndex}` : undefined}
-            onChange={(event) => { setQuery(event.target.value); setMessage(''); }}
+            onChange={(event) => {
+              const next = event.target.value;
+              setQuery(next);
+              setMessage('');
+              if (next.trim() === normalizedQuery) return;
+              setActiveIndex(0);
+              setData(null);
+              setError('');
+              setLoading(next.trim().length >= 2);
+            }}
             onKeyDown={handleInputKeyDown}
           />
           {loading && <LoaderCircle className="spin" size={18} aria-label="正在检索" />}

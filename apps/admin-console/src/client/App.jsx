@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { useViewLoad } from './useLatestRequest.js';
 import { requestJson } from './api.js';
 import {
   LoadingScreen,
@@ -67,9 +68,7 @@ function AuthenticatedApp() {
     }
   }, [finishAuthentication]);
 
-  useEffect(() => {
-    checkSession();
-  }, [checkSession]);
+  useViewLoad(checkSession);
 
   useEffect(() => {
     if (!session?.authenticated) return undefined;

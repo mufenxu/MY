@@ -50,6 +50,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import cn.pxyb.mycontrol.ui.components.layout.useTwoPaneLayout
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -78,6 +80,7 @@ import cn.pxyb.mycontrol.ui.components.display.AppActionRow
 import cn.pxyb.mycontrol.ui.components.display.AppAvatar
 import cn.pxyb.mycontrol.ui.components.display.AppDivider
 import cn.pxyb.mycontrol.ui.components.display.AppGroupedCard
+import cn.pxyb.mycontrol.ui.components.display.AppExpandArrow
 import cn.pxyb.mycontrol.ui.components.display.AppSectionHeader
 import cn.pxyb.mycontrol.ui.components.display.AppStatusBadge
 import cn.pxyb.mycontrol.ui.components.display.AppStatusSemantic
@@ -250,7 +253,9 @@ internal fun ProfileScreen(
             }
         }
     }
-    val preferenceSections: @Composable () -> Unit = {
+    var showTransfer by rememberSaveable { mutableStateOf(false) }
+    var showMaintenance by rememberSaveable { mutableStateOf(false) }
+    val preferences: @Composable () -> Unit = {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             AppSectionHeader("应用偏好")
             AppGroupedCard {
@@ -275,6 +280,10 @@ internal fun ProfileScreen(
                     onCheckedChange = onAssistantButtonVisibleChange,
                 )
             }
+        }
+    }
+    val maintenance: @Composable () -> Unit = {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             AppSectionHeader("数据与维护")
             AppGroupedCard {
                 AppActionRow(
@@ -285,80 +294,102 @@ internal fun ProfileScreen(
                 )
                 AppDivider()
                 AppActionRow(
-                    title = "导出个人数据",
-                    value = if (personalBusy) "处理中" else "待办、提醒偏好与快捷场景",
+                    title = "导入与导出",
+                    trailingContent = { AppExpandArrow(showTransfer, "导入与导出") },
                     icon = Icons.Outlined.FileDownload,
-                    enabled = !personalBusy && state.busyAction != "logout",
-                    onClick = { exportDataLauncher.launch("mycontrol-backup-${LocalDate.now()}.json") },
+                    onClick = { showTransfer = !showTransfer },
                 )
+                if (showTransfer) {
+                    AppDivider()
+                    AppActionRow(
+                        title = "导出个人数据",
+                        value = if (personalBusy) "处理中" else "待办、提醒偏好与快捷场景",
+                        icon = Icons.Outlined.FileDownload,
+                        enabled = !personalBusy && state.busyAction != "logout",
+                        onClick = { exportDataLauncher.launch("mycontrol-backup-${LocalDate.now()}.json") },
+                    )
+                    AppDivider()
+                    AppActionRow(
+                        title = "导入个人数据",
+                        subtitle = "从备份文件恢复待办、提醒偏好与快捷场景",
+                        icon = Icons.Outlined.FileUpload,
+                        enabled = !personalBusy && state.busyAction != "logout",
+                        onClick = { importDataLauncher.launch(arrayOf("application/json", "text/plain")) },
+                    )
+                    AppDivider()
+                    AppActionRow(
+                        title = "导出课表（ICS）",
+                        value = if (personalBusy) "处理中" else "日历文件 · 可导入其他日历",
+                        icon = Icons.Outlined.FileDownload,
+                        enabled = !personalBusy && state.busyAction != "logout",
+                        onClick = { exportTimetableLauncher.launch("mycontrol-timetable-${LocalDate.now()}.ics") },
+                    )
+                    AppDivider()
+                    AppActionRow(
+                        title = "导入课表到系统日历",
+                        subtitle = "从 .ics 文件导入到系统日历的“课表导入”日历",
+                        icon = Icons.Outlined.FileUpload,
+                        enabled = !personalBusy && state.busyAction != "logout",
+                        onClick = { importTimetableLauncher.launch(arrayOf("*/*")) },
+                    )
+                }
                 AppDivider()
                 AppActionRow(
-                    title = "导入个人数据",
-                    subtitle = "从备份文件恢复待办、提醒偏好与快捷场景",
-                    icon = Icons.Outlined.FileUpload,
-                    enabled = !personalBusy && state.busyAction != "logout",
-                    onClick = { importDataLauncher.launch(arrayOf("application/json", "text/plain")) },
-                )
-                AppDivider()
-                AppActionRow(
-                    title = "导出课表（ICS）",
-                    value = if (personalBusy) "处理中" else "日历文件 · 可导入其他日历",
-                    icon = Icons.Outlined.FileDownload,
-                    enabled = !personalBusy && state.busyAction != "logout",
-                    onClick = { exportTimetableLauncher.launch("mycontrol-timetable-${LocalDate.now()}.ics") },
-                )
-                AppDivider()
-                AppActionRow(
-                    title = "导入课表到系统日历",
-                    subtitle = "从 .ics 文件导入到系统日历的“课表导入”日历",
-                    icon = Icons.Outlined.FileUpload,
-                    enabled = !personalBusy && state.busyAction != "logout",
-                    onClick = { importTimetableLauncher.launch(arrayOf("*/*")) },
-                )
-                AppDivider()
-                AppActionRow(
-                    title = "清理缓存",
-                    value = state.cacheLabel,
+                    title = "缓存与诊断",
+                    trailingContent = { AppExpandArrow(showMaintenance, "缓存与诊断") },
                     icon = Icons.Outlined.CleaningServices,
-                    enabled = !state.clearingCache && state.busyAction != "logout",
-                    onClick = { confirmClearCache = true },
+                    onClick = { showMaintenance = !showMaintenance },
                 )
-                AppDivider()
-                AppActionRow(
-                    title = "导出诊断日志",
-                    value = when {
-                        exporting -> "正在导出"
-                        crashReportCount == null -> "正在读取"
-                        crashReportCount == 0 -> "暂无异常记录"
-                        else -> "$crashReportCount 条记录"
-                    },
-                    subtitle = crashReportTime?.takeIf { (crashReportCount ?: 0) > 0 }?.let { "最近一次异常 $it" },
-                    icon = Icons.Outlined.BugReport,
-                    enabled = !exporting && (crashReportCount ?: 0) > 0,
-                    onClick = {
-                        exportScope.launch {
-                            exporting = true
-                            try {
-                                val text = withContext(Dispatchers.IO) { CrashReporter.exportText(context) }
-                                if (text.isNullOrBlank()) {
-                                    feedback.show("暂无可导出的诊断日志", false)
-                                } else {
-                                    val share = Intent(Intent.ACTION_SEND).apply {
-                                        type = "text/plain"
-                                        putExtra(Intent.EXTRA_SUBJECT, "MY Control 诊断日志")
-                                        putExtra(Intent.EXTRA_TEXT, text)
+                if (showMaintenance) {
+                    AppDivider()
+                    AppActionRow(
+                        title = "清理缓存",
+                        value = state.cacheLabel,
+                        icon = Icons.Outlined.CleaningServices,
+                        enabled = !state.clearingCache && state.busyAction != "logout",
+                        onClick = { confirmClearCache = true },
+                    )
+                    AppDivider()
+                    AppActionRow(
+                        title = "导出诊断日志",
+                        value = when {
+                            exporting -> "正在导出"
+                            crashReportCount == null -> "正在读取"
+                            crashReportCount == 0 -> "暂无异常记录"
+                            else -> "$crashReportCount 条记录"
+                        },
+                        subtitle = crashReportTime?.takeIf { (crashReportCount ?: 0) > 0 }?.let { "最近一次异常 $it" },
+                        icon = Icons.Outlined.BugReport,
+                        enabled = !exporting && (crashReportCount ?: 0) > 0,
+                        onClick = {
+                            exportScope.launch {
+                                exporting = true
+                                try {
+                                    val text = withContext(Dispatchers.IO) { CrashReporter.exportText(context) }
+                                    if (text.isNullOrBlank()) {
+                                        feedback.show("暂无可导出的诊断日志", false)
+                                    } else {
+                                        val share = Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(Intent.EXTRA_SUBJECT, "MY Control 诊断日志")
+                                            putExtra(Intent.EXTRA_TEXT, text)
+                                        }
+                                        context.startActivity(Intent.createChooser(share, "导出诊断日志"))
                                     }
-                                    context.startActivity(Intent.createChooser(share, "导出诊断日志"))
+                                } catch (_: ActivityNotFoundException) {
+                                    feedback.show("没有可分享诊断日志的应用", false)
+                                } finally {
+                                    exporting = false
                                 }
-                            } catch (_: ActivityNotFoundException) {
-                                feedback.show("没有可分享诊断日志的应用", false)
-                            } finally {
-                                exporting = false
                             }
-                        }
-                    },
-                )
+                        },
+                    )
+                }
             }
+        }
+    }
+    val about: @Composable () -> Unit = {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             AppSectionHeader("关于")
             AppGroupedCard {
                 AppActionRow(
@@ -375,6 +406,7 @@ internal fun ProfileScreen(
             }
         }
     }
+    val twoPane = useTwoPaneLayout()
     AppSubPage(
         title = "我的", onBack = {}, showBack = false,
         contentPadding = contentPadding, listState = listState,
@@ -389,8 +421,21 @@ internal fun ProfileScreen(
             )
         },
     ) {
-        item(key = "profile-groups") {
-            AppSectionColumns(leading = accountSections, trailing = preferenceSections)
+        if (twoPane) {
+            item(key = "profile-groups", contentType = "groups") {
+                AppSectionColumns(leading = accountSections, trailing = {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        preferences()
+                        maintenance()
+                        about()
+                    }
+                })
+            }
+        } else {
+            item(key = "profile-account", contentType = "account") { accountSections() }
+            item(key = "profile-preferences", contentType = "settings") { preferences() }
+            item(key = "profile-maintenance", contentType = "settings") { maintenance() }
+            item(key = "profile-about", contentType = "settings") { about() }
         }
         item(key = "profile-logout") {
             AppDangerButton(

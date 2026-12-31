@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useViewLoad } from './useLatestRequest.js';
 import { getNavigationGroup, NAV_GROUPS, resolveConsoleView } from './navigation.js';
 import { PLATFORM_BRAND_ICON } from './brand.js';
 import { requestJson } from './api.js';
@@ -108,8 +109,7 @@ export function Dashboard({ session, onLogout }) {
   const contentRef = useRef(null);
   const loadRequestRef = useRef(null);
 
-  const navigateToView = useCallback((viewId, { replace = false, entity = null } = {}) => {
-    const nextView = resolveConsoleView(viewId);
+  const updateLocation = useCallback((nextView, { replace = false, entity = null } = {}) => {
     const url = new URL(window.location.href);
     if (nextView === 'all') url.searchParams.delete('view');
     else url.searchParams.set('view', nextView);
@@ -117,16 +117,21 @@ export function Dashboard({ session, onLogout }) {
     else url.searchParams.delete('entity');
     const nextUrl = `${url.pathname}${url.search}${url.hash}`;
     const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
-    setActiveFilter(nextView);
-    setActiveEntity(entity ? String(entity) : '');
     if (nextUrl === currentUrl) return;
     window.history[replace ? 'replaceState' : 'pushState']({ view: nextView, entity: entity || null }, '', nextUrl);
   }, []);
 
+  const navigateToView = useCallback((viewId, options = {}) => {
+    const nextView = resolveConsoleView(viewId);
+    setActiveFilter(nextView);
+    setActiveEntity(options.entity ? String(options.entity) : '');
+    updateLocation(nextView, options);
+  }, [updateLocation]);
+
   useEffect(() => {
     const initialSearch = new URLSearchParams(window.location.search);
     const requestedView = initialSearch.get('view');
-    navigateToView(resolveConsoleView(requestedView), { replace: true, entity: initialSearch.get('entity') });
+    updateLocation(resolveConsoleView(requestedView), { replace: true, entity: initialSearch.get('entity') });
     const handlePopState = () => {
       const search = new URLSearchParams(window.location.search);
       const nextView = search.get('view');
@@ -135,7 +140,7 @@ export function Dashboard({ session, onLogout }) {
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
-  }, [navigateToView]);
+  }, [updateLocation]);
 
   useEffect(() => {
     function handleCommandShortcut(event) {
@@ -207,9 +212,7 @@ export function Dashboard({ session, onLogout }) {
     return request;
   }, [onLogout]);
 
-  useEffect(() => {
-    loadServices();
-  }, [loadServices]);
+  useViewLoad(loadServices);
 
   useEffect(() => mountThemeMenu(themeMenuRef.current), []);
 
@@ -328,8 +331,7 @@ export function Dashboard({ session, onLogout }) {
     };
   }, [notificationOpen]);
 
-  const allServices = data?.services || [];
-  const services = useMemo(() => allServices.filter((service) => service.id !== 'platform'), [allServices]);
+  const services = useMemo(() => (data?.services || []).filter((service) => service.id !== 'platform'), [data?.services]);
   const counts = useMemo(() => ({
     healthy: services.filter((s) => s.state === 'healthy').length,
     degraded: services.filter((s) => s.state === 'degraded').length,
@@ -619,7 +621,7 @@ export function Dashboard({ session, onLogout }) {
                     {activeFilter === 'external-apps' && <ExternalApplicationsView session={session} />}
                     {activeFilter === 'notification' && <NotificationServiceView session={session} />}
                     {activeFilter === 'monitoring' && <MonitoringView services={services} />}
-                    {activeFilter === 'incidents' && <IncidentsView session={session} targetEntityId={activeEntity} onNavigate={navigateToView} />}
+                    {activeFilter === 'incidents' && <IncidentsView key={activeEntity} session={session} targetEntityId={activeEntity} onNavigate={navigateToView} />}
                     {activeFilter === 'automation' && (
                       <AutomationView
                         services={services}
@@ -638,9 +640,9 @@ export function Dashboard({ session, onLogout }) {
                       />
                     )}
                     {activeFilter === 'releases' && <ReleasesView session={session} targetEntityId={activeEntity} />}
-                    {activeFilter === 'tasks' && <TaskCenterView onNavigate={navigateToView} targetEntityId={activeEntity} />}
+                    {activeFilter === 'tasks' && <TaskCenterView key={activeEntity} onNavigate={navigateToView} targetEntityId={activeEntity} />}
                     {activeFilter === 'configuration' && <ConfigurationView session={session} targetEntityId={activeEntity} services={services} />}
-                    {activeFilter === 'diagnostics' && <DiagnosticsView services={services} session={session} targetEntityId={activeEntity} />}
+                    {activeFilter === 'diagnostics' && <DiagnosticsView key={activeEntity} services={services} session={session} targetEntityId={activeEntity} />}
                     {activeFilter === 'security' && <SecurityAuditView session={session} onLogout={onLogout} />}
                     </div>
                   </Suspense>

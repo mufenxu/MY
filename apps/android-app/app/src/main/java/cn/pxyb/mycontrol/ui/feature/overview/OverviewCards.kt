@@ -3,7 +3,6 @@ package cn.pxyb.mycontrol.ui.feature.overview
 import cn.pxyb.mycontrol.ui.components.feedback.AppFeedbackType
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,8 +38,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -48,7 +45,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import cn.pxyb.mycontrol.assistant.buildPersonalAssistantSnapshot
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import cn.pxyb.mycontrol.assistant.todayCourses
+import cn.pxyb.mycontrol.assistant.parseCourseRange
+import cn.pxyb.mycontrol.ui.components.feedback.GlassShimmerList
+import java.time.Instant
+import java.time.ZoneId
 import cn.pxyb.mycontrol.data.TodoTask
 import cn.pxyb.mycontrol.ui.components.display.AppDivider
 import cn.pxyb.mycontrol.ui.components.display.AppActionRow
@@ -73,16 +77,25 @@ internal fun HomeScheduleCard(
 ) {
     var completedTodo by remember { mutableStateOf<Pair<TodoTask, Long>?>(null) }
     var nowMillis by remember { mutableStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(60_000)
-            nowMillis = System.currentTimeMillis()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                nowMillis = System.currentTimeMillis()
+                delay(60_000L - nowMillis % 60_000L)
+            }
         }
     }
-    val snapshot = remember(state.timetable, nowMillis) {
-        buildPersonalAssistantSnapshot(nowMillis = nowMillis, timetable = state.timetable)
+    val zone = ZoneId.systemDefault()
+    val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+    val schedule = remember(state.timetable, today, zone) {
+        todayCourses(state.timetable, today).mapNotNull { course ->
+            parseCourseRange(today, course.timeRange, zone)?.let { course to it }
+        }
     }
-    val course = state.timetable?.courses?.firstOrNull { "course:${it.id}" == snapshot.nextAction.id }
+    val next = schedule.firstOrNull { nowMillis < it.second.second }
+    val course = next?.first
+    val campusLoad = state.sectionLoadStates[DataSection.Campus]
     val completedTodoId = completedTodo?.first?.id
     val pendingTodos = remember(state.todoSnapshot.tasks, completedTodoId) {
         state.todoSnapshot.tasks.filterNot { it.completed || it.id == completedTodoId }.sortedBy { it.dueAt ?: Long.MAX_VALUE }
@@ -91,54 +104,45 @@ internal fun HomeScheduleCard(
     val accent = if (isAppInDarkTheme()) colors.primary else cn.pxyb.mycontrol.ui.theme.HomeFocusBlue
     val onAccent = if (isAppInDarkTheme()) colors.onPrimary else colors.surface
     val cardShape = RoundedCornerShape(24.dp)
-    // 顶部高光收到下半部压暗，配合彩色投影做出"浮起一寸"的立体感。
-    val gloss = if (isAppInDarkTheme()) arrayOf(
-        0.00f to Color.White.copy(alpha = 0.14f),
-        0.20f to Color.White.copy(alpha = 0.03f),
-        0.62f to Color.Transparent,
-        1.00f to Color.Black.copy(alpha = 0.20f),
-    ) else arrayOf(
-        0.00f to Color.White.copy(alpha = 0.34f),
-        0.20f to Color.White.copy(alpha = 0.10f),
-        0.62f to Color.Transparent,
-        1.00f to Color.Black.copy(alpha = 0.14f),
-    )
-    val topHighlight = Brush.verticalGradient(
-        listOf(Color.White.copy(alpha = if (isAppInDarkTheme()) 0.16f else 0.42f), Color.Transparent),
-    )
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Surface(
+        if (state.timetable == null && campusLoad?.refreshing == true) {
+            GlassShimmerList(itemCount = 1, itemHeight = 132.dp)
+        } else Surface(
             onClick = { onOpenWorkspace(WorkspaceDestination.Today) },
-            shape = cardShape, color = Color.Transparent, contentColor = onAccent,
-            modifier = Modifier.fillMaxWidth().shadow(
-                elevation = 22.dp, shape = cardShape,
-                ambientColor = accent.copy(alpha = if (isAppInDarkTheme()) 0.35f else 0.55f),
-                spotColor = accent.copy(alpha = if (isAppInDarkTheme()) 0.26f else 0.42f),
-            ),
+            shape = cardShape, color = accent, contentColor = onAccent,
+            modifier = Modifier.fillMaxWidth(),
         ) {
             Column(
-                Modifier.background(accent).background(Brush.verticalGradient(colorStops = gloss))
-                    .border(1.dp, topHighlight, cardShape).padding(24.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                Modifier.padding(if (course == null) 16.dp else 20.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                if (course == null) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (state.timetable == null) "查看今日日程" else "今天暂无后续课程 · 查看日程",
+                            Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                        Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, modifier = Modifier.size(20.dp))
+                    }
+                    return@Column
+                }
+                val startsIn = (next.second.first - nowMillis + 59_999L) / 60_000L
                 Text(
-                    if (course == null) "今日课程" else if (snapshot.classFocusUntilMillis != null) "正在上课" else "下一节课",
+                    if (startsIn <= 0) "正在上课" else "下一节课 · 还有 $startsIn 分钟",
                     modifier = Modifier.clip(RoundedCornerShape(20.dp)).background(onAccent.copy(alpha = 0.14f))
                         .padding(horizontal = 12.dp, vertical = 4.dp),
                     style = MaterialTheme.typography.labelSmall,
                 )
-                Text(course?.courseName ?: if (state.timetable == null) "查看今日课程" else "今天暂无后续课程",
+                Text(course.courseName,
                     style = MaterialTheme.typography.headlineMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                course?.let { listOf(it.location, it.teacher).filter(String::isNotBlank).joinToString(" · ") }
-                    ?.takeIf(String::isNotBlank)?.let { detail ->
+                listOf(course.location, course.teacher).filter(String::isNotBlank).joinToString(" · ")
+                    .takeIf(String::isNotBlank)?.let { detail ->
                         Text(detail, color = onAccent.copy(alpha = 0.8f), style = MaterialTheme.typography.bodySmall)
                     }
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(course?.timeRange?.ifBlank { "查看日程" } ?: "查看日程",
+                    Text(course.timeRange,
                         modifier = Modifier.weight(1f),
-                        style = (if (course != null) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.titleLarge)
+                        style = MaterialTheme.typography.titleLarge
                             .copy(fontFeatureSettings = "tnum"))
-                    Box(Modifier.size(44.dp).clip(CircleShape).background(onAccent), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(36.dp).clip(CircleShape).background(onAccent), contentAlignment = Alignment.Center) {
                         Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, tint = accent, modifier = Modifier.size(22.dp))
                     }
                 }
@@ -148,15 +152,18 @@ internal fun HomeScheduleCard(
             AppFeedbackBanner(message, type = AppFeedbackType.Error, title = "课表刷新失败",
                 onRetry = { onRetrySection(DataSection.Campus) })
         }
-        OverviewSectionTitle("待办", icon = Icons.Outlined.Checklist, trailing = {
+        OverviewSectionTitle(if (pendingTodos.isEmpty()) "待办" else "待办 · ${pendingTodos.size} 项", icon = Icons.Outlined.Checklist, trailing = {
             HomeTextAction("查看全部", onClick = { onOpenWorkspace(WorkspaceDestination.Todos) })
         })
-        val todosError = state.sectionLoadStates[DataSection.Todos]?.error
+        val todoLoad = state.sectionLoadStates[DataSection.Todos]
+        val todosError = todoLoad?.error
         todosError?.let { message ->
             AppFeedbackBanner(message, type = AppFeedbackType.Error, title = "待办刷新失败",
                 onRetry = { onRetrySection(DataSection.Todos) })
         }
-        if (todosError == null || pendingTodos.isNotEmpty()) AppPanel {
+        if (pendingTodos.isEmpty() && todoLoad?.refreshing == true && todoLoad.updatedAtMillis == null) {
+            GlassShimmerList(itemCount = 1, itemHeight = 64.dp)
+        } else if (todosError == null || pendingTodos.isNotEmpty()) AppPanel {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
                 if (pendingTodos.isEmpty()) {
                     Text("暂无待办，记录下一件要完成的事", Modifier.padding(vertical = 16.dp),
@@ -164,17 +171,14 @@ internal fun HomeScheduleCard(
                 } else pendingTodos.take(2).forEachIndexed { index, todo ->
                     if (index > 0) AppDivider()
                     val overdue = todo.dueAt?.let { it < nowMillis } == true
-                    val dueToday = todo.dueAt?.let {
-                        java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).toLocalDate() ==
-                            java.time.Instant.ofEpochMilli(nowMillis).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
-                    } == true
+                    val dueToday = todo.dueAt?.takeIf { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() == today }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Column(
-                            modifier = Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
                                 .clickable(role = Role.Button) { onOpenTodo(todo) }
                                 .padding(vertical = 12.dp),
                         ) {
@@ -182,7 +186,7 @@ internal fun HomeScheduleCard(
                                 maxLines = 2, overflow = TextOverflow.Ellipsis)
                             when {
                                 overdue -> Text("已逾期", color = colors.error, style = MaterialTheme.typography.labelSmall)
-                                dueToday -> Text("今天到期", color = cn.pxyb.mycontrol.ui.theme.ColorTokens.Amber.foreground,
+                                dueToday != null -> Text("今天 ${cn.pxyb.mycontrol.ui.feature.agenda.agendaTime(dueToday)} 到期", color = cn.pxyb.mycontrol.ui.theme.ColorTokens.Amber.foreground,
                                     style = MaterialTheme.typography.labelSmall)
                             }
                         }

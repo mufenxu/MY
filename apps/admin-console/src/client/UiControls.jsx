@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertTriangle, Check, ChevronDown, LoaderCircle, ShieldCheck, X } from 'lucide-react';
 
@@ -24,7 +24,7 @@ export function SelectControl({
   const selectedIndex = Math.max(0, options.findIndex((option) => option.value === value));
   const selectedOption = options[selectedIndex] || options[0];
 
-  function updateMenuPosition() {
+  const updateMenuPosition = useCallback(() => {
     const trigger = triggerRef.current;
     if (!trigger) return;
     const rect = trigger.getBoundingClientRect();
@@ -44,16 +44,14 @@ export function SelectControl({
         ? { bottom: window.innerHeight - rect.top + 8, top: 'auto' }
         : { top: rect.bottom + 8, bottom: 'auto' }),
     });
-  }
+  }, [options.length]);
 
   useLayoutEffect(() => {
     if (!open) return undefined;
     updateMenuPosition();
-    const nextIndex = Math.max(0, options.findIndex((option) => option.value === value));
-    setHighlighted(nextIndex);
-    const frame = window.requestAnimationFrame(() => optionRefs.current[nextIndex]?.focus());
+    const frame = window.requestAnimationFrame(() => optionRefs.current[selectedIndex]?.focus());
     return () => window.cancelAnimationFrame(frame);
-  }, [open, options.length, value]);
+  }, [open, selectedIndex, updateMenuPosition]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -71,7 +69,7 @@ export function SelectControl({
       window.removeEventListener('scroll', updateMenuPosition, true);
       document.removeEventListener('pointerdown', handlePointerDown);
     };
-  }, [open, options.length]);
+  }, [open, updateMenuPosition]);
 
   function closeMenu({ restoreFocus = false } = {}) {
     setOpen(false);
@@ -99,6 +97,7 @@ export function SelectControl({
     if (disabled) return;
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
+      setHighlighted(selectedIndex);
       setOpen(true);
     }
   }
@@ -155,7 +154,8 @@ export function SelectControl({
             aria-selected={selected}
             disabled={option.disabled}
             tabIndex={highlighted === index ? 0 : -1}
-            onMouseEnter={() => setHighlighted(index)}
+            onFocus={() => setHighlighted(index)}
+                onMouseEnter={() => setHighlighted(index)}
             onClick={() => selectOption(option)}
           >
             <span>{option.label}</span>
@@ -180,7 +180,7 @@ export function SelectControl({
         aria-haspopup="listbox"
         disabled={disabled}
         onKeyDown={handleTriggerKeyDown}
-        onClick={() => setOpen((current) => !current)}
+        onClick={() => { setHighlighted(selectedIndex); setOpen((current) => !current); }}
       >
         <span>{selectedOption?.label || '请选择'}</span>
         <ChevronDown size={17} aria-hidden="true" />

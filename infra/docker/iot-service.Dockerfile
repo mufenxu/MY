@@ -5,10 +5,9 @@ ARG NODE_IMAGE=node:24-bookworm-slim@sha256:6f7b03f7c2c8e2e784dcf9295400527b9b12
 FROM ${NODE_IMAGE} AS deps
 
 WORKDIR /build/services/iot-service
-COPY packages/platform-auth/ /build/packages/platform-auth/
+COPY packages/platform-auth/package.json /build/packages/platform-auth/
 COPY services/iot-service/package*.json ./
-RUN npm ci --omit=dev --no-audit --no-fund \
-  && npm cache clean --force
+RUN --mount=type=cache,target=/root/.npm npm ci --prefer-offline --omit=dev --no-audit --no-fund
 
 FROM ${NODE_IMAGE} AS runtime
 

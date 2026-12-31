@@ -13,6 +13,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useViewLoad } from './useLatestRequest.js';
 import { requestJson } from './api.js';
 import { ConfirmDialog } from './UiControls.jsx';
 import { hasRole, formatDateTime, formatBytes } from './shared.jsx';
@@ -50,6 +51,9 @@ export function BackupRecoveryView({ session, BackupQualityStrip, BackupOffsiteP
     try {
       const nextStatus = await requestJson('/api/backups/status');
       setStatusData(nextStatus);
+      const available = nextStatus.backups || [];
+      setSelectedBackup((current) => available.find((backup) => backup.name === current?.name)
+        || available.find((backup) => backup.restorable) || available[0] || null);
       const statusJobs = Array.isArray(nextStatus.jobs) ? nextStatus.jobs : [];
       const running = statusJobs.find((job) => job.status === 'running') || null;
       setActiveJob((current) => {
@@ -68,9 +72,7 @@ export function BackupRecoveryView({ session, BackupQualityStrip, BackupOffsiteP
     }
   }, []);
 
-  useEffect(() => {
-    loadBackupStatus();
-  }, [loadBackupStatus]);
+  useViewLoad(loadBackupStatus);
 
   const backups = statusData?.backups || [];
   const capabilities = statusData?.capabilities || {};
@@ -81,17 +83,6 @@ export function BackupRecoveryView({ session, BackupQualityStrip, BackupOffsiteP
   const latestJob = activeJob || jobs[0] || null;
   const latestBackup = backups.find((backup) => backup.restorable) || backups[0] || null;
   const restoreConfirmText = capabilities.restoreConfirmText || 'RESTORE ALL DATA';
-
-  useEffect(() => {
-    if (backups.length === 0) {
-      setSelectedBackup(null);
-      return;
-    }
-    setSelectedBackup((current) => {
-      if (current && backups.some((backup) => backup.name === current.name)) return current;
-      return backups.find((backup) => backup.restorable) || backups[0];
-    });
-  }, [backups]);
 
   useEffect(() => {
     if (!activeJob || activeJob.status !== 'running') return undefined;

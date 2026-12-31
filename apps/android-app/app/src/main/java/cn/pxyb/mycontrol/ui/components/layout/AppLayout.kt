@@ -106,6 +106,7 @@ import cn.pxyb.mycontrol.ui.theme.isAppInDarkTheme
 import cn.pxyb.mycontrol.ui.theme.isReduceMotionEnabled
 import cn.pxyb.mycontrol.ui.components.feedback.AppCircularProgressIndicator
 import com.kyant.backdrop.backdrops.emptyBackdrop
+import cn.pxyb.mycontrol.ui.theme.LocalLowPowerGlass
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlin.math.abs
@@ -792,7 +793,7 @@ fun AppSubPage(
         contentAlignment = Alignment.TopCenter,
     ) {
         val contentWidth = Modifier.widthIn(max = LocalAppContentMaxWidth.current).fillMaxWidth()
-        val contentBackdrop = if (headerBackdrop != null) {
+        val contentBackdrop = if (headerBackdrop != null && !LocalLowPowerGlass.current) {
             // 屏幕和玻璃取样复用正文的绘制层。
             Modifier.layerBackdrop(headerBackdrop).graphicsLayer()
         } else {
@@ -884,6 +885,7 @@ private fun CollapsingTopBar(listState: LazyListState, content: @Composable () -
         }.collect { targetProgress = it }
     }
     val progress by animateFloatAsState(targetProgress,
-        animationSpec = MotionTokens.followSpring(), label = "top-bar-follow-progress")
+        animationSpec = if (isReduceMotionEnabled()) snap() else MotionTokens.followSpring(),
+        label = "top-bar-follow-progress")
     CompositionLocalProvider(LocalTopBarProgress provides progress.coerceIn(0f, 1f), content = content)
 }

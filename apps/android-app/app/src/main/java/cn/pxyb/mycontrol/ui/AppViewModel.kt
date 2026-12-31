@@ -1540,6 +1540,7 @@ class AppViewModel(
         when (section) {
             DataSection.Campus -> refreshCampusTimetable(force, publishError = false)
             DataSection.Todos -> refreshTodos(force, publishError = false)
+            DataSection.Resources -> refreshResourceExpiries(force, publishError = false)
             DataSection.ExternalApplications -> refreshExternalApplications(force, publishError = false)
             else -> Unit
         }
@@ -1726,7 +1727,7 @@ class AppViewModel(
             campusData.queryFreeClassrooms(dayplus, sections, building)
         }
 
-    private fun refreshResourceExpiries(force: Boolean = false) = launchRefresh(DataSection.Resources, force, preloadCache = {
+    private fun refreshResourceExpiries(force: Boolean = false, publishError: Boolean = force) = launchRefresh(DataSection.Resources, force, publishError, preloadCache = {
         campusData.reloadResourceExpiries()
     }) {
         campusData.reloadResourceExpiries()

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useViewLoad } from './useLatestRequest.js';
 import {
   Activity,
   ArrowUpRight,
@@ -181,12 +182,8 @@ export default function AutomationView({ services, loading, refreshing, onRefres
     }
   }, []);
 
-  useEffect(() => {
-    if (!loading && automationId) {
-      loadCt8();
-      loadCapabilities();
-    }
-  }, [automationId, loadCapabilities, loadCt8, loading]);
+  useViewLoad(loadCt8, !loading && automationId);
+  useViewLoad(loadCapabilities, !loading && automationId);
 
   const activeTask = ct8Data.status?.activeTask || null;
   const latestRun = ct8Data.status?.latest || ct8Data.runs[0] || null;

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
+import { useViewLoad } from './useLatestRequest.js';
 import {
   AppWindow,
   BookOpen,
@@ -242,7 +243,7 @@ export default function ExternalApplicationsView({ session }) {
     }
   }, []);
 
-  useEffect(() => { void load(); }, [load]);
+  useViewLoad(load);
 
   const healthyCount = useMemo(
     () => applications.filter((application) => application.health?.state === 'healthy').length,

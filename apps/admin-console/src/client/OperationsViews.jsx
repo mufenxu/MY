@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useLatestRequest } from './useLatestRequest.js';
+import { useLatestRequest, useViewLoad } from './useLatestRequest.js';
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser';
 import {
   Activity,
@@ -362,12 +362,7 @@ export function IncidentsView({ session, targetEntityId = '', onNavigate }) {
     }
   }, [filter, targetEntityId]);
 
-  useEffect(() => { load(); }, [load]);
-  useEffect(() => {
-    if (!targetEntityId) return;
-    setFilter('all');
-    setSelectedId(targetEntityId);
-  }, [targetEntityId]);
+  useViewLoad(load);
   const selected = incidents.find((incident) => incident.id === selectedId) || null;
 
   async function act(action, extra = {}) {
@@ -509,7 +504,7 @@ export function ReleasesView({ session, targetEntityId = '' }) {
   const { loading, error, setError, runRequest } = useLatestRequest();
   const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState('');
-  const [clockNow, setClockNow] = useState(Date.now());
+  const [clockNow, setClockNow] = useState(Date.now);
   const [historyExpanded, setHistoryExpanded] = useState(false);
   const [targets, setTargets] = useState(['platform']);
   const [credentials, setCredentials] = useState({ password: '', totp: '' });
@@ -525,14 +520,14 @@ export function ReleasesView({ session, targetEntityId = '' }) {
     if (locatedReleaseRef.current === targetEntityId) return undefined;
     locatedReleaseRef.current = targetEntityId;
     const buildIndex = (data.builds || []).findIndex((build) => build.id === targetEntityId);
-    if (buildIndex >= 0) {
-      setHistoryExpanded(buildIndex >= RELEASE_HISTORY_COLLAPSED_LIMIT);
-    }
-    const frame = window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
-      const target = [...document.querySelectorAll('[data-release-entity-id]')]
-        .find((element) => element.dataset.releaseEntityId === targetEntityId);
-      target?.scrollIntoView({ block: 'center' });
-    }));
+    let frame = window.requestAnimationFrame(() => {
+      if (buildIndex >= 0) setHistoryExpanded(buildIndex >= RELEASE_HISTORY_COLLAPSED_LIMIT);
+      frame = window.requestAnimationFrame(() => {
+        const target = [...document.querySelectorAll('[data-release-entity-id]')]
+          .find((element) => element.dataset.releaseEntityId === targetEntityId);
+        target?.scrollIntoView({ block: 'center' });
+      });
+    });
     return () => window.cancelAnimationFrame(frame);
   }, [data, targetEntityId]);
   const hasActiveOperations = Boolean(data?.metrics?.activeOperations)
@@ -803,7 +798,7 @@ export function SecurityAuditView({ session, onLogout }) {
       setLoading(false);
     }
   }, [canManageAccounts]);
-  useEffect(() => { load(); }, [load]);
+  useViewLoad(load);
 
   async function revoke(nonce) {
     await runSensitive(async () => {
@@ -1306,7 +1301,7 @@ export function BackupOffsitePanel({ session, localBackups = [], backupJob = nul
     setLoading(false);
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useViewLoad(load);
 
   useEffect(() => {
     const configPanel = backupOffsiteConfigRef.current;
@@ -1332,27 +1327,27 @@ export function BackupOffsitePanel({ session, localBackups = [], backupJob = nul
     };
   }, []);
 
-  useEffect(() => {
+  const finishExecution = useCallback(async () => {
     if (!executedJobId || backupJob?.id !== executedJobId || backupJob.status === 'running') return;
     const completedJob = backupJob;
-    void load().then(() => {
-      setBusy((current) => current === 'execute' ? '' : current);
-      setExecutedJobId('');
-      if (completedJob.status === 'failed') {
-        setMessage('');
-        setError(completedJob.error || '备份任务执行失败。');
-      } else if (completedJob.result?.offsite?.status === 'failed') {
-        setMessage('');
-        setError(`本地备份已完成，但远端同步失败：${completedJob.result.offsite.error || '未知错误'}`);
-      } else if (completedJob.result?.offsite?.status === 'succeeded') {
-        setError('');
-        setMessage('备份已完成并保存到远端。');
-      } else {
-        setMessage('');
-        setError('本地备份已完成，但没有收到远端同步成功结果。');
-      }
-    });
+    await load();
+    setBusy((current) => current === 'execute' ? '' : current);
+    setExecutedJobId('');
+    if (completedJob.status === 'failed') {
+      setMessage('');
+      setError(completedJob.error || '备份任务执行失败。');
+    } else if (completedJob.result?.offsite?.status === 'failed') {
+      setMessage('');
+      setError(`本地备份已完成，但远端同步失败：${completedJob.result.offsite.error || '未知错误'}`);
+    } else if (completedJob.result?.offsite?.status === 'succeeded') {
+      setError('');
+      setMessage('备份已完成并保存到远端。');
+    } else {
+      setMessage('');
+      setError('本地备份已完成，但没有收到远端同步成功结果。');
+    }
   }, [backupJob, executedJobId, load]);
+  useViewLoad(finishExecution);
 
   function credentialsReady() {
     if (session.authDisabled) return true;

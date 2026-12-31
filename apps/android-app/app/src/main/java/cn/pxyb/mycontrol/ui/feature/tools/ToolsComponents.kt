@@ -78,7 +78,6 @@ import cn.pxyb.mycontrol.ui.components.display.AppExpandableSection
 import cn.pxyb.mycontrol.ui.components.display.AppIconTile
 import cn.pxyb.mycontrol.ui.components.display.AppSectionHeader
 import cn.pxyb.mycontrol.ui.components.display.AppStatusBadge
-import cn.pxyb.mycontrol.ui.components.display.AppStatusSemantic
 import cn.pxyb.mycontrol.ui.components.feedback.AppCircularProgressIndicator
 import cn.pxyb.mycontrol.ui.components.feedback.AppFeedbackBanner
 import cn.pxyb.mycontrol.ui.components.feedback.AppFeedbackType
@@ -160,6 +159,7 @@ internal fun DeviceConnectionSummaryCard(
     onlineCount: Int,
     totalCount: Int,
     loaded: Boolean,
+    cached: Boolean,
     mqttConnected: Boolean,
     messagesReceived: Long,
     enabledRuleCount: Int,
@@ -167,13 +167,22 @@ internal fun DeviceConnectionSummaryCard(
     onToggleExpanded: () -> Unit,
 ) {
     val dotColor = when {
-        !loaded -> MaterialTheme.colorScheme.onSurfaceVariant
+        !loaded || cached -> MaterialTheme.colorScheme.onSurfaceVariant
         mqttConnected && onlineCount > 0 -> ColorTokens.Green.foreground
         mqttConnected -> ColorTokens.Amber.foreground
         else -> ColorTokens.Red.foreground
     }
-    val summaryTitle = if (!loaded) "正在读取设备状态" else "$onlineCount / $totalCount 台在线"
-    val summarySubtitle = if (mqttConnected) "MQTT 已连接" else "MQTT 未连接"
+    val summaryTitle = when {
+        !loaded -> "等待设备数据"
+        cached -> "上次同步时 $onlineCount / $totalCount 台在线"
+        else -> "$onlineCount / $totalCount 台在线"
+    }
+    val summarySubtitle = when {
+        cached -> "当前显示缓存"
+        !loaded -> "连接状态待确认"
+        mqttConnected -> "MQTT 已连接"
+        else -> "MQTT 未连接"
+    }
     val compactMessages = formatCompactCount(messagesReceived)
 
     AppPanel(onClick = onToggleExpanded) {
@@ -195,30 +204,11 @@ internal fun DeviceConnectionSummaryCard(
                         .size(8.dp)
                         .background(dotColor, CircleShape),
                 )
-                Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        text = summaryTitle,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = "· $summarySubtitle",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(summaryTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text(summarySubtitle, style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                AppStatusBadge(
-                    label = "$compactMessages 消息",
-                    semantic = if (mqttConnected) AppStatusSemantic.Info else AppStatusSemantic.Neutral,
-                )
                 AppExpandArrow(expanded, "连接详情", Modifier.size(18.dp))
             }
 
@@ -291,6 +281,7 @@ internal fun RelayControlTile(
     target: RelayTarget,
     device: DeviceInfo?,
     mqttConnected: Boolean,
+    cached: Boolean,
     canOperate: Boolean,
     busy: Boolean,
     feedback: RelayFeedback?,
@@ -301,42 +292,46 @@ internal fun RelayControlTile(
     val status = device?.relays?.get(target.relayId)?.uppercase()
     val isKnown = status == "ON" || status == "OFF"
     val isOn = status == "ON"
-    val available = device?.online == true && mqttConnected
+    val available = device?.online == true && mqttConnected && !cached
+    val confirmedOn = isOn && available && feedback == null && !busy
     val switchEnabled = enabled && canOperate && available && isKnown && !busy
     var pendingEnabled by remember(target.deviceId, target.relayId) { mutableStateOf<Boolean?>(null) }
 
     val animatedBg by animateColorAsState(
-        targetValue = if (isOn) target.activeContainer else glassCardColor(),
+        targetValue = if (confirmedOn) target.activeContainer else glassCardColor(),
         animationSpec = MotionTokens.standardTween(),
         label = "relay-tile-bg",
     )
     val animatedBorder by animateColorAsState(
-        targetValue = if (isOn) target.activeBorder else Color.Transparent,
+        targetValue = if (confirmedOn) target.activeBorder else Color.Transparent,
         animationSpec = MotionTokens.standardTween(),
         label = "relay-tile-border",
     )
     val iconContainer by animateColorAsState(
-        targetValue = if (isOn) target.activeAccent else MaterialTheme.colorScheme.surfaceContainerHigh,
+        targetValue = if (confirmedOn) target.activeAccent else MaterialTheme.colorScheme.surfaceContainerHigh,
         animationSpec = MotionTokens.standardTween(),
         label = "relay-icon-bg",
     )
     val iconTint by animateColorAsState(
-        targetValue = if (isOn) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+        targetValue = if (confirmedOn) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
         animationSpec = MotionTokens.standardTween(),
         label = "relay-icon-tint",
     )
 
     val statusLabel = when {
-        busy -> if (feedback == RelayFeedback.Waiting) "等待上报" else "发送中..."
+        busy -> if (feedback == RelayFeedback.Waiting) "已发送，等待设备确认" else "正在发送指令"
         feedback == RelayFeedback.Unconfirmed -> "状态未确认"
-        !isKnown -> "暂无状态"
-        !available -> "设备离线"
+        cached -> "缓存状态，等待同步"
+        device == null -> "等待设备上报"
+        !device.online -> "设备离线"
+        !mqttConnected -> "控制连接已断开"
+        !isKnown -> "等待状态上报"
         isOn -> "已开启"
         else -> "已关闭"
     }
     val statusColor = when {
         feedback == RelayFeedback.Unconfirmed -> ColorTokens.Amber.foreground
-        isOn -> target.activeAccent
+        confirmedOn -> target.activeAccent
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
@@ -345,7 +340,7 @@ internal fun RelayControlTile(
         onClick = { pendingEnabled = !isOn },
         enabled = switchEnabled,
         containerColor = animatedBg,
-        border = if (isOn) BorderStroke(1.dp, animatedBorder) else null,
+        border = if (confirmedOn) BorderStroke(1.dp, animatedBorder) else null,
     ) {
         Row(
             modifier = Modifier
@@ -363,7 +358,7 @@ internal fun RelayControlTile(
             ) {
                 Icon(
                     imageVector = target.icon,
-                    contentDescription = target.name,
+                    contentDescription = null,
                     tint = iconTint,
                     modifier = Modifier.size(20.dp),
                 )
@@ -376,14 +371,16 @@ internal fun RelayControlTile(
                     text = target.name,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = target.description,
+                    text = if (!available && device?.lastActive != null && device.lastActive > 0) {
+                        "上次在线 ${cn.pxyb.mycontrol.util.DateTimeUtils.formatShortDateTime(device.lastActive)}"
+                    } else target.description,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Row(
@@ -407,12 +404,12 @@ internal fun RelayControlTile(
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = statusColor,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
-            AppSwitch(
+            if (isKnown && available) AppSwitch(
                 checked = isOn,
                 onCheckedChange = if (switchEnabled) {
                     { requested -> pendingEnabled = requested }
