@@ -1,6 +1,7 @@
 const crypto = require('node:crypto');
 const dns = require('node:dns/promises');
 const https = require('node:https');
+const tls = require('node:tls');
 const ipaddr = require('ipaddr.js');
 const nodemailer = require('nodemailer');
 
@@ -9,27 +10,37 @@ async function publicAddress(host) {
   if (!addresses.length || addresses.some(({ address }) => {
     const ip = ipaddr.process(address);
     return ip.range() !== 'unicast' || (ip.kind() === 'ipv6' && !ip.match(ipaddr.parse('2000::'), 3));
-  })) throw new Error('仅支持公网地址');
+  })) throw new RangeError('仅支持公网地址');
   return addresses[0];
 }
 
-async function email(settings, to, subject, text) {
+async function smtpClient(settings) {
   const { host, port, user, password } = settings;
-  if (!host || !user || !password || !to) throw new Error('邮件配置不完整');
+  if (!host || !user || !password) throw new Error('邮件配置不完整');
   const target = await publicAddress(host);
-  const client = nodemailer.createTransport({
+  return nodemailer.createTransport({
     host: target.address, port, secure: port === 465, requireTLS: true,
     tls: { servername: host }, auth: { user, pass: password },
     connectionTimeout: 6000, greetingTimeout: 6000, socketTimeout: 10000,
     disableFileAccess: true, disableUrlAccess: true,
   });
-  const result = await client.sendMail({ from: user, to, subject, text });
+}
+
+async function email(settings, to, subject, text) {
+  if (!to) throw new Error('未绑定邮箱');
+  const client = await smtpClient(settings);
+  const result = await client.sendMail({ from: settings.user, to, subject, text });
   if (!result.accepted.length) throw new Error('邮件未受理');
 }
 
-async function webhook(endpoint, payload) {
+function webhookUrl(endpoint) {
   const url = new URL(endpoint);
   if (url.protocol !== 'https:' || url.port || url.username || url.password) throw new Error('回调地址无效');
+  return url;
+}
+
+async function webhook(endpoint, payload) {
+  const url = webhookUrl(endpoint);
   const { address } = await publicAddress(url.hostname);
   await new Promise((resolve, reject) => {
     const req = https.request({ hostname: address, servername: url.hostname, path: url.pathname + url.search,
@@ -51,12 +62,11 @@ function createFcmProvider(store) {
     if (!response.ok) throw new Error('FCM 请求失败');
     return response.json();
   }
-  return { async send({ token, priority }) {
-    const settings = await store.center.settings();
+  async function authorize(settings, refresh = false) {
     const account = settings.channels.app?.account;
     if (!account) throw new Error('FCM 未配置');
     const now = Math.floor(Date.now() / 1000);
-    if (cache?.version !== settings.version || cache.expires <= now + 90) {
+    if (refresh || cache?.version !== settings.version || cache.expires <= now + 90) {
       const audience = 'https://oauth2.googleapis.com/token';
       const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
       const data = encode({ alg: 'RS256', typ: 'JWT' }) + '.' + encode({
@@ -65,10 +75,15 @@ function createFcmProvider(store) {
       });
       const assertion = data + '.' + crypto.sign('RSA-SHA256', Buffer.from(data), account.private_key).toString('base64url');
       const auth = await post(audience, { body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion }) });
+      if (!auth.access_token) throw new Error('FCM 认证失败');
       cache = { version: settings.version, expires: now + auth.expires_in, access: auth.access_token };
     }
+    return { account, access: cache.access };
+  }
+  return { async verify(settings) { await authorize(settings, true); }, async send({ token, priority }) {
+    const { account, access } = await authorize(await store.center.settings());
     await post('https://fcm.googleapis.com/v1/projects/' + encodeURIComponent(account.project_id) + '/messages:send', {
-      headers: { Authorization: 'Bearer ' + cache.access, 'Content-Type': 'application/json' },
+      headers: { Authorization: 'Bearer ' + access, 'Content-Type': 'application/json' },
       body: JSON.stringify({ message: { token, data: { type: 'inbox' }, android: {
         priority: ['critical', 'high'].includes(priority) ? 'HIGH' : 'NORMAL', collapse_key: 'inbox', ttl: '3600s',
       } } }),
@@ -76,4 +91,15 @@ function createFcmProvider(store) {
   } };
 }
 
-module.exports = { email, webhook, createFcmProvider };
+// 仅完成 TLS 握手，不访问回调路径，也不提交消息。
+async function checkTls(host) {
+  const { address } = await publicAddress(host);
+  await new Promise((resolve, reject) => {
+    const socket = tls.connect({ host: address, port: 443, servername: host, rejectUnauthorized: true });
+    socket.setTimeout(8000, () => socket.destroy(new Error('连接超时')));
+    socket.once('error', reject);
+    socket.once('secureConnect', () => { socket.destroy(); resolve(); });
+  });
+}
+
+module.exports = { email, webhook, createFcmProvider, smtpClient, webhookUrl, checkTls };

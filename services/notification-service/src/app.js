@@ -8,7 +8,6 @@ const { z } = require('zod');
 
 const WeComClient = require('./wecom-client');
 const { CmccClient } = require('./cmcc-client');
-const { createWxPusherClient } = require('./wxpusher-client');
 const { resolveCmccAutoReply } = require('./cmcc-commands');
 const { notificationSchema, buildWeComPayload } = require('./notification-schema');
 const { createNotificationOrchestrator } = require('./notification-orchestrator');
@@ -165,27 +164,17 @@ function createApp({
 } = {}) {
   if (!config) throw new Error('Notification service config is required.');
   const app = express();
-  const client = wecomClient || new WeComClient({
-    corpId: config.wecom.corpId,
-    secret: config.wecom.secret,
-    margin: config.tokenCacheMargin,
-  });
+  let wecom = config.wecom || {};
+  let client;
   const store = notificationStore || createMemoryNotificationStore({
     encryptionKey: config.historyEncryptionKey,
     retentionDays: config.historyRetentionDays,
   });
-  const pushDispatcher = appPushDispatcher || createAppPushDispatcher({ providers: { fcm: createFcmProvider(store) } });
-  const cmcc = cmccClient || (config.cmcc?.enabled
-    ? new CmccClient({
-      apiKey: config.cmcc.apiKey,
-      wsUrl: config.cmcc.wsUrl,
-      uploadUrl: config.cmcc.uploadUrl,
-      defaultTo: config.cmcc.recipient,
-    })
-    : null);
-  const wxPusher = wxPusherClient || (config.wxpusher?.enabled
-    ? createWxPusherClient({ appToken: config.wxpusher.appToken, uids: config.wxpusher.uids })
-    : null);
+  const fcm = createFcmProvider(store);
+  const pushDispatcher = appPushDispatcher || createAppPushDispatcher({ providers: { fcm } });
+  let cmcc;
+  let mobile = config.cmcc || {};
+  let activeVersion = -1;
   const disabledChannels = new Set(config.disabledChannels || []);
 
   function isChannelDisabled(channel) {
@@ -193,7 +182,10 @@ function createApp({
   }
 
   async function channelStopped(channel) {
-    return isChannelDisabled(channel) || (await store.center.settings()).channels[channel]?.enabled === false;
+    const settings = await store.center.settings();
+    applySettings(settings);
+    return isChannelDisabled(channel) || settings.channels[channel]?.enabled === false ||
+      (channel === 'wecom' && !(wecom.corpId && wecom.agentId && wecom.secret));
   }
 
   async function requireChannelEnabled(channel, label) {
@@ -371,7 +363,7 @@ function createApp({
 
   function requireCmccChannel() {
     if (!cmcc) {
-      throw httpError(503, 'CMCC_CHANNEL_UNAVAILABLE', '中国移动新消息通道未配置，请先设置 CMCC_API_KEY 与 CMCC_RECIPIENT。');
+      throw httpError(503, 'CMCC_CHANNEL_UNAVAILABLE', '请先在渠道管理中配置移动新消息的接入密钥和默认手机号。');
     }
     return cmcc;
   }
@@ -379,7 +371,7 @@ function createApp({
   async function deliverCmcc(content, { caller, actor = '', requestId, apiClient = null } = {}, recipient) {
     await requireChannelEnabled('cmcc', '中国移动新消息');
     const channel = requireCmccChannel();
-    const to = recipient || config.cmcc.recipient;
+    const to = recipient || mobile.recipient;
     const text = toCmccText(content);
     const startedAt = Date.now();
     const delivery = await safelyCreateDelivery({
@@ -419,7 +411,7 @@ function createApp({
   // 网关的富媒体帧没有 to 字段，只能投递给最近一次上行会话，这里统一解析实际目标。
   function cmccTargetPhone() {
     const sessionSender = cmcc && typeof cmcc.getSessionSender === 'function' ? cmcc.getSessionSender() : '';
-    return String(sessionSender || config.cmcc?.recipient || '').trim();
+    return String(sessionSender || mobile.recipient || '').trim();
   }
 
   async function deliverCmccMedia(input, { caller, actor = '', requestId, apiClient = null } = {}) {
@@ -488,7 +480,7 @@ function createApp({
       console.error('[cmcc] 上行消息写入失败', error);
     }
     if (created?.duplicate) return;
-    if (!config.cmcc?.replyEnabled || await channelStopped('cmcc')) return;
+    if (await channelStopped('cmcc') || !mobile.replyEnabled) return;
     let rules = [];
     try {
       rules = await store.listCmccCommands();
@@ -521,26 +513,54 @@ function createApp({
     await recordCmccAutoReply({ to: inbound.from, content: autoReply.content, ruleKey: autoReply.ruleId, durationMs: Date.now() - startedAt });
   }
 
-  if (cmcc && typeof cmcc.onInbound === 'function') {
-    cmcc.onInbound(handleCmccInbound);
-    if (config.cmcc?.receiveEnabled && typeof cmcc.connect === 'function') {
-      // 常驻连接才能接收上行消息；失败由客户端按退避策略自动重连。
-      setTimeout(() => {
-        cmcc.connect().catch((error) => console.error(`[cmcc] 上行通道连接失败：${error.message}`));
-      }, 0).unref?.();
+  function applySettings({ version, channels }) {
+    if (version <= activeVersion) return;
+    const next = { ...config.wecom, ...channels.wecom };
+    if (!client || next.corpId !== wecom.corpId || next.secret !== wecom.secret) {
+      client = wecomClient || new WeComClient({ ...next, margin: config.tokenCacheMargin });
     }
+    wecom = next;
+    const options = { ...config.cmcc, ...channels.cmcc };
+    const active = !isChannelDisabled('cmcc') && channels.cmcc?.enabled !== false &&
+      Boolean(cmccClient || (options.apiKey && options.recipient));
+    if (active !== Boolean(cmcc) || options.apiKey !== mobile.apiKey || options.recipient !== mobile.recipient ||
+        options.receiveEnabled !== mobile.receiveEnabled) {
+      cmcc?.close?.();
+      cmcc = active ? cmccClient || new CmccClient({ ...options, defaultTo: options.recipient }) : null;
+      app.locals.cmccClient = cmcc;
+      cmcc?.onInbound?.(handleCmccInbound);
+      if (cmcc && options.receiveEnabled) {
+        cmcc.connect().catch(() => console.error('[cmcc] 上行通道连接失败，请检查渠道配置。'));
+      }
+    }
+    mobile = options;
+    activeVersion = version;
+  }
+
+  async function verify(id, settings) {
+    applySettings(settings);
+    if (id === 'wecom') {
+      if (!await client.refreshAccessToken()) throw new Error('认证失败');
+      return '企业微信凭据认证通过，应用权限和可见范围需试发确认。';
+    }
+    if (id === 'cmcc') {
+      await requireCmccChannel().connect();
+      return '移动网关连接及认证通过。';
+    }
+    await fcm.verify(settings);
+    return 'Firebase 服务账号认证通过，设备接收情况需试发确认。';
   }
 
   function cmccOverview(summary = null) {
     const status = cmcc && typeof cmcc.getStatus === 'function' ? cmcc.getStatus() : null;
     return {
       configured: Boolean(cmcc),
-      receiveEnabled: Boolean(config.cmcc?.receiveEnabled),
-      replyEnabled: Boolean(config.cmcc?.replyEnabled),
-      recipientMasked: cmcc ? maskPhoneNumber(config.cmcc.recipient) : '',
+      receiveEnabled: Boolean(cmcc && mobile.receiveEnabled),
+      replyEnabled: Boolean(cmcc && mobile.replyEnabled),
+      recipientMasked: cmcc ? maskPhoneNumber(mobile.recipient) : '',
       sessionSenderMasked: status?.sessionSender ? maskPhoneNumber(status.sessionSender) : '',
-      wsUrl: cmcc ? config.cmcc.wsUrl : '',
-      uploadUrl: cmcc ? config.cmcc.uploadUrl : '',
+      wsUrl: cmcc ? mobile.wsUrl : '',
+      uploadUrl: cmcc ? mobile.uploadUrl : '',
       inbound: summary,
       status,
     };
@@ -564,7 +584,7 @@ function createApp({
       payload: parsed,
     });
     try {
-      const result = await client.sendMessage(buildWeComPayload(parsed, config.wecom.agentId));
+      const result = await client.sendMessage(buildWeComPayload(parsed, wecom.agentId));
       const completed = await safelyCompleteDelivery(delivery?.id, {
         status: 'success',
         durationMs: Date.now() - startedAt,
@@ -640,7 +660,7 @@ function createApp({
   }
 
   const center = createNotificationCenter({
-    store, config, deliver, deliverCmcc, wxPusher, push: safelyDispatchAppPush, disabled: isChannelDisabled,
+    store, config, deliver, deliverCmcc, wxPusher: wxPusherClient, push: safelyDispatchAppPush, disabled: isChannelDisabled, applySettings, verify,
   });
   const deliverAppNotification = center.dispatch;
 
@@ -1025,6 +1045,7 @@ function createApp({
 
   app.get('/management/overview', checkManagementAccess, async (_req, res, _next) => {
     try {
+      applySettings(await store.center.settings());
       const [history, queue, cmccSummary] = await Promise.all([
         store.getOverview(),
         orchestrator.getQueueOverview(),
@@ -1035,9 +1056,9 @@ function createApp({
         storageHealthy: true,
         retentionDays: config.historyRetentionDays,
         wecom: {
-          corpIdConfigured: Boolean(config.wecom.corpId),
-          agentId: config.wecom.agentId,
-          secretConfigured: Boolean(config.wecom.secret),
+          corpIdConfigured: Boolean(wecom.corpId),
+          agentId: wecom.agentId,
+          secretConfigured: Boolean(wecom.secret),
         },
         cmcc: cmccOverview(cmccSummary),
         history,
@@ -1050,9 +1071,9 @@ function createApp({
         storageHealthy: false,
         retentionDays: config.historyRetentionDays,
         wecom: {
-          corpIdConfigured: Boolean(config.wecom.corpId),
-          agentId: config.wecom.agentId,
-          secretConfigured: Boolean(config.wecom.secret),
+          corpIdConfigured: Boolean(wecom.corpId),
+          agentId: wecom.agentId,
+          secretConfigured: Boolean(wecom.secret),
         },
         cmcc: cmccOverview(),
         history: null,
@@ -1307,11 +1328,12 @@ function createApp({
 
   app.post('/management/cmcc/probe', managementSendLimiter, checkManagementAccess, async (_req, res, next) => {
     try {
+      await requireChannelEnabled('cmcc', '移动新消息');
       const channel = requireCmccChannel();
       await channel.connect();
       return res.json({
         ok: true,
-        recipientMasked: maskPhoneNumber(config.cmcc.recipient),
+        recipientMasked: maskPhoneNumber(mobile.recipient),
         status: channel.getStatus(),
       });
     } catch (error) {
@@ -1323,6 +1345,7 @@ function createApp({
   app.post('/management/cmcc/test', managementSendLimiter, checkManagementAccess, async (req, res, next) => {
     try {
       const input = cmccTestNotificationSchema.parse(req.body);
+      await requireChannelEnabled('cmcc', '移动新消息');
       const channel = requireCmccChannel();
       const { result, delivery } = await deliverCmcc(
         { title: input.title, summary: input.content },
@@ -1331,7 +1354,7 @@ function createApp({
       return res.status(201).json({
         delivered: true,
         messageId: result.messageId,
-        recipientMasked: maskPhoneNumber(config.cmcc.recipient),
+        recipientMasked: maskPhoneNumber(mobile.recipient),
         status: channel.getStatus(),
         delivery,
       });
@@ -1363,6 +1386,7 @@ function createApp({
   app.post('/management/cmcc/media', managementSendLimiter, checkManagementAccess, async (req, res, next) => {
     try {
       const input = cmccMediaSchema.parse(req.body);
+      await requireChannelEnabled('cmcc', '移动新消息');
       const channel = requireCmccChannel();
       let mediaUrl = input.mediaUrl || '';
       let mediaFileName = String(input.fileName || '').trim();
@@ -1580,7 +1604,7 @@ function createApp({
 
   app.locals.notificationStore = store;
   app.locals.notificationOrchestrator = orchestrator;
-  app.locals.cmccClient = cmcc;
+  app.locals.initializeChannels = async () => applySettings(await store.center.settings());
   return app;
 }
 

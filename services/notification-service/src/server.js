@@ -17,6 +17,7 @@ async function start() {
       retentionDays: config.historyRetentionDays,
     });
   const app = createApp({ config, notificationStore });
+  await app.locals.initializeChannels();
   if (!config.managementApiKey) {
     console.warn('[security] NOTIFY_MANAGEMENT_API_KEY 未配置：管理接口仍与发送接口共用同一把密钥，'
       + '任何持有发送密钥的调用方都能以 admin-console 的名义调用管理接口。');

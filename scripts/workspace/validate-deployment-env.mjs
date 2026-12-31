@@ -42,7 +42,6 @@ const policies = new Map([
   ['CORE_WECHAT_APP_SECRET', 16],
   ['EXAM_JWT_SECRET', 32],
   ['EXAM_WECHAT_APP_SECRET', 16],
-  ['WECOM_SECRET', 16],
   ['NOTIFY_API_KEY', 32],
   ['NOTIFY_HISTORY_ENCRYPTION_KEY', 32],
   ['HGU_ADMIN_PASSWORD', 12],
@@ -52,6 +51,7 @@ const policies = new Map([
   ['IOT_SESSION_SECRET', 32],
 ]);
 const optionalPolicies = new Map([
+  ['WECOM_SECRET', 16],
   ['PLATFORM_BACKUP_STORAGE_ENCRYPTION_KEY', 43],
   ['PLATFORM_RELEASE_CALLBACK_TOKEN', 32],
   ['GH_TOKEN', 20],

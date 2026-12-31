@@ -72,7 +72,7 @@ function parseBoolean(value, fallback) {
   return ['1', 'true', 'yes', 'on'].includes(normalized);
 }
 
-// 中国移动新消息通道只会投递给固定手机号，未配置时整个通道停用。
+// 部署默认值供原有接口使用，通知中心可覆盖凭据并按接收人投递。
 function parseCmccConfig() {
   const apiKey = String(process.env.CMCC_API_KEY || '').trim();
   const recipient = String(process.env.CMCC_RECIPIENT || '').trim();
@@ -104,8 +104,7 @@ function parseWxPusherConfig() {
     .split(',')
     .map((item) => item.trim())
     .filter((item) => /^UID_[A-Za-z0-9]{8,64}$/.test(item));
-  if (!appToken && uids.length === 0) return { enabled: false, appToken: '', uids: [] };
-  if (!appToken) throw new Error('请配置 WXPUSHER_APP_TOKEN');
+  if (!appToken) return { enabled: false, appToken: '', uids: [...new Set(uids)] };
   if (!/^AT_[A-Za-z0-9]{8,64}$/.test(appToken)) throw new Error('WXPUSHER_APP_TOKEN 必须以 AT_ 开头');
   return { enabled: true, appToken, uids: [...new Set(uids)] };
 }
@@ -140,9 +139,9 @@ const config = {
   orchestrationConcurrency: parseBoundedInteger(process.env.NOTIFY_ORCHESTRATION_CONCURRENCY, 'NOTIFY_ORCHESTRATION_CONCURRENCY', 4, 3, 5),
   orchestrationLeaseMs: parseBoundedInteger(process.env.NOTIFY_ORCHESTRATION_LEASE_MS, 'NOTIFY_ORCHESTRATION_LEASE_MS', 120000, 30000, 900000),
   wecom: {
-    corpId: ensureEnv("WECOM_CORP_ID"),
-    agentId: parseInteger(ensureEnv("WECOM_AGENT_ID"), "WECOM_AGENT_ID"),
-    secret: ensureEnv("WECOM_SECRET"),
+    corpId: String(process.env.WECOM_CORP_ID || '').trim(),
+    agentId: process.env.WECOM_AGENT_ID ? parseInteger(process.env.WECOM_AGENT_ID, 'WECOM_AGENT_ID') : null,
+    secret: String(process.env.WECOM_SECRET || '').trim(),
   },
   cmcc: parseCmccConfig(),
   wxpusher: parseWxPusherConfig(),

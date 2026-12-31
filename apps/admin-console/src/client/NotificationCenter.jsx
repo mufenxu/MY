@@ -13,6 +13,25 @@ const options = (map) => Object.entries(map).map(([value, label]) => ({ value, l
 const label = (r) => r.readAt ? '已读' : r.channel === 'app' && success(r) ? '已入箱' : states[r.status];
 const day = (time) => new Date(time).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' });
 
+function unavailable(c) {
+  if (c.locked) return '部署锁定';
+  if (!c.enabled) return '已停用';
+  if (!c.configured) return '未配置';
+  return '';
+}
+
+function channelHint(c) {
+  if (c.locked) return '部署已锁定，需由运维从 NOTIFY_DISABLED_CHANNELS 移除 ' + c.id + ' 并重新部署通知服务。';
+  if (c.missing?.length) return '待配置 · ' + c.missing.join('、');
+  if (!c.enabled) return '在渠道配置中启用后即可检测和试发。';
+  if (c.id === 'app') return c.pushConfigured ? '收件箱与 FCM 推送' : '使用收件箱轮询，可选配 FCM 主动推送。';
+  return c.managed ? '已使用后台配置' : '使用部署配置';
+}
+
+function bindingNeeded(c, contact) {
+  return c.binding && !contact?.bindings?.[c.id] ? '未绑定' + c.binding : '';
+}
+
 function Overview({ data, go, inspect }) {
   const days = Array.from({ length: 7 }, (_, i) => day(data.generatedAt - (6 - i) * 86400000));
   const recent = data.records.filter((r) => Date.parse(r.createdAt) > data.generatedAt - 7 * 86400000);
@@ -73,21 +92,33 @@ function Matrix({ data, edit, admin, save, busy }) {
     <div className="panel-head"><strong>按业务事件选择渠道</strong><div className="nc-actions"><input aria-label="查找事件" placeholder="查找事件或业务" value={filter} onChange={(e) => setFilter(e.target.value)} />
       <button className="btn btn-secondary btn-sm" disabled={!dirty} onClick={() => setDraft({})}>撤销修改</button>
       <button className="btn btn-primary btn-sm" disabled={!admin || !dirty || busy} onClick={async () => { if (await save('rules', Object.values(draft))) setDraft({}); }}>保存规则{dirty ? ' · ' + dirty : ''}</button></div></div>
-    <div className="panel-body nc-stack"><small>继承时沿用业务原有配置。勾选后以此表为准，清空整行并保存将停发该事件。点击事件可指定顺序、接收对象与模板。</small>
-      <div className="nc-scroll"><table><thead><tr><th>事件 / 接收对象</th>{ids.map((id) => <th key={id}><label>{names[id]} <input type="checkbox" disabled={!admin || !rows.length} checked={rows.length > 0 && rows.every(([key]) => current(key).channels.includes(id))} onChange={(e) => change(rows.map(([k]) => k), [id], e.target.checked)} /></label></th>)}<th>策略</th></tr></thead>
-        <tbody>{rows.map(([key, [group, title]]) => {
-          const rule = current(key);
-          return <tr key={key}><td><div className="nc-actions"><input type="checkbox" aria-label={title + '全部渠道'} disabled={!admin} checked={rule.channels.length === ids.length} onChange={(e) => change([key], ids, e.target.checked)} />
-            <button className="nc-link cell-stack" onClick={() => edit({ kind: 'rule', title, value: rule, apply: (value) => setDraft({ ...draft, [key]: value }) })}>
-              <strong>{title}</strong><small>{group} · {rule.target?.replace(/^group:/, '组 · ').replace(/^user:/, '') || (rule.inherit ? '原有配置' : '业务接收人')}</small></button></div></td>
-            {ids.map((id) => <td key={id}><input type="checkbox" disabled={!admin} aria-label={title + names[id]} checked={rule.channels.includes(id)} onChange={(e) => change([key], [id], e.target.checked)} /></td>)}
-            <td><button className="btn btn-secondary btn-sm" onClick={() => edit({ kind: 'rule', title, value: rule, apply: (value) => setDraft({ ...draft, [key]: value }) })}>{rule.inherit ? '继承' : !rule.channels.length ? '停发' : rule.strategy === 'fallback' ? '主备' : rule.strategy === 'ordered' ? '依次' : '同时'} <ChevronRight size={13} /></button></td></tr>;
-        })}</tbody></table></div>
+    <div className="panel-body nc-stack"><small>沿用原有配置时由业务自行发送，点击「接管」后改由本表决定发送渠道。序号表示发送顺序，箭头表示依次或主备，「+」表示同时发送；移除全部渠道并保存将停发该事件。点击事件或状态可指定接收对象、发送方式与模板。</small>
+      <div className="nc-chain-list">{rows.map(([key, [group, title]]) => {
+        const rule = current(key);
+        const state = rule.inherit ? 'inherit' : !rule.channels.length ? 'stop' : rule.strategy === 'fallback' ? 'fallback' : rule.strategy === 'ordered' ? 'ordered' : 'parallel';
+        const ordered = state === 'ordered' || state === 'fallback';
+        const open = () => edit({ kind: 'rule', title, value: rule, apply: (value) => setDraft({ ...draft, [key]: value }) });
+        const next = ids.find((id) => !rule.channels.includes(id));
+        const target = rule.target?.replace(/^group:/, '组 · ').replace(/^user:/, '');
+        return <div key={key} className={'nc-chain-row' + (rule.inherit ? ' is-inherit' : '') + (state === 'stop' ? ' is-stop' : '')}>
+          <div className="nc-chain-event"><button className="nc-link cell-stack" onClick={open}><strong>{title}</strong><small>{group} · {rule.inherit ? '原有配置' : target || '业务接收人'}</small></button>
+            {!rule.inherit && <div className="nc-chain-metas">{target && <span className="nc-chain-meta">接收：{target}</span>}{rule.urgent && <span className="nc-chain-meta is-urgent">紧急可穿透免打扰</span>}
+              {key === 'resource.expiry' && rule.days?.length > 0 && <span className="nc-chain-meta">提前 {rule.days.join(' / ')} 天</span>}</div>}</div>
+          <div className="nc-chain">{rule.inherit
+            ? <button className="nc-chain-empty" disabled={!admin} onClick={() => change([key], [], true)}>沿用{group}原有配置 · 点击接管</button>
+            : <>{rule.channels.map((id, index) => { const Icon = icons[id]; return <span key={id} className="nc-chain-step">{index > 0 && <span className={'nc-chain-arrow' + (ordered ? '' : ' is-parallel')} aria-hidden="true"></span>}
+              <button className="nc-chain-ch" data-ch={id} disabled={!admin} aria-label={title + '移除' + names[id]} title="点击移除" onClick={() => change([key], [id], false)}>
+                {ordered ? <span className="nc-chain-n">{index + 1}</span> : <Icon size={13} />}{names[id]}</button></span>; })}
+              <button className="nc-chain-add" disabled={!admin || !next} aria-label={title + '追加渠道'} title={next ? '追加渠道' : '全部渠道已添加'} onClick={() => change([key], [next], true)}>+</button></>}</div>
+          <button className={'nc-stat nc-stat-' + state} onClick={open}>{({ inherit: '继承', stop: '停发', fallback: '主备', ordered: '依次', parallel: '同时' })[state]}<ChevronRight size={13} /></button>
+        </div>;
+      })}
+        {!rows.length && <span className="nc-empty">没有匹配的事件</span>}</div>
     </div>
   </section>;
 }
 
-function Editor({ editor, close, data, save, admin, templates, busy, error, devices }) {
+function Editor({ editor, close, data, save, admin, templates, busy, error, devices, edit, preferences }) {
   const { kind, title, existing } = editor;
   const [form, setForm] = useState(editor.value);
   const [container, setContainer] = useState(null);
@@ -96,29 +127,49 @@ function Editor({ editor, close, data, save, admin, templates, busy, error, devi
     if (node && !node.open) node.showModal();
   }, []);
   const [removing, setRemoving] = useState(false);
-  const update = (key, value) => setForm({ ...form, [key]: value });
+  const update = (key, value) => {
+    const next = { ...form, [key]: value };
+    if (kind === 'test' && key === 'user') {
+      const target = data.contacts.find((c) => c.user === value);
+      next.channels = form.channels.filter((id) => !bindingNeeded(data.channels.find((c) => c.id === id), target));
+    }
+    if (key === 'defaultUid' && value) delete next.wxpusher;
+    setForm(next);
+  };
   const field = (key, text, type = 'text', extra = {}) => <label className="config-field"><span>{text}</span>
     <input type={type} value={form[key] ?? ''} autoComplete={type === 'password' ? 'new-password' : 'off'} {...extra} onChange={(e) => update(key, type === 'number' ? e.target.valueAsNumber : e.target.value)} /></label>;
   const select = (key, text, items, fallback = '') => <div className="config-field"><span>{text}</span><SelectControl portalContainer={container} ariaLabel={text} options={items} value={form[key] || fallback} onChange={(value) => update(key, value)} /></div>;
   const toggle = (key, text) => <label className="nc-row"><span>{text}</span><input type="checkbox" checked={Boolean(form[key])} onChange={(e) => update(key, e.target.checked)} /></label>;
   const users = data.contacts.map((c) => ({ value: c.user, label: c.name + ' · ' + c.user }));
+  const contact = kind === 'test' && data.contacts.find((c) => c.user === form.user);
+  const previous = { ...editor, value: form };
   const chosen = templates.find((t) => t.key === form.templateKey);
   const record = kind === 'detail' ? data.records.find((row) => row.id === form.id) || form : null;
   const submit = async (event) => {
     event.preventDefault();
     if (kind === 'rule') { editor.apply(form); close(); return; }
-    if (await save(kind, form, removing)) close();
+    if (await save(kind, form, removing)) {
+      if (editor.previous && !removing) edit(editor.previous);
+      else close();
+    }
   };
   return <dialog className="nc-sheet" ref={mount} onCancel={close} aria-label={title}>
     <form className="nc-stack" onSubmit={submit}><div className="nc-row"><h2>{title}</h2><button type="button" aria-label="关闭" className="btn btn-secondary btn-sm" onClick={close}><X size={16} /></button></div>
       {kind === 'channel' && <>
-        {toggle('enabled', '启用渠道')}
-        <small>{form.locked ? '部署配置已停用，需先解除部署限制。' : form.configured ? '已配置，敏感信息不回显。留空保留原值。' : '尚未配置渠道凭据。'}</small>
+        <small>{channelHint(editor.value)}</small>
+        {form.locked ? <small>可提前保存配置。解除锁定后，本地开关才会生效。</small> : null}
+        {toggle('enabled', form.locked ? '解除部署锁定后启用' : '启用渠道')}
+        <small>凭据加密保存，留空保留原值。保存后可检测连接，检测不会发送通知。</small>
+        {form.id === 'wecom' && <>{field('corpId', '企业 ID', 'text')}{field('agentId', '应用 ID', 'number', { min: 1, placeholder: form.defaultAgentId || '' })}{field('secret', '应用密钥', 'password')}</>}
+        {form.id === 'wxpusher' && <>{field('appToken', '应用令牌', 'password', { placeholder: 'AT_ 开头' })}<small>请在接收人档案中为每个账号绑定对应应用的 UID。</small></>}
+        {form.id === 'cmcc' && <>{field('apiKey', '接入密钥', 'password', { placeholder: 'ak_ 或 app_ 开头' })}{field('recipient', '默认手机号', 'tel', { pattern: '1[0-9]{10}' })}<small>默认号码用于原有业务发送。通知中心按接收人档案中的手机号投递。</small>
+          {toggle('receiveEnabled', '保持网关连接以接收上行消息')}{toggle('replyEnabled', '按指令规则自动回复上行消息')}</>}
         {form.id === 'app' && <><small>已注册 {devices.total || 0} 台设备 · {devices.pushReady || 0} 台已注册推送令牌 · {form.pushConfigured ? '已配置 FCM' : '收件箱轮询可用'}</small>
           <label className="config-field"><span>更新 Firebase 服务账号 JSON</span><textarea rows={4} value={form.accountText || ''} onChange={(e) => update('accountText', e.target.value)} /></label></>}
         {form.id === 'email' && <>{field('host', 'SMTP 服务器', 'text', { required: form.enabled })}{select('port', '加密端口', [{ value: 465, label: '465 · TLS' }, { value: 587, label: '587 · STARTTLS' }], 465)}{field('user', '发信邮箱', 'email')}{field('password', '更新授权码', 'password')}</>}
         {form.id === 'webhook' && field('endpoint', '更新 HTTPS 公网回调地址', 'password')}
-        {['wecom', 'wxpusher', 'cmcc'].includes(form.id) && <small>通道凭据由部署环境托管，个人接收地址在接收人档案中绑定。</small>}
+        {form.managed && <>{toggle('reset', '清除后台凭据并恢复默认配置')}
+          {form.reset && <small>保存后将清除本渠道的后台凭据。没有部署默认值时，请先关闭渠道。App 将恢复轮询。</small>}</>}
         {field('attempts', '最多投递次数（含首次）', 'number', { min: 1, max: 8, required: true })}
         {field('interval', '首次重试间隔（秒）', 'number', { min: 5, max: 3600, required: true })}
       </>}
@@ -127,7 +178,10 @@ function Editor({ editor, close, data, save, admin, templates, busy, error, devi
         {field('user', '平台账号 ID', 'text', { required: true, disabled: existing, list: 'nc-accounts' })}
         <datalist id="nc-accounts">{devices.users?.map((u) => <option key={u.userId} value={u.userId} />)}</datalist>
         <small>已有绑定不会回显。输入新值可替换，清空已修改的字段可解绑。</small>
-        {['wecom', 'wxpusher', 'cmcc', 'email'].map((id) => <div key={id}>{field(id, names[id] + ({ wecom: '成员 ID', wxpusher: ' UID', cmcc: '手机号', email: '地址' })[id], id === 'email' ? 'email' : 'text', { placeholder: form.bindings?.[id] || '未绑定' })}</div>)}
+        {['wecom', 'wxpusher', 'cmcc', 'email'].map((id) => <div className="nc-stack" key={id}>
+          {field(id, names[id] + ({ wecom: '成员 ID', wxpusher: ' UID', cmcc: '手机号', email: '地址' })[id], id === 'email' ? 'email' : 'text', { placeholder: form.bindings?.[id] || '未绑定', disabled: id === 'wxpusher' && Boolean(form.defaultUid) })}
+          {id === 'wxpusher' && admin && data.defaultUids?.length > 0 && select('defaultUid', '绑定部署中的 WxPusher UID', [{ value: '', label: '保留原绑定或手动输入' }, ...data.defaultUids])}
+        </div>)}
       </>}
       {kind === 'group' && <>{field('name', '接收组名称', 'text', { required: true, disabled: existing })}
         {users.map((u) => <label key={u.value} className="nc-row">{u.label}<input type="checkbox" checked={form.members.includes(u.value)} onChange={(e) => update('members', e.target.checked ? [...form.members, u.value] : form.members.filter((id) => id !== u.value))} /></label>)}
@@ -151,7 +205,17 @@ function Editor({ editor, close, data, save, admin, templates, busy, error, devi
         </>}
       </>}
       {kind === 'test' && <>{select('user', '接收人', users)}
-        <div className="nc-actions">{Object.entries(names).map(([key, text]) => <label key={key}><input type="checkbox" checked={form.channels.includes(key)} onChange={(e) => update('channels', e.target.checked ? [...form.channels, key] : form.channels.filter((id) => id !== key))} /> {text}</label>)}</div>
+        <div className="nc-choices">{data.channels.map((c) => {
+          const reason = unavailable(c) || bindingNeeded(c, contact);
+          return <div key={c.id} className="nc-row">
+            <label className="nc-actions"><input type="checkbox" checked={form.channels.includes(c.id)} disabled={Boolean(reason)} onChange={(e) => update('channels', e.target.checked ? [...form.channels, c.id] : form.channels.filter((id) => id !== c.id))} />{names[c.id]}</label>
+            {reason && <small>{reason}</small>}
+            {admin && reason && !c.locked && <button type="button" className="nc-link" onClick={() => edit(unavailable(c)
+              ? { kind: 'channel', title: names[c.id], value: c, previous }
+              : { kind: 'contact', title: contact.name, existing: true, value: contact, previous })}>{unavailable(c) ? '配置' : '绑定'}</button>}
+          </div>;
+        })}</div>
+        {contact && <button className="nc-link" type="button" onClick={() => { close(); preferences(contact.user); }}>查看接收偏好与免打扰时段</button>}
         {field('scheduledAt', '定时发送（留空立即发送）', 'datetime-local')}{field('title', '标题', 'text', { required: true, maxLength: 80 })}{field('summary', '正文', 'text', { required: true, maxLength: 500 })}<small>确认后会通过所选渠道发送一条真实消息。</small></>}
       {record && <><small>{formatDateTime(record.createdAt)} · {record.caller}</small>
         {record.results.map((r, i) => <div className="nc-row" key={i}><span className="cell-stack"><b>{names[r.channel]} · {r.user}</b><small>{label(r)} · {r.attempts} 次 {r.error}</small>
@@ -161,7 +225,8 @@ function Editor({ editor, close, data, save, admin, templates, busy, error, devi
       </>}
       {error && <strong role="alert">{error}</strong>}
       {!record && (admin || kind === 'test') && <div className="nc-actions">
-        {existing && ['contact', 'group'].includes(kind) && <button type="button" className="btn btn-secondary" onClick={() => setRemoving(!removing)}>{removing ? '取消移除' : '移除'}</button>}
+        {existing && !editor.previous && ['contact', 'group'].includes(kind) && <button type="button" className="btn btn-secondary" onClick={() => setRemoving(!removing)}>{removing ? '取消移除' : '移除'}</button>}
+        {editor.previous && <button type="button" className="btn btn-secondary" onClick={() => edit(editor.previous)}>返回发送</button>}
         <button className="btn btn-primary" disabled={busy || (kind === 'test' && (!form.user || !form.channels.length))} type="submit">{removing ? '确认移除' : kind === 'test' ? '确认发送' : kind === 'rule' ? '应用到矩阵' : '保存配置'}</button>
       </div>}
     </form>
@@ -176,11 +241,27 @@ export default function NotificationCenter({ tab, go, data, reload, admin, templ
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState('');
   const [limit, setLimit] = useState(25);
+  const [checks, setChecks] = useState({});
+  const [checking, setChecking] = useState('');
   if (!data) return <div className="nc-center">暂无通知中心数据，请检查服务连接及管理权限。</div>;
   function edit(value) { setError(''); setNote(''); setEditor(value); }
   function inspect(row) { edit({ kind: 'detail', title: row.title, value: row }); }
-  function send(channel = 'app', user = data.contacts[0]?.user, test = true) {
-    edit({ kind: 'test', title: test ? '测试渠道' : '发送通知', value: { test, channels: [channel], user, title: test ? '渠道测试' : '', summary: test ? '这是一条通知中心测试消息。' : '' } });
+  function send(channel = 'app', user, test = true) {
+    const c = data.channels.find((item) => item.id === channel);
+    const target = user ? data.contacts.find((item) => item.user === user) : data.contacts.find((item) => !bindingNeeded(c, item)) || data.contacts[0];
+    const selected = unavailable(c) || bindingNeeded(c, target) ? [] : [channel];
+    edit({ kind: 'test', title: test ? '测试渠道' : '发送通知', value: { test, channels: selected, user: target?.user, title: test ? '渠道测试' : '', summary: test ? '这是一条通知中心测试消息。' : '' } });
+  }
+  async function probe(id) {
+    setChecking(id);
+    setError(''); setNote('');
+    try {
+      const result = await requestJson('/api/notifications/center/action', {
+        method: 'POST', timeoutMs: 32000, body: JSON.stringify({ kind: 'probe', id }),
+      });
+      setChecks((current) => ({ ...current, [id]: { ...result, at: new Date().toISOString() } }));
+    } catch (err) { setError(names[id] + '检测未完成，' + err.message); }
+    finally { setChecking(''); }
   }
   async function save(kind, value, remove = false) {
     if (busy) return false;
@@ -189,21 +270,27 @@ export default function NotificationCenter({ tab, go, data, reload, admin, templ
       const action = ['retry', 'test'].includes(kind);
       if (kind === 'channel') {
         value = { ...value };
-        if (value.accountText) value.account = JSON.parse(value.accountText);
+        if (!value.reset && value.accountText) value.account = JSON.parse(value.accountText);
         delete value.accountText;
-        for (const key of ['user', 'password', 'endpoint']) if (!value[key]) delete value[key];
+        for (const key of ['user', 'password', 'endpoint', 'corpId', 'secret', 'appToken', 'apiKey', 'recipient', 'agentId']) if (!value[key]) delete value[key];
         value.port = Number(value.port || 465);
       }
       if (kind === 'test') value = { ...value, scheduledAt: value.scheduledAt ? new Date(value.scheduledAt).toISOString() : undefined };
       const result = await requestJson('/api/notifications/center' + (action ? '/action' : ''), {
         method: action ? 'POST' : 'PUT', timeoutMs: 32000,
-        body: JSON.stringify(action ? { ...value, kind } : { version: data.version, kind, value, remove }),
+        body: JSON.stringify(action ? { ...value, kind } : { version: data.version, kind, value, remove, reset: value.reset === true }),
       });
-      await reload();
-      if (result.scheduled) { setNote('已加入定时任务。'); return true; }
-      if (action && !result.delivered) { setError('渠道未受理，请检查接收人、渠道状态或免打扰设置。'); return false; }
-      const partial = action && Object.values(result.channels || {}).some((v) => ['failed', 'disabled', 'suppressed', 'retrying'].includes(v));
-      setNote(partial ? '部分渠道未受理，请在消息记录中查看详情。' : action ? '操作完成，可在消息记录查看结果。' : '配置已保存。');
+      const problems = result.outcomes?.filter((r) => !success(r)).map((r) => names[r.channel] + ' · ' + (r.error || label(r))) || [];
+      if (result.preflight) { setError('本次未发送。' + problems.join(' ')); return false; }
+      let refreshError = '';
+      try { await reload(); } catch { refreshError = ' 数据刷新失败，请手动刷新。'; }
+      if (result.scheduled) { setNote('已加入定时任务。' + refreshError); return true; }
+      if (action && !result.delivered && !result.outcomes?.some((r) => r.status === 'retrying')) {
+        setError((problems.join(' ') || '未受理，请在消息记录查看投递详情。') + refreshError); return false;
+      }
+      const summary = problems.length ? (result.delivered ? '部分渠道已受理。' : '已安排自动重试。') + problems.join(' ')
+        : action ? '操作完成，可在消息记录查看结果。' : '配置已保存。';
+      setNote(summary + refreshError);
       return true;
     } catch (err) { setError(err instanceof SyntaxError ? '服务账号 JSON 格式有误。' : err.message); return false; }
     finally { setBusy(false); }
@@ -224,11 +311,29 @@ export default function NotificationCenter({ tab, go, data, reload, admin, templ
       const Icon = icons[c.id];
       const list = data.records.flatMap((r) => r.results).filter((r) => r.channel === c.id);
       const issue = list.find(failed);
+      const blocked = unavailable(c);
+      const bound = data.contacts.filter((item) => !bindingNeeded(c, item)).length;
+      const check = checks[c.id]?.version === data.version ? checks[c.id] : null;
+      const latest = list.find((item) => failed(item) || success(item));
+      const checkedLast = check && (!latest?.at || Date.parse(check.at) > Date.parse(latest.at));
+      const state = blocked || (checkedLast ? check.passed ? '检测通过' : '检测异常'
+        : latest && failed(latest) ? '最近投递异常' : latest ? '最近已受理' : '待检测');
+      const warning = !blocked && (checkedLast ? !check.passed : latest && failed(latest));
+      const hint = !blocked && !bound ? '请先' + (data.contacts.length ? '为接收人绑定' + c.binding : '添加接收人') : '';
       return <section key={c.id} className="panel"><div className="panel-head"><span className="panel-title"><Icon size={16} />{names[c.id]}</span>
-        <small>{c.locked ? '部署已停用' : !c.enabled ? '已停用' : !c.configured ? '未配置' : c.id === 'app' && !c.pushConfigured ? '收件箱轮询' : '已启用'}</small></div>
-        <div className="panel-body nc-stack"><small>已入箱或提交 {list.filter(success).length} · 异常 {list.filter(failed).length} · 最近 {list[0] ? formatDateTime(list[0].at) : '暂无记录'}</small>
-          <div className="nc-actions"><button className="btn btn-secondary btn-sm" onClick={() => edit({ kind: 'channel', title: names[c.id], value: c })}>配置</button>
-            <button className="btn btn-secondary btn-sm" disabled={!data.contacts.length || c.locked || !c.enabled || !c.configured} onClick={() => send(c.id)}>测试</button>
+        <span className={'nc-state' + (warning ? ' is-warning' : !blocked && (checkedLast || latest) ? ' is-ready' : '')}>{state}</span></div>
+        <div className="panel-body nc-stack">
+          <div className="cell-stack"><span>{channelHint(c)}</span>
+            <small>已入箱或提交 {list.filter(success).length} · 异常 {list.filter(failed).length} · 最近 {list[0] ? formatDateTime(list[0].at) : '暂无记录'}</small>
+            {c.binding && <small>已绑定 {bound} / {data.contacts.length} 位接收人</small>}
+          </div>
+          {check && <span className="nc-check" role="status">{formatDateTime(check.at)} · {check.message}</span>}
+          {warning && !checkedLast && latest.error && <small>{latest.error}</small>}
+          {hint && <small>{hint}</small>}
+          <div className="nc-actions">{admin && <button className="btn btn-secondary btn-sm" onClick={() => edit({ kind: 'channel', title: names[c.id], value: c })}>配置</button>}
+            <button className="btn btn-secondary btn-sm" title={blocked || '检测连接，不发送消息'} disabled={Boolean(blocked || checking)} onClick={() => probe(c.id)}>{checking === c.id ? '检测中…' : '检测连接'}</button>
+            <button className="btn btn-secondary btn-sm" title={blocked || hint || '向接收人发送真实测试消息'} disabled={Boolean(blocked || hint)} onClick={() => send(c.id)}>测试</button>
+            {(!bound || (c.binding && bound < data.contacts.length)) && <button className="nc-link" onClick={() => go('contacts')}>{data.contacts.length ? '管理绑定' : '添加接收人'}</button>}
             {['app', 'cmcc'].includes(c.id) && <button className="btn btn-secondary btn-sm" onClick={() => go(c.id)}>{c.id === 'app' ? '设备与收件箱' : '会话与指令'}</button>}
             {issue && <button className="nc-link" onClick={() => inspect(data.records.find((r) => r.results.includes(issue)))}>查看异常</button>}
           </div></div></section>;
@@ -252,6 +357,6 @@ export default function NotificationCenter({ tab, go, data, reload, admin, templ
         <span className="cell-stack"><span>{r.results.filter(success).length} / {r.results.length} 已受理</span><small>{r.results.slice(0, 3).map((i) => names[i.channel] + ' ' + label(i)).join(' · ') || '规则停发'}</small></span><ChevronRight size={15} /></button>)}
         {!records.length && <small>没有匹配的消息</small>}{records.length > limit && <button className="btn btn-secondary" onClick={() => setLimit(limit + 25)}>加载更多</button>}
       </div></section>}
-    {editor && <Editor editor={editor} close={() => setEditor(null)} data={data} save={save} admin={admin} templates={templates} busy={busy} error={error} devices={devices} />}
+    {editor && <Editor key={editor.kind} editor={editor} edit={edit} preferences={preferences} close={() => editor.previous ? edit(editor.previous) : setEditor(null)} data={data} save={save} admin={admin} templates={templates} busy={busy} error={error} devices={devices} />}
   </div>;
 }

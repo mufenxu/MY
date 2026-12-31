@@ -63,7 +63,7 @@ const VIEW_META = {
   miniapp: { title: '业务入口', subtitle: '打开综合、考试、校园与设备服务' },
   service: { title: '服务状态', subtitle: '逐个检查基础服务的响应与可用性' },
   'external-apps': { title: '外部应用', subtitle: '其他项目的登录方式与直达设置' },
-  notification: { title: '消息通知', subtitle: '企业微信与 App 消息的发送情况' },
+  notification: { title: '通知中心', subtitle: '管理通知渠道、接收人和发送规则，跟踪消息投递结果' },
   monitoring: { title: '运行趋势', subtitle: '查看服务最近一段时间的状态变化' },
   incidents: { title: '问题处理', subtitle: '发现、跟踪并关掉运行异常' },
   automation: { title: '自动任务', subtitle: '查看自动任务是否按计划完成' },

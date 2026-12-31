@@ -1638,15 +1638,59 @@ a.data-row:hover .capability-open {
 .nc-sheet small { color: var(--ink-muted); font-size: 12px; overflow-wrap: anywhere; }
 .nc-center .stat-card { justify-content: space-between; text-align: left; color: var(--ink); cursor: pointer; }
 .nc-center .stat-card > svg { color: var(--ink-muted); }
+.nc-state { padding: 4px 10px; border-radius: 999px; color: var(--ink-muted); background: var(--surface); font-size: 12px; }
+.nc-state.is-ready { color: var(--leaf-text); }
+.nc-state.is-warning, .nc-sheet [role="alert"] { color: var(--red-text); }
+.nc-check { font-size: 12px; color: var(--ink-soft); }
+.nc-choices { display: grid; gap: 8px; }
+.nc-choices .nc-row { min-height: 34px; }
+.nc-choices label { flex: 1; }
+.nc-choices .nc-link { color: var(--blue); }
 .nc-link { display: flex; padding: 6px; color: var(--ink); background: transparent; border: 0; border-radius: var(--r-md); text-align: left; cursor: pointer; }
 .nc-link:hover { background: var(--surface); }
-.nc-scroll { overflow-x: auto; }
-.nc-scroll table { border-collapse: collapse; width: 100%; font-size: 13px; white-space: nowrap; }
-.nc-scroll th,
-.nc-scroll td { padding: 10px 8px; text-align: center; border-bottom: 1px solid var(--line); }
-.nc-scroll th:first-child,
-.nc-scroll td:first-child { text-align: left; }
-.nc-scroll tbody tr:hover { background: var(--surface); }
+/* 通知规则「发送链」：每个事件按顺序列出渠道，替代原勾选矩阵。 */
+.nc-chain-list { display: grid; }
+.nc-chain-row { display: grid; grid-template-columns: minmax(200px, 26%) minmax(0, 1fr) auto; align-items: center; gap: 18px; padding: 12px 18px; border-bottom: 1px solid var(--line); transition: background .15s ease; }
+.nc-chain-row:last-child { border-bottom: 0; }
+.nc-chain-row:hover { background: var(--surface); }
+.nc-chain-row.is-inherit { background: var(--hatch) 0 0 / 5px 100% no-repeat; }
+.nc-chain-row.is-stop { background: linear-gradient(var(--red-text), var(--red-text)) 0 0 / 3px 100% no-repeat; }
+.nc-chain-event { display: grid; gap: 5px; min-width: 0; }
+.nc-chain-event .nc-link { padding: 4px 6px 4px 0; white-space: normal; overflow-wrap: anywhere; }
+.nc-chain-metas { display: flex; flex-wrap: wrap; gap: 4px; padding-left: 6px; }
+.nc-chain-meta { padding: 1px 7px; border-radius: 6px; background: var(--hover-bg); color: var(--ink-soft); font-size: 11.5px; font-weight: 560; }
+.nc-chain-meta.is-urgent { color: var(--amber); background: var(--amber-soft); }
+.nc-chain { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.nc-chain-step { display: inline-flex; align-items: center; gap: 6px; }
+.nc-chain-ch { --c: var(--ink-soft); display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px 0 6px; border: 1px solid color-mix(in srgb, var(--c) 45%, transparent); border-radius: 999px; background: color-mix(in srgb, var(--c) 13%, transparent); color: var(--ink); font-size: 12.5px; font-weight: 600; white-space: nowrap; cursor: pointer; transition: filter .15s ease, transform .12s ease; }
+.nc-chain-ch:not(:disabled):hover { filter: saturate(1.3) brightness(.97); transform: translateY(-1px); }
+.nc-chain-ch:disabled { cursor: not-allowed; }
+.nc-chain-ch[data-ch="app"] { --c: var(--blue); }
+.nc-chain-ch[data-ch="wecom"] { --c: var(--teal); }
+.nc-chain-ch[data-ch="wxpusher"] { --c: var(--violet); }
+.nc-chain-ch[data-ch="cmcc"] { --c: var(--amber); }
+.nc-chain-ch[data-ch="email"] { --c: var(--leaf-text); }
+.nc-chain-ch[data-ch="webhook"] { --c: var(--ink-soft); }
+.nc-chain-ch svg { color: var(--c); }
+.nc-chain-n { width: 17px; height: 17px; display: grid; place-items: center; border-radius: 50%; background: var(--c); color: #fff; font-size: 10.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.nc-chain-arrow { display: inline-grid; place-items: center; color: var(--ink-faint); font-size: 13px; }
+.nc-chain-arrow::before { content: "→"; }
+.nc-chain-arrow.is-parallel::before { content: "+"; font-size: 15px; font-weight: 600; }
+.nc-chain-empty { height: 28px; padding: 0 12px; border: 1px dashed var(--line-strong); border-radius: 999px; background: var(--hatch); color: var(--ink-muted); font-size: 12.5px; cursor: pointer; transition: border-color .15s ease, color .15s ease, background .15s ease; }
+.nc-chain-empty:not(:disabled):hover { border-color: var(--blue); color: var(--blue); background: var(--blue-soft); }
+.nc-chain-empty:disabled { cursor: not-allowed; }
+.nc-chain-add { width: 28px; height: 28px; display: inline-grid; place-items: center; border: 1px dashed var(--line-strong); border-radius: 50%; background: transparent; color: var(--ink-faint); font-size: 16px; line-height: 1; cursor: pointer; transition: border-color .15s ease, color .15s ease; }
+.nc-chain-add:not(:disabled):hover { border-color: var(--blue); color: var(--blue); }
+.nc-chain-add:disabled { opacity: .35; cursor: not-allowed; }
+.nc-stat { display: inline-flex; align-items: center; gap: 3px; height: 24px; padding: 0 9px; border: 1px solid transparent; border-radius: 999px; font-size: 12px; font-weight: 620; white-space: nowrap; cursor: pointer; transition: box-shadow .15s ease; }
+.nc-stat svg { color: var(--ink-faint); }
+.nc-stat:hover { box-shadow: var(--e1); }
+.nc-stat-inherit { color: var(--ink-muted); background: var(--hover-bg); border: 1px dashed var(--line-strong); }
+.nc-stat-stop { color: var(--red-text); background: var(--red-soft); }
+.nc-stat-parallel { color: var(--blue); background: var(--blue-soft); }
+.nc-stat-ordered { color: var(--violet); background: var(--violet-soft); }
+.nc-stat-fallback { color: var(--amber); background: var(--amber-soft); }
+@media (max-width: 720px) { .nc-chain-row { grid-template-columns: 1fr; gap: 10px; } }
 .nc-center input[type="checkbox"],
 .nc-sheet input[type="checkbox"] { width: 16px; height: 16px; cursor: pointer; vertical-align: middle; accent-color: var(--blue); }
 .nc-center .nc-actions > input { background: var(--surface); border: 1px solid var(--line-strong); color: var(--ink); border-radius: var(--r-md); padding: 8px 12px; }

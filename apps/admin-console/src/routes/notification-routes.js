@@ -96,14 +96,17 @@ export function registerNotificationRoutes(app, {
   router.put('/api/notifications/center', requireConsoleRequest, requireRole('super_admin'), async (req, res) => {
     const result = await notificationManagement.center('PUT', req.body);
     await recordAudit(req, { action: 'notification.center_update', targetType: 'notification_center',
-      targetId: req.body.kind, details: { version: result.version, remove: req.body.remove === true } });
+      targetId: req.body.kind === 'channel' ? req.body.value.id : req.body.kind,
+      details: { version: result.version, remove: req.body.remove === true, reset: req.body.reset === true } });
     return res.json(result);
   });
 
   router.post('/api/notifications/center/action', notificationSendLimiter, requireConsoleRequest, requireRole('operator'), async (req, res) => {
     const result = await notificationManagement.center('POST', req.body);
-    await recordAudit(req, { action: req.body.kind === 'retry' ? 'notification.channel_retry' : 'notification.channel_test',
-      targetType: 'notification_record', targetId: result.recordId, details: { delivered: result.delivered } });
+    await recordAudit(req, req.body.kind === 'probe'
+      ? { action: 'notification.channel_probe', targetType: 'notification_channel', targetId: req.body.id, details: { passed: result.passed } }
+      : { action: req.body.kind === 'retry' ? 'notification.channel_retry' : 'notification.channel_test',
+        targetType: 'notification_record', targetId: result.recordId, details: { delivered: result.delivered, preflight: result.preflight } });
     return res.json(result);
   });
 

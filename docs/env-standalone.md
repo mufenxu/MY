@@ -39,7 +39,7 @@ ENV_FILE=../../.env npm --prefix services/notification-service run dev
 | `exam-api` | `src/server.js` / `npm start` | `EXAM_JWT_SECRET`、`MONGODB_URI`、`EXAM_CORS_ORIGINS`、`PORT`（默认 3110）；生产环境另需 `EXAM_WECHAT_APP_ID` / `EXAM_WECHAT_APP_SECRET` |
 | `campus-service` | `server.js` | `HGU_ADMIN_PASSWORD`、`HGU_APP_SESSION_SECRET`、`HGU_DATA_ENCRYPTION_KEY`、`CAMPUS_MONGODB_URI`、`PORT`（默认 22101） |
 | `iot-service` | `src/index.js` | `MQTT_URL`、`IOT_ADMIN_PASSWORD`、`IOT_SESSION_SECRET`、`IOT_PORT`（默认 22102）；不启用登录时设 `IOT_AUTH_ENABLED=false` |
-| `notification-service` | `src/server.js` | `WECOM_CORP_ID`、`WECOM_AGENT_ID`、`WECOM_SECRET`、`NOTIFY_API_KEY`、`NOTIFY_HISTORY_ENCRYPTION_KEY`、`NOTIFICATION_MONGODB_URI` |
+| `notification-service` | `src/server.js` | `NOTIFY_API_KEY`、`NOTIFY_HISTORY_ENCRYPTION_KEY`、`NOTIFICATION_MONGODB_URI`（企业微信凭据可在通知中心配置） |
 | `platform-api` | `src/server.mjs` | 见根 `.env.example` 的 `PLATFORM_*` 段；`PLATFORM_EXTERNAL_SERVICES=false` 时会把 core / exam 一并加载 |
 
 ## 本地调试时的例外
