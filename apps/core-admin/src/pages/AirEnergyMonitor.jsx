@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Switch, Slider, Radio, Spin } from 'antd';
+import { Switch, Slider, Spin } from 'antd';
 import {
     ThunderboltOutlined,
     ReloadOutlined,
@@ -9,8 +9,7 @@ import {
     HistoryOutlined,
     DashboardOutlined,
     GlobalOutlined,
-    ToolOutlined,
-    DashboardFilled
+    ToolOutlined
 } from '@ant-design/icons';
 import { message } from '../utils/feedback';
 import api from '../utils/api';
@@ -34,16 +33,15 @@ const DP_MAP = {
     MODE: 'mode'
 };
 
-const Readout = ({ icon, tone, label, value, unit, foot }) => (
-    <div className="stat-card">
-        <span className={`stat-icon${tone ? ` tone-${tone}` : ''}`}>{icon}</span>
-        <span className="stat-copy">
-            <span className="stat-label">{label}</span>
-            <span className="stat-figure">
+const Readout = ({ icon, label, value, unit, foot }) => (
+    <div className="heat-pump-stat">
+        <span className="heat-pump-stat-label">{icon}{label}</span>
+        <span className="heat-pump-stat-copy">
+            <span className="heat-pump-stat-value">
                 {value}
-                {unit ? <span className="stat-unit">{unit}</span> : null}
+                {unit ? <span className="heat-pump-unit">{unit}</span> : null}
             </span>
-            {foot ? <span className="stat-foot">{foot}</span> : null}
+            {foot ? <span className="heat-pump-note">{foot}</span> : null}
         </span>
     </div>
 );
@@ -58,11 +56,17 @@ const TrendChart = ({ data, loading }) => {
         );
     }
     if (!data || data.length === 0) {
-        return <div className="chart-placeholder"><span>暂无趋势数据</span></div>;
+        return (
+            <div className="chart-placeholder heat-pump-chart-empty">
+                <HistoryOutlined />
+                <strong>暂无趋势数据</strong>
+                <span>有历史读数后，在这里呈现温度与功率变化</span>
+            </div>
+        );
     }
 
     const padding = { top: 20, right: 40, bottom: 30, left: 40 };
-    const width = 1000;
+    const width = 600;
     const height = 200;
     const graphWidth = width - padding.left - padding.right;
     const graphHeight = height - padding.top - padding.bottom;
@@ -74,7 +78,7 @@ const TrendChart = ({ data, loading }) => {
     const maxTemp = Math.max(...temps, 55);
     const maxPower = Math.max(...powers, 1000) * 1.1;
 
-    const getX = (index) => padding.left + (index / (data.length - 1)) * graphWidth;
+    const getX = (index) => padding.left + (index / Math.max(1, data.length - 1)) * graphWidth;
     const getYTemp = (val) => padding.top + graphHeight - ((val - minTemp) / (maxTemp - minTemp)) * graphHeight;
     const getYPower = (val) => padding.top + graphHeight - (val / maxPower) * graphHeight;
 
@@ -84,7 +88,7 @@ const TrendChart = ({ data, loading }) => {
 
     return (
         <div className="chart-scroll">
-            <svg width="100%" height={height} viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" style={{ minWidth: 600 }}>
+            <svg width="100%" height={height} viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" role="img" aria-label="今日水温与功率趋势">
                 {[0, 1, 2, 3, 4].map(i => (
                     <line
                         key={i}
@@ -320,100 +324,109 @@ const AirEnergyMonitor = () => {
 
     const formatTime = (ts) => ts ? new Date(ts).toLocaleTimeString() : '--:--:--';
     const waterTooHot = parseFloat(data.currentTemp) > 55;
+    const currentTemp = parseFloat(data.currentTemp);
+    const gaugePercent = Number.isFinite(currentTemp) ? Math.max(0, Math.min(100, ((currentTemp - 15) / 45) * 100)) : 0;
 
     return (
-        <div className="page-view fade-in">
-            <div className="toolbar-row" style={{ padding: 0 }}>
-                <span className={`tag tone-${data.online ? 'ok' : 'danger'}`}>
-                    {data.online ? <CheckCircleOutlined /> : <CloseCircleOutlined />}
-                    {data.online ? '在线' : '离线'}
+        <div className="page-view heat-pump-page fade-in">
+            <header className="page-head heat-pump-heading">
+                <div>
+                    <h1>空气能</h1>
+                    <p>温度、能耗与设备状态，一目了然</p>
+                </div>
+                <div className="page-head-actions">
+                    <label className="settings-inline">
+                        <Switch size="small" checked={autoRefresh} onChange={setAutoRefresh} aria-label="自动刷新" />
+                        <span className="settings-note">自动刷新</span>
+                    </label>
+                    <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => { setLoading(true); fetchData(); fetchChartData(); }}
+                    >
+                        <ReloadOutlined spin={loading} />
+                        刷新
+                    </button>
+                </div>
+            </header>
+
+            <div className={`heat-pump-connection${loading ? ' is-loading' : data.online ? ' is-online' : ''}`} role="status">
+                <span>
+                    {loading ? <ReloadOutlined spin /> : data.online ? <CheckCircleOutlined /> : <CloseCircleOutlined />}
+                    {loading ? '正在获取设备状态…' : data.online ? '设备在线 · 实时监测中' : '设备离线 · 当前显示最近一次读数'}
                 </span>
-                <span className={`tag tone-${data.powerOn ? 'info' : 'neutral'}`}>
-                    {data.powerOn ? '正在运行' : '待机中'}
-                </span>
-                <span className={`tag tone-${data.mode === 'heating' ? 'warn' : data.mode === 'cold' ? 'teal' : 'neutral'}`}>
-                    {data.modeLabel}
-                </span>
-                <span className="toolbar-spacer" />
-                <span className="toolbar-count">更新于 {formatTime(data.lastUpdated)}</span>
-                <button
-                    type="button"
-                    className="btn btn-sm"
-                    onClick={() => { setLoading(true); fetchData(); fetchChartData(); }}
-                >
-                    <ReloadOutlined spin={loading} />
-                    刷新
-                </button>
-                <span className="settings-inline">
-                    <Switch size="small" checked={autoRefresh} onChange={setAutoRefresh} />
-                    <span className="settings-note">自动刷新</span>
-                </span>
+                <span>{loading ? '请稍候' : data.online ? `更新于 ${formatTime(data.lastUpdated)}` : '设备连接异常'}</span>
             </div>
 
-            <div className="stat-strip">
-                <Readout
-                    icon={<FireOutlined />}
-                    tone="danger"
-                    label="当前水温"
-                    value={loading ? '—' : data.currentTemp}
-                    unit="℃"
-                    foot={waterTooHot ? '水温偏高' : undefined}
-                />
-                <Readout
-                    icon={<DashboardFilled />}
-                    label="目标温度"
-                    value={loading ? '—' : data.targetTemp}
-                    unit="℃"
-                />
-                <Readout
-                    icon={<GlobalOutlined />}
-                    tone="ok"
-                    label="室外温度"
-                    value={loading ? '—' : data.outdoorTemp}
-                    unit="℃"
-                />
-                <Readout
-                    icon={<ThunderboltOutlined />}
-                    tone="warn"
-                    label="当前功率"
-                    value={loading ? '—' : data.realtimePower}
-                    foot={`能效估算 ${data.copScore}`}
-                />
-            </div>
-
-            <div className="split">
-                <section className="panel">
+            <div className="heat-pump-overview">
+                <section className={`panel heat-pump-water${waterTooHot ? ' is-hot' : ''}`}>
                     <header className="panel-head">
-                        <span className="panel-title">
-                            <ToolOutlined />
-                            控制
+                        <h2 className="panel-title"><FireOutlined />当前水温</h2>
+                        <span className={`tag tone-${data.mode === 'heating' ? 'warn' : data.mode === 'cold' ? 'teal' : 'neutral'}`}>
+                            {data.modeLabel}
                         </span>
-                        <span className="panel-meta">{data.powerOn ? '设备运行中' : '设备待机'}</span>
+                    </header>
+                    <div className="panel-body">
+                        <div className="heat-pump-gauge">
+                            <svg viewBox="0 0 240 240" aria-hidden="true">
+                                <path className="heat-pump-gauge-track" d="M 45 195 A 106 106 0 1 1 195 195" />
+                                <path className="heat-pump-gauge-fill" d="M 45 195 A 106 106 0 1 1 195 195" pathLength="100" strokeDasharray={`${loading ? 0 : gaugePercent} 100`} />
+                            </svg>
+                            <div className="heat-pump-gauge-copy">
+                                <span>当前水温</span>
+                                <strong>{loading ? '—' : data.currentTemp}<sup>℃</sup></strong>
+                                <span className={`tag tone-${waterTooHot ? 'danger' : data.powerOn ? 'info' : 'neutral'}`}>
+                                    {waterTooHot ? '水温偏高' : data.powerOn ? '正在运行' : '设备待机'}
+                                </span>
+                            </div>
+                            <div className="heat-pump-gauge-scale"><span>15℃</span><span>60℃</span></div>
+                        </div>
+                        <div className="heat-pump-environment">
+                            <Readout icon={<GlobalOutlined />} label="室外温度" value={loading ? '—' : data.outdoorTemp} unit="℃" />
+                            <Readout icon={<ThunderboltOutlined />} label="当前功率" value={loading ? '—' : data.realtimePower} foot={`能效估算 ${data.copScore}`} />
+                        </div>
+                    </div>
+                </section>
+
+                <section className="panel heat-pump-controls">
+                    <header className="panel-head">
+                        <h2 className="panel-title">
+                            <ToolOutlined />
+                            温控设置
+                        </h2>
+                        <span className="panel-meta">设备控制</span>
                     </header>
                     <div className="panel-body">
                         <div className="control-row">
-                            <span className="control-label">主电源</span>
+                            <div>
+                                <span className="control-label">主电源</span>
+                                <p className="heat-pump-note">{data.powerOn ? '设备运行中' : '设备待机'}</p>
+                            </div>
                             <Switch
                                 checked={data.powerOn}
                                 onChange={handlePowerChange}
                                 loading={switching}
                                 disabled={!data.online}
+                                aria-label="主电源"
                             />
                         </div>
 
                         <div className="control-block">
-                            <span className="control-label">运行方式</span>
-                            <Radio.Group value={data.mode} disabled={!data.powerOn} buttonStyle="solid">
-                                <Radio.Button value="heating">加热</Radio.Button>
-                                <Radio.Button value="cold">制冷</Radio.Button>
-                                <Radio.Button value="auto">自动</Radio.Button>
-                            </Radio.Group>
+                            <div className="control-row">
+                                <span className="control-label">运行模式</span>
+                                <span className="heat-pump-note">设备上报</span>
+                            </div>
+                            <div className="heat-pump-modes" aria-label={`当前运行模式：${data.modeLabel}`}>
+                                {[['heating', '加热'], ['cold', '制冷'], ['auto', '自动']].map(([mode, label]) => (
+                                    <span key={mode} className={data.mode === mode ? 'is-active' : ''}>{label}</span>
+                                ))}
+                            </div>
                         </div>
 
                         <div className="control-block">
                             <div className="control-row">
                                 <span className="control-label">目标温度</span>
-                                <strong className="control-value">{data.targetTemp}℃</strong>
+                                <strong className="control-value">{loading ? '—' : data.targetTemp}<span className="heat-pump-unit">℃</span></strong>
                             </div>
                             <Slider
                                 min={15}
@@ -421,57 +434,65 @@ const AirEnergyMonitor = () => {
                                 value={typeof data.targetTemp === 'number' ? data.targetTemp : 45}
                                 onChange={handleTempDrag}
                                 onChangeComplete={handleTempChange}
-                                disabled={!data.powerOn}
+                                disabled={!data.online || !data.powerOn}
+                                aria-label="目标温度"
                             />
+                            <div className="heat-pump-range-labels"><span>15℃</span><span>60℃</span></div>
                         </div>
-                    </div>
-                </section>
-
-                <section className="panel">
-                    <header className="panel-head">
-                        <span className="panel-title">
-                            <DashboardOutlined />
-                            详细数据
-                        </span>
-                        <span className="panel-meta">实时读表</span>
-                    </header>
-                    <div className="panel-body">
-                        <div className="metric-grid">
-                            <div className="metric-tile"><span>运行频率</span><strong>{data.runFreq} Hz</strong></div>
-                            <div className="metric-tile"><span>出水温度</span><strong>{data.waterOutTemp} ℃</strong></div>
-                            <div className="metric-tile"><span>回水温度</span><strong>{data.waterBackTemp} ℃</strong></div>
-                            <div className="metric-tile"><span>供电电压</span><strong>{data.acinVol} V</strong></div>
-                            <div className="metric-tile"><span>运行电流</span><strong>{data.runCurrent} A</strong></div>
-                            <div className="metric-tile"><span>模块温度</span><strong>{data.ipmTemp} ℃</strong></div>
-                        </div>
-
-                        <div className="cell-tags" style={{ marginTop: 14 }}>
-                            {data.online ? (
-                                <span className="tag tone-ok">系统健康</span>
-                            ) : (
-                                <span className="tag tone-danger">设备连接异常</span>
-                            )}
-                            {waterTooHot && <span className="tag tone-warn">水温过高</span>}
-                        </div>
+                        <p className="heat-pump-control-note">
+                            {!data.online ? '离线期间暂不可操作' : !data.powerOn ? '开启主电源后可调节目标温度' : '拖动滑块，松手后设置目标温度'}
+                        </p>
                     </div>
                 </section>
             </div>
 
-            <section className="panel">
-                <header className="panel-head">
-                    <span className="panel-title">
-                        <HistoryOutlined />
-                        今天的变化
-                    </span>
-                    <span className="chart-legend">
-                        <span className="chart-legend-temp">温度</span>
-                        <span className="chart-legend-power">功率</span>
-                    </span>
-                </header>
-                <div className="panel-body">
-                    <TrendChart data={chartData} loading={chartLoading} />
-                </div>
-            </section>
+            <div className="heat-pump-details">
+                <section className="panel heat-pump-readings">
+                    <header className="panel-head">
+                        <h2 className="panel-title">
+                            <DashboardOutlined />
+                            实时读数
+                        </h2>
+                        <span className="panel-meta">6 项参数</span>
+                    </header>
+                    <div className="panel-body">
+                        <div className="heat-pump-metrics">
+                            {[
+                                ['运行频率', data.runFreq, 'Hz'],
+                                ['出水温度', data.waterOutTemp, '℃'],
+                                ['回水温度', data.waterBackTemp, '℃'],
+                                ['供电电压', data.acinVol, 'V'],
+                                ['运行电流', data.runCurrent, 'A'],
+                                ['模块温度', data.ipmTemp, '℃'],
+                            ].map(([label, value, unit]) => (
+                                <div className="heat-pump-metric" key={label}>
+                                    <span>{label}</span>
+                                    <strong>{loading ? '—' : value}<span className="heat-pump-unit">{unit}</span></strong>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                </section>
+                <section className="panel heat-pump-trend">
+                    <header className="panel-head">
+                        <h2 className="panel-title">
+                            <HistoryOutlined />
+                            今日趋势
+                        </h2>
+                        <span className="chart-legend">
+                            <span className="chart-legend-temp">温度</span>
+                            <span className="chart-legend-power">功率</span>
+                        </span>
+                    </header>
+                    <div className="panel-body">
+                        <TrendChart data={chartData} loading={chartLoading} />
+                    </div>
+                </section>
+            </div>
+            <footer className="heat-pump-footer">
+                <span>最后更新 {formatTime(data.lastUpdated)}</span>
+                <span>{data.online ? '设备在线' : '设备离线'} · {autoRefresh ? '每 5 秒自动刷新' : '自动刷新已关闭'}</span>
+            </footer>
         </div>
     );
 };
