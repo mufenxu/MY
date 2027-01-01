@@ -122,6 +122,10 @@ jobs:
       - name: Build signed release APK
         working-directory: apps/android-app
         env:
+          ORG_GRADLE_PROJECT_firebase.google_app_id: ${{ secrets.ANDROID_FIREBASE_APP_ID }}
+          ORG_GRADLE_PROJECT_firebase.google_api_key: ${{ secrets.ANDROID_FIREBASE_API_KEY }}
+          ORG_GRADLE_PROJECT_firebase.project_id: ${{ secrets.ANDROID_FIREBASE_PROJECT_ID }}
+          ORG_GRADLE_PROJECT_firebase.gcm_defaultSenderId: ${{ secrets.ANDROID_FIREBASE_SENDER_ID }}
           ORG_GRADLE_PROJECT_androidReleaseStoreFile: ${{ runner.temp }}/my-control-release.jks
           ORG_GRADLE_PROJECT_androidReleaseKeyAlias: ${{ secrets.ANDROID_RELEASE_KEY_ALIAS }}
           ORG_GRADLE_PROJECT_androidReleaseStorePassword: ${{ secrets.ANDROID_RELEASE_STORE_PASSWORD }}
