@@ -260,6 +260,40 @@
     max-width: none;
   }
 
+  .dialog-backdrop.editor-sheet-backdrop {
+    place-items: center end;
+    padding: var(--space-sm);
+  }
+
+  .editor-sheet,
+  .modal.editor-sheet {
+    width: calc(100vw - 16px);
+    max-width: calc(100vw - 16px);
+    max-height: calc(100dvh - 16px);
+    border-radius: var(--r-lg);
+    padding-bottom: 0;
+  }
+
+  .nc-sheet.editor-sheet {
+    margin-right: var(--space-sm);
+  }
+
+  .editor-sheet-head {
+    padding: var(--space-xl) 18px;
+  }
+
+  .editor-sheet-body {
+    padding: 0 18px var(--space-xl);
+  }
+
+  .editor-sheet-foot {
+    padding: var(--space-lg) 18px;
+  }
+
+  .editor-sheet-fields {
+    gap: var(--space-md);
+  }
+
   /* 数据表在手机上允许横向滑动，避免列被压成碎片 */
   .data-list,
   .table-wrap,

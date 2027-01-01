@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useState } from 'react';
-import { Bell, Check, CheckCircle2, ChevronRight, Mail, MessageSquare, Minus, Radio, Smartphone, TriangleAlert, Webhook, X } from 'lucide-react';
+import { Bell, Check, CheckCircle2, ChevronRight, FileText, Mail, MessageSquare, Minus, Radio, Send, Settings2, Smartphone, TriangleAlert, UserRound, Users, Webhook, X } from 'lucide-react';
 import { SelectControl } from './UiControls.jsx';
 import { formatDateTime } from './shared.jsx';
 import { requestJson } from './api.js';
@@ -212,12 +212,14 @@ function Editor({ editor, close, data, save, admin, templates, busy, error, devi
   const field = (key, text, type = 'text', extra = {}) => <label className="config-field"><span>{text}</span>
     <input type={type} value={form[key] ?? ''} autoComplete={type === 'password' ? 'new-password' : 'off'} {...extra} onChange={(e) => update(key, type === 'number' ? e.target.valueAsNumber : e.target.value)} /></label>;
   const select = (key, text, items, fallback = '') => <div className="config-field"><span>{text}</span><SelectControl portalContainer={container} ariaLabel={text} options={items} value={form[key] || fallback} onChange={(value) => update(key, value)} /></div>;
-  const toggle = (key, text) => <label className="nc-row"><span>{text}</span><input type="checkbox" checked={Boolean(form[key])} onChange={(e) => update(key, e.target.checked)} /></label>;
+  const toggle = (key, text, detail) => <label className="nc-row editor-sheet-toggle"><span><strong>{text}</strong>{detail && <small>{detail}</small>}</span><input type="checkbox" role="switch" checked={Boolean(form[key])} onChange={(e) => update(key, e.target.checked)} /></label>;
   const users = data.contacts.map((c) => ({ value: c.user, label: c.name + ' · ' + c.user }));
   const contact = kind === 'test' && data.contacts.find((c) => c.user === form.user);
   const previous = { ...editor, value: form };
   const chosen = templates.find((t) => t.key === form.templateKey);
   const record = kind === 'detail' ? data.records.find((row) => row.id === form.id) || form : null;
+  const EditorIcon = kind === 'channel' ? icons[form.id] : ({ contact: UserRound, group: Users, rule: Settings2, test: Send, detail: FileText })[kind];
+  const description = ({ channel: '配置通知接收与投递方式', contact: '管理账号信息与渠道绑定', group: '将接收人组织为通知接收组', rule: '配置事件的发送渠道与提醒策略', test: '选择接收人、发送渠道与通知内容', detail: '查看消息的投递结果与处理时间线' })[kind];
   const submit = async (event) => {
     event.preventDefault();
     if (kind === 'rule') { editor.apply(form); close(); return; }
@@ -226,25 +228,32 @@ function Editor({ editor, close, data, save, admin, templates, busy, error, devi
       else close();
     }
   };
-  return <dialog className="nc-sheet" ref={mount} onCancel={close} aria-label={title}>
-    <form className="nc-stack" onSubmit={submit}><div className="nc-row"><h2>{title}</h2><button type="button" aria-label="关闭" className="btn btn-secondary btn-sm" onClick={close}><X size={16} /></button></div>
+  return <dialog className="nc-sheet editor-sheet" ref={mount} onCancel={close} aria-label={title}>
+    <header className="editor-sheet-head"><span className="editor-sheet-icon"><EditorIcon size={22} aria-hidden="true" /></span><div className="editor-sheet-heading"><h2>{title}</h2><p>{description}</p></div><button type="button" aria-label="关闭" className="icon-action editor-sheet-close" onClick={close}><X size={18} /></button></header>
+    <form className="editor-sheet-form" onSubmit={submit}>
+      <div className="editor-sheet-body nc-stack">
       {kind === 'channel' && <>
-        <small>{channelHint(editor.value)}</small>
+        {form.id === 'app' ? <div className="nc-channel-status"><CheckCircle2 size={15} aria-hidden="true" /><span>{form.pushConfigured ? '已配置 FCM' : '收件箱轮询可用'}</span><small>{devices.total || 0} 台设备 · {devices.pushReady || 0} 个推送令牌</small></div> : <small>{channelHint(editor.value)}</small>}
+        {form.id === 'app' && form.locked && <small>{channelHint(editor.value)}</small>}
         {form.locked ? <small>可提前保存配置。解除锁定后，本地开关才会生效。</small> : null}
-        {toggle('enabled', form.locked ? '解除部署锁定后启用' : '启用渠道')}
+        {toggle('enabled', form.locked ? '解除部署锁定后启用' : '启用渠道', '通过' + names[form.id] + '接收平台通知')}
+        <section className="editor-sheet-section nc-stack" aria-label="渠道凭据">
+        <h3>{form.id === 'app' ? '推送凭据' : '渠道凭据'}</h3>
         <small>凭据加密保存，留空保留原值。保存后可检测连接，检测不会发送通知。</small>
         {form.id === 'wecom' && <>{field('corpId', '企业 ID', 'text')}{field('agentId', '应用 ID', 'number', { min: 1, placeholder: form.defaultAgentId || '' })}{field('secret', '应用密钥', 'password')}</>}
         {form.id === 'wxpusher' && <>{field('appToken', '应用令牌', 'password', { placeholder: 'AT_ 开头' })}<small>请在接收人档案中为每个账号绑定对应应用的 UID。</small></>}
         {form.id === 'cmcc' && <>{field('apiKey', '接入密钥', 'password', { placeholder: 'ak_ 或 app_ 开头' })}{field('recipient', '默认手机号', 'tel', { pattern: '1[0-9]{10}' })}<small>默认号码用于原有业务发送。通知中心按接收人档案中的手机号投递。</small>
           {toggle('receiveEnabled', '保持网关连接以接收上行消息')}{toggle('replyEnabled', '按指令规则自动回复上行消息')}</>}
-        {form.id === 'app' && <><small>已注册 {devices.total || 0} 台设备 · {devices.pushReady || 0} 台已注册推送令牌 · {form.pushConfigured ? '已配置 FCM' : '收件箱轮询可用'}</small>
-          <label className="config-field"><span>更新 Firebase 服务账号 JSON</span><textarea rows={4} value={form.accountText || ''} onChange={(e) => update('accountText', e.target.value)} /></label></>}
+        {form.id === 'app' && <label className="config-field"><span>Firebase 服务账号 JSON <small>选填</small></span><textarea rows={4} spellCheck={false} placeholder="粘贴服务账号 JSON，启用 FCM 主动推送" value={form.accountText || ''} onChange={(e) => update('accountText', e.target.value)} /></label>}
         {form.id === 'email' && <>{field('host', 'SMTP 服务器', 'text', { required: form.enabled })}{select('port', '加密端口', [{ value: 465, label: '465 · TLS' }, { value: 587, label: '587 · STARTTLS' }], 465)}{field('user', '发信邮箱', 'email')}{field('password', '更新授权码', 'password')}</>}
         {form.id === 'webhook' && field('endpoint', '更新 HTTPS 公网回调地址', 'password')}
         {form.managed && <>{toggle('reset', '清除后台凭据并恢复默认配置')}
           {form.reset && <small>保存后将清除本渠道的后台凭据。没有部署默认值时，请先关闭渠道。App 将恢复轮询。</small>}</>}
+        </section>
+        <section className="editor-sheet-section nc-stack" aria-label="投递策略"><h3>投递策略</h3><div className="editor-sheet-fields">
         {field('attempts', '最多投递次数（含首次）', 'number', { min: 1, max: 8, required: true })}
         {field('interval', '首次重试间隔（秒）', 'number', { min: 5, max: 3600, required: true })}
+        </div></section>
       </>}
       {kind === 'contact' && <>
         {field('name', '显示名称', 'text', { required: true })}
@@ -297,11 +306,15 @@ function Editor({ editor, close, data, save, admin, templates, busy, error, devi
         <strong>投递时间线</strong>{record.history.map((h, i) => <small key={i}>{formatDateTime(h.at)} · {names[record.results[h.index].channel]} · {record.results[h.index].user} · {states[h.status]}</small>)}
       </>}
       {error && <strong role="alert">{error}</strong>}
-      {!record && (admin || kind === 'test') && <div className="nc-actions">
+      </div>
+      <footer className="editor-sheet-foot">
+      {!record && (admin || kind === 'test') ? <>
         {existing && !editor.previous && ['contact', 'group'].includes(kind) && <button type="button" className="btn btn-secondary" onClick={() => setRemoving(!removing)}>{removing ? '取消移除' : '移除'}</button>}
         {editor.previous && <button type="button" className="btn btn-secondary" onClick={() => edit(editor.previous)}>返回发送</button>}
+        <button type="button" className="btn btn-secondary editor-sheet-cancel" onClick={close}>取消</button>
         <button className="btn btn-primary" disabled={busy || (kind === 'test' && (!form.user || !form.channels.length))} type="submit">{removing ? '确认移除' : kind === 'test' ? '确认发送' : kind === 'rule' ? '应用到矩阵' : '保存配置'}</button>
-      </div>}
+      </> : <button type="button" className="btn btn-secondary" onClick={close}>关闭</button>}
+      </footer>
     </form>
   </dialog>;
 }

@@ -71,6 +71,231 @@ table {
   outline: none;
 }
 
+/* 编辑侧栏共用标题、滚动内容和常驻操作区。 */
+.editor-sheet-backdrop {
+  place-items: center end;
+  padding: var(--space-lg);
+}
+
+.editor-sheet {
+  width: min(460px, calc(100vw - 32px));
+  max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - 32px);
+  min-height: 0;
+  margin: auto 0 auto auto;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-xl);
+  color: var(--ink);
+  background: var(--surface-solid);
+  box-shadow: var(--e3);
+}
+
+.editor-sheet-head {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  gap: var(--space-md);
+  padding: 26px 26px var(--space-xl);
+}
+
+.editor-sheet-icon {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  flex: none;
+  place-items: center;
+  border-radius: var(--r-sm);
+  color: var(--blue);
+  background: var(--blue-soft);
+}
+
+.editor-sheet-heading {
+  min-width: 0;
+}
+
+.editor-sheet-heading h2 {
+  font-size: 20px;
+  font-weight: 650;
+  line-height: 1.4;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+
+.editor-sheet-heading p {
+  margin-top: 5px;
+  color: var(--ink-muted);
+  font-size: var(--type-caption);
+  line-height: 1.6;
+}
+
+.editor-sheet .editor-sheet-close {
+  width: 32px;
+  height: 32px;
+  flex: none;
+  margin-left: auto;
+  border-radius: var(--r-xs);
+  background: transparent;
+  box-shadow: none;
+}
+
+.editor-sheet .editor-sheet-close:hover {
+  background: var(--hover-bg);
+}
+
+.editor-sheet > .editor-sheet-form {
+  display: flex;
+  min-height: 0;
+  flex: 0 1 auto;
+  flex-direction: column;
+}
+
+.editor-sheet-body {
+  min-height: 0;
+  padding: 0 26px 26px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+.editor-sheet .editor-sheet-body,
+.editor-sheet .editor-sheet-section {
+  gap: var(--space-xl);
+}
+
+.editor-sheet-section {
+  padding-top: var(--space-xl);
+  border-top: 1px solid var(--line);
+}
+
+.editor-sheet-section h3 {
+  font-size: var(--type-label);
+  font-weight: 650;
+}
+
+.editor-sheet-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-lg);
+}
+
+.editor-sheet .config-field,
+.editor-sheet .external-app-field {
+  gap: var(--space-sm);
+}
+
+.editor-sheet .config-field > span,
+.editor-sheet .external-app-field > span {
+  color: var(--ink);
+}
+
+.editor-sheet .config-field > span {
+  flex-wrap: wrap;
+}
+
+.editor-sheet input:not([type="checkbox"]),
+.editor-sheet .external-app-field input:not([type="checkbox"]),
+.editor-sheet .external-app-field textarea,
+.editor-sheet textarea,
+.editor-sheet .select-trigger {
+  min-height: var(--control-h-lg);
+  border-radius: var(--r-xs);
+  box-shadow: none;
+}
+
+.editor-sheet textarea {
+  width: 100%;
+  padding: 10px 12px;
+  resize: vertical;
+  border: 1px solid var(--line-strong);
+  color: var(--ink);
+  background: var(--input-bg);
+  font: inherit;
+  font-size: var(--type-control);
+  line-height: 1.65;
+}
+
+.editor-sheet textarea:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.editor-sheet-toggle > span {
+  min-width: 0;
+}
+
+.editor-sheet-toggle strong {
+  font-size: var(--type-label);
+  font-weight: 600;
+}
+
+.editor-sheet-toggle small {
+  display: block;
+  margin-top: 3px;
+}
+
+.editor-sheet .editor-sheet-toggle input[type="checkbox"] {
+  position: relative;
+  width: 38px;
+  height: 22px;
+  flex: 0 0 38px;
+  margin: 0;
+  appearance: none;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--groove-bg);
+  cursor: pointer;
+}
+
+.editor-sheet .editor-sheet-toggle input:checked {
+  border-color: var(--blue);
+  background: var(--blue);
+}
+
+.editor-sheet-toggle input::after {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--surface-solid);
+  box-shadow: var(--e1);
+  content: '';
+}
+
+.editor-sheet-toggle input:checked::after {
+  transform: translateX(16px);
+}
+
+.editor-sheet .editor-sheet-toggle input:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+
+.editor-sheet-foot {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-sm);
+  padding: var(--space-lg) 26px;
+  border-top: 1px solid var(--line);
+  background: color-mix(in srgb, var(--hover-bg) 50%, var(--surface-solid));
+}
+
+.editor-sheet-foot .editor-sheet-cancel {
+  margin-left: auto;
+}
+
+.editor-sheet-foot .btn {
+  min-height: var(--control-h);
+  border-radius: var(--r-xs);
+  box-shadow: none;
+}
+
 /* 按钮基线重置：设计系统统一接管边框与底色 */
 button {
   margin: 0;

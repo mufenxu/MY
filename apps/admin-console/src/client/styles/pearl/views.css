@@ -1872,28 +1872,21 @@
 
 /* 弹窗：接入 / 编辑 */
 .external-app-dialog {
-  width: min(760px, 100%);
+  width: min(560px, 100%);
 }
 
-.external-app-dialog-actions {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 6px;
-}
-
-.external-app-dialog-actions > a {
+.external-app-guide {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 0 4px;
+  margin-bottom: var(--space-xl);
   color: var(--blue);
   font-size: var(--type-caption);
   font-weight: 640;
   text-decoration: none;
 }
 
-.external-app-dialog-actions > a:hover {
+.external-app-guide:hover {
   text-decoration: underline;
 }
 

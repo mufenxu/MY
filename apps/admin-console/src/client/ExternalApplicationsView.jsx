@@ -113,20 +113,19 @@ function ApplicationEditor({ application, busy, error, onClose, onSave }) {
   }
 
   return (
-    <div className="dialog-backdrop" onMouseDown={(event) => event.target === event.currentTarget && !busy && onClose()}>
-      <section className="modal external-app-dialog" role="dialog" aria-modal="true" aria-label={application ? '编辑外部应用' : '接入外部应用'}>
-        <header className="modal-head">
-          <div>
-            <div className="modal-title">{application ? '编辑外部应用' : '接入外部应用'}</div>
+    <div className="dialog-backdrop editor-sheet-backdrop" onMouseDown={(event) => event.target === event.currentTarget && !busy && onClose()}>
+      <section className="modal external-app-dialog editor-sheet" role="dialog" aria-modal="true" aria-label={application ? '编辑外部应用' : '接入外部应用'}>
+        <header className="editor-sheet-head">
+          <span className="editor-sheet-icon"><AppWindow size={22} aria-hidden="true" /></span>
+          <div className="editor-sheet-heading">
+            <h2>{application ? '编辑外部应用' : '接入外部应用'}</h2>
             <p className="modal-sub">{direct ? '填写网址即可在 App 内直接打开，不需要平台账号密码' : '配置项目自己的 OIDC 启动和回调地址'}</p>
           </div>
-          <div className="external-app-dialog-actions">
-            <a href="/docs/external-auth" target="_blank" rel="noreferrer"><BookOpen size={15} aria-hidden="true" />查看接入文档</a>
-            <button className="icon-action" type="button" aria-label="关闭弹窗" disabled={busy} onClick={onClose}><X size={18} aria-hidden="true" /></button>
-          </div>
+          <button className="icon-action editor-sheet-close" type="button" aria-label="关闭弹窗" disabled={busy} onClick={onClose}><X size={18} aria-hidden="true" /></button>
         </header>
-        <form className="external-app-form" onSubmit={submit}>
-          <div className="modal-body external-app-form-scroll">
+        <form className="external-app-form editor-sheet-form" onSubmit={submit}>
+          <div className="editor-sheet-body external-app-form-scroll">
+            <a className="external-app-guide" href="/docs/external-auth" target="_blank" rel="noreferrer"><BookOpen size={15} aria-hidden="true" />查看接入文档<ExternalLink size={13} aria-hidden="true" /></a>
             {error && <div className="error-banner" role="alert"><CircleAlert size={17} aria-hidden="true" /><span>{error}</span></div>}
             <div className="external-app-form-grid">
               <div className="external-app-kind-field external-app-span" role="radiogroup" aria-label="接入方式">
@@ -149,14 +148,14 @@ function ApplicationEditor({ application, busy, error, onClose, onSave }) {
               {!direct && (
                 <>
                   <label className="external-app-field external-app-span"><span>回调地址{form.autoLoginEnabled ? null : <em className="req">*</em>}</span><textarea required={!form.autoLoginEnabled} placeholder={form.autoLoginEnabled ? '自动登录站点不需要回调地址' : '每行一个精确地址'} value={form.redirectUris} onChange={(event) => update('redirectUris', event.target.value)} /></label>
-                  <label className="external-app-field external-app-toggle external-app-span"><span><strong>第三方自动登录</strong><small>启用后 App 会用下方账号密码自动登录该站点，无需手动输入</small></span><input type="checkbox" checked={form.autoLoginEnabled} onChange={(event) => update('autoLoginEnabled', event.target.checked)} /></label>
+                  <label className="external-app-field external-app-toggle external-app-span editor-sheet-toggle"><span><strong>第三方自动登录</strong><small>启用后 App 会用下方账号密码自动登录该站点，无需手动输入</small></span><input type="checkbox" role="switch" checked={form.autoLoginEnabled} onChange={(event) => update('autoLoginEnabled', event.target.checked)} /></label>
                   {form.autoLoginEnabled && (
                     <>
                       <label className="external-app-field"><span>登录页地址<em className="req">*</em></span><input required type="url" placeholder="http://example.com/index/login.php" value={form.autoLoginLoginUrl} onChange={(event) => update('autoLoginLoginUrl', event.target.value)} /></label>
                       <label className="external-app-field"><span>账号<em className="req">*</em></span><input required maxLength={100} autoComplete="off" value={form.autoLoginUsername} onChange={(event) => update('autoLoginUsername', event.target.value)} /></label>
                       <label className="external-app-field"><span>密码<em className="req">*</em></span><input required={!application?.autoLogin?.hasPassword} type="password" autoComplete="new-password" placeholder={application?.autoLogin?.hasPassword ? '已保存，留空则不修改' : (application ? '未保存，请填写' : '请输入该站点登录密码')} value={form.autoLoginPassword} onChange={(event) => update('autoLoginPassword', event.target.value)} /></label>
                       <label className="external-app-field"><span>登录后首页（可选）</span><input type="url" placeholder="http://example.com/index/index.php" value={form.autoLoginHomeUrl} onChange={(event) => update('autoLoginHomeUrl', event.target.value)} /></label>
-                      <label className="external-app-field external-app-toggle external-app-span"><span><strong>允许 HTTP 明文登录</strong><small>仅当该站点无法启用 HTTPS 时开启，否则明文传输账号密码</small></span><input type="checkbox" checked={form.autoLoginAllowInsecure} onChange={(event) => update('autoLoginAllowInsecure', event.target.checked)} /></label>
+                      <label className="external-app-field external-app-toggle external-app-span editor-sheet-toggle"><span><strong>允许 HTTP 明文登录</strong><small>仅当该站点无法启用 HTTPS 时开启，否则明文传输账号密码</small></span><input type="checkbox" role="switch" checked={form.autoLoginAllowInsecure} onChange={(event) => update('autoLoginAllowInsecure', event.target.checked)} /></label>
                     </>
                   )}
                 </>
@@ -164,11 +163,11 @@ function ApplicationEditor({ application, busy, error, onClose, onSave }) {
               <label className="external-app-field external-app-span"><span>健康检查地址</span><input type="url" placeholder={direct ? '可选，配置后手机端会显示在线状态' : 'https://app.example.com/healthz'} value={form.healthUrl} onChange={(event) => update('healthUrl', event.target.value)} /></label>
               <label className="external-app-field"><span>最低访问角色</span><SelectControl value={form.requiredRole} options={ROLE_OPTIONS} onChange={(value) => update('requiredRole', value)} ariaLabel="最低访问角色" /></label>
               <label className="external-app-field"><span>Android 打开方式</span><SelectControl value={form.openMode} options={OPEN_MODE_OPTIONS} onChange={(value) => update('openMode', value)} ariaLabel="Android 打开方式" /></label>
-              <label className="external-app-field external-app-toggle external-app-span"><span><strong>允许访问</strong><small>{direct ? '停用后手机端将不再展示该入口' : '停用后拒绝新的登录和 Token 兑换'}</small></span><input type="checkbox" checked={form.enabled} onChange={(event) => update('enabled', event.target.checked)} /></label>
+              <label className="external-app-field external-app-toggle external-app-span editor-sheet-toggle"><span><strong>允许访问</strong><small>{direct ? '停用后手机端将不再展示该入口' : '停用后拒绝新的登录和 Token 兑换'}</small></span><input type="checkbox" role="switch" checked={form.enabled} onChange={(event) => update('enabled', event.target.checked)} /></label>
             </div>
           </div>
-          <footer className="modal-foot">
-            <button className="btn btn-secondary btn-sm" type="button" disabled={busy} onClick={onClose}>取消</button>
+          <footer className="editor-sheet-foot">
+            <button className="btn btn-secondary btn-sm editor-sheet-cancel" type="button" disabled={busy} onClick={onClose}>取消</button>
             <button className="btn btn-primary btn-sm" type="submit" disabled={busy}>{busy && <LoaderCircle className="spin" size={16} aria-hidden="true" />}{application ? '保存修改' : '创建接入'}</button>
           </footer>
         </form>
