@@ -122,10 +122,10 @@ jobs:
       - name: Build signed release APK
         working-directory: apps/android-app
         env:
-          ORG_GRADLE_PROJECT_firebase.google_app_id: ${{ secrets.ANDROID_FIREBASE_APP_ID }}
-          ORG_GRADLE_PROJECT_firebase.google_api_key: ${{ secrets.ANDROID_FIREBASE_API_KEY }}
-          ORG_GRADLE_PROJECT_firebase.project_id: ${{ secrets.ANDROID_FIREBASE_PROJECT_ID }}
-          ORG_GRADLE_PROJECT_firebase.gcm_defaultSenderId: ${{ secrets.ANDROID_FIREBASE_SENDER_ID }}
+          FIREBASE_APP_ID: ${{ secrets.ANDROID_FIREBASE_APP_ID }}
+          FIREBASE_API_KEY: ${{ secrets.ANDROID_FIREBASE_API_KEY }}
+          FIREBASE_PROJECT_ID: ${{ secrets.ANDROID_FIREBASE_PROJECT_ID }}
+          FIREBASE_SENDER_ID: ${{ secrets.ANDROID_FIREBASE_SENDER_ID }}
           ORG_GRADLE_PROJECT_androidReleaseStoreFile: ${{ runner.temp }}/my-control-release.jks
           ORG_GRADLE_PROJECT_androidReleaseKeyAlias: ${{ secrets.ANDROID_RELEASE_KEY_ALIAS }}
           ORG_GRADLE_PROJECT_androidReleaseStorePassword: ${{ secrets.ANDROID_RELEASE_STORE_PASSWORD }}
@@ -138,6 +138,10 @@ jobs:
             if ./gradlew :app:assembleRelease \
               -PappVersionName=${{ steps.version.outputs.version }} \
               -PappVersionCode=${{ steps.version.outputs.version_code }} \
+              -Pfirebase.google_app_id="${FIREBASE_APP_ID}" \
+              -Pfirebase.google_api_key="${FIREBASE_API_KEY}" \
+              -Pfirebase.project_id="${FIREBASE_PROJECT_ID}" \
+              -Pfirebase.gcm_defaultSenderId="${FIREBASE_SENDER_ID}" \
               --console=plain --no-daemon; then
               exit 0
             fi
