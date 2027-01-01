@@ -195,7 +195,6 @@ const Login = () => {
                 <section className="login-card">
                     <header className="login-head">
                         <h1>欢迎回来</h1>
-                        <p>请扫描或输入您的凭据</p>
                     </header>
 
                     <Tabs

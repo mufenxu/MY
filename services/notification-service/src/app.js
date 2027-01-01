@@ -218,7 +218,7 @@ function createApp({
   const checkNotifyAccess = async (req, res, next) => {
     try {
       const apiKey = req.get('X-API-KEY');
-      if (apiKey && safeEqual(apiKey, config.apiKey)) {
+      if (apiKey && safeEqual(apiKey, config.apiKey) && (await store.center.settings()).legacyKeyEnabled !== false) {
         req.serviceCaller = 'external-api';
         req.apiClient = { managed: false, legacy: true };
         return next();
@@ -1105,10 +1105,11 @@ function createApp({
 
   app.get('/management/api-access', checkManagementAccess, async (req, res, next) => {
     try {
-      const [overview, clients, requests] = await Promise.all([
+      const [overview, clients, requests, settings] = await Promise.all([
         store.getApiAccessOverview(),
         store.listApiClients(),
         store.listApiRequests({ page: req.query.page, pageSize: req.query.pageSize || 20 }),
+        store.center.settings(),
       ]);
       return res.json({
         overview,
@@ -1118,6 +1119,8 @@ function createApp({
         apiBasePath: '/api/notify',
         openApiPath: '/api/notify/openapi.json',
         legacyKeyConfigured: Boolean(config.apiKey),
+        legacyKeyEnabled: Boolean(config.apiKey) && settings.legacyKeyEnabled !== false,
+        settingsVersion: settings.version,
       });
     } catch (error) {
       next(error);
@@ -1136,6 +1139,23 @@ function createApp({
         page: req.query.page,
         pageSize: req.query.pageSize,
       }));
+    } catch (error) {
+      next(error);
+      return undefined;
+    }
+  });
+
+  app.put('/management/api-access/legacy-key', checkManagementAccess, async (req, res, next) => {
+    try {
+      const input = z.object({
+        enabled: z.boolean(),
+        version: z.number().int().nonnegative(),
+        actor: z.string().trim().min(1).max(128),
+      }).parse(req.body);
+      const settings = await store.center.settings();
+      if (settings.version !== input.version) throw httpError(409, 'CONFLICT', '配置已更新，请刷新后重试。');
+      const settingsVersion = await store.center.save({ ...settings, legacyKeyEnabled: input.enabled, updatedBy: input.actor });
+      return res.json({ legacyKeyEnabled: Boolean(config.apiKey) && input.enabled, settingsVersion });
     } catch (error) {
       next(error);
       return undefined;
@@ -1185,6 +1205,19 @@ function createApp({
       const clientRow = await store.revokeApiClient(id, input);
       if (!clientRow) throw httpError(404, 'API_CLIENT_NOT_FOUND', 'API 应用不存在或已吊销。');
       return res.json({ client: clientRow });
+    } catch (error) {
+      next(error);
+      return undefined;
+    }
+  });
+
+  app.delete('/management/api-clients/:id', checkManagementAccess, async (req, res, next) => {
+    try {
+      const id = apiClientIdSchema.parse(req.params.id);
+      const input = apiClientRevokeSchema.parse(req.body);
+      const deleted = await store.deleteApiClient(id, input);
+      if (!deleted) throw httpError(409, 'CONFLICT', '仅可删除尚未删除的已吊销应用，请刷新后重试。');
+      return res.json({ deleted: true });
     } catch (error) {
       next(error);
       return undefined;

@@ -19,7 +19,6 @@
 
             <div class="login-heading">
                 <h1 id="login-title">欢迎回来</h1>
-                <p>请选择登录方式继续进入后台。</p>
             </div>
 
             <div class="login-methods" role="tablist" aria-label="登录方式">

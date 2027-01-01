@@ -240,6 +240,8 @@ export function createNotificationManagementClient({
           apiBasePath: '/api/notify',
           openApiPath: '/api/notify/openapi.json',
           legacyKeyConfigured: false,
+          legacyKeyEnabled: false,
+          settingsVersion: 0,
           configured: false,
         };
       }
@@ -252,6 +254,12 @@ export function createNotificationManagementClient({
       query.set('page', String(boundedInteger(filters.page, 1, 1, 100000)));
       query.set('pageSize', String(boundedInteger(filters.pageSize, 20, 1, 100)));
       return request(`/management/api-requests?${query}`);
+    },
+    async setLegacyKeyAccess(input, actor) {
+      return request('/management/api-access/legacy-key', {
+        method: 'PUT',
+        body: { enabled: input.enabled, version: input.version, actor: actorName(actor) },
+      });
     },
     async createApiClient(input, actor) {
       return request('/management/api-clients', {
@@ -277,6 +285,13 @@ export function createNotificationManagementClient({
       const clientId = validateApiClientId(id);
       return request(`/management/api-clients/${encodeURIComponent(clientId)}/revoke`, {
         method: 'POST',
+        body: { actor: actorName(actor) },
+      });
+    },
+    async deleteApiClient(id, actor) {
+      const clientId = validateApiClientId(id);
+      return request(`/management/api-clients/${encodeURIComponent(clientId)}`, {
+        method: 'DELETE',
         body: { actor: actorName(actor) },
       });
     },

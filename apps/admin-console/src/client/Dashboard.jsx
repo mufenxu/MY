@@ -15,7 +15,7 @@ import { useViewLoad } from './useLatestRequest.js';
 import { getNavigationGroup, NAV_GROUPS, resolveConsoleView } from './navigation.js';
 import { PLATFORM_BRAND_ICON } from './brand.js';
 import { requestJson } from './api.js';
-import { ROLE_LABELS, ViewLoadingFallback, ViewModuleBoundary, getGreeting, NAVIGATION_ICONS, VIEW_ICONS } from './shared.jsx';
+import { ROLE_LABELS, ViewLoadingFallback, ViewModuleBoundary, NAVIGATION_ICONS, VIEW_ICONS } from './shared.jsx';
 import { OverviewView } from './OverviewView.jsx';
 import { ApplicationsView } from './ApplicationsView.jsx';
 import { ServicesView } from './ServicesView.jsx';
@@ -59,20 +59,20 @@ const VIEW_MODULE_LOADERS = {
 const VIEW_LABELS = new Map(NAV_GROUPS.flatMap((group) => group.views.map((view) => [view.id, view.label])));
 
 const VIEW_META = {
-  all: { title: '运行总览', subtitle: '全部服务的状态、响应与待处理事项' },
-  miniapp: { title: '业务入口', subtitle: '打开综合、考试、校园与设备服务' },
-  service: { title: '服务状态', subtitle: '逐个检查基础服务的响应与可用性' },
-  'external-apps': { title: '外部应用', subtitle: '其他项目的登录方式与直达设置' },
-  notification: { title: '通知中心', subtitle: '管理通知渠道、接收人和发送规则，跟踪消息投递结果' },
-  monitoring: { title: '运行趋势', subtitle: '查看服务最近一段时间的状态变化' },
-  incidents: { title: '问题处理', subtitle: '发现、跟踪并关掉运行异常' },
-  automation: { title: '自动任务', subtitle: '查看自动任务是否按计划完成' },
-  backup: { title: '备份恢复', subtitle: '保存、归档并恢复重要数据' },
-  releases: { title: '更新记录', subtitle: '查看各服务版本更新与发布结果' },
-  tasks: { title: '待办任务', subtitle: '查看需要处理的任务与审批' },
-  configuration: { title: '运行设置', subtitle: '调整运行参数、维护窗口与版本审批' },
-  diagnostics: { title: '连接检查', subtitle: '检查服务连接、密钥与依赖' },
-  security: { title: '安全设置', subtitle: '登录方式、二次验证与操作记录' },
+  all: { title: '运行总览' },
+  miniapp: { title: '业务入口' },
+  service: { title: '服务状态' },
+  'external-apps': { title: '外部应用' },
+  notification: { title: '通知中心' },
+  monitoring: { title: '运行趋势' },
+  incidents: { title: '问题处理' },
+  automation: { title: '自动任务' },
+  backup: { title: '备份恢复' },
+  releases: { title: '更新记录' },
+  tasks: { title: '待办任务' },
+  configuration: { title: '运行设置' },
+  diagnostics: { title: '连接检查' },
+  security: { title: '安全设置' },
 };
 
 const DENSITY_ORDER = ['standard', 'compact', 'comfy'];
@@ -343,7 +343,6 @@ export function Dashboard({ session, onLogout }) {
   const healthyRate = total > 0 ? Math.round(((counts.healthy || 0) / total) * 100) : 0;
   const environmentLabel = session.authDisabled ? '开发环境' : '生产环境';
   const username = session.user?.username || 'admin';
-  const greeting = getGreeting();
   const incidentCount = operationsSummary?.incidents?.length || 0;
 
   async function handleLogout() {
@@ -366,11 +365,8 @@ export function Dashboard({ session, onLogout }) {
   }, [launchingService]);
 
   const activeNavigationGroup = getNavigationGroup(activeFilter);
-  const viewMeta = VIEW_META[activeFilter] || { title: VIEW_LABELS.get(activeFilter) || '控制台', subtitle: '' };
+  const viewMeta = VIEW_META[activeFilter] || { title: VIEW_LABELS.get(activeFilter) || '控制台' };
   const pageEyebrow = activeFilter === 'all' ? '实时概览' : activeNavigationGroup.label;
-  const pageDesc = activeFilter === 'all'
-    ? `${greeting}，${username} · ${environmentLabel} · ${total > 0 ? `${total} 个服务中 ${counts.healthy || 0} 个在线` : '正在读取服务状态'}`
-    : viewMeta.subtitle;
   const nextDensity = DENSITY_ORDER[(DENSITY_ORDER.indexOf(density) + 1) % DENSITY_ORDER.length];
 
   return (
@@ -557,7 +553,6 @@ export function Dashboard({ session, onLogout }) {
                 <div className="page-head-main">
                   <span className="page-eyebrow">{pageEyebrow}</span>
                   <h1 className="page-title">{viewMeta.title}</h1>
-                  <p className="page-desc">{pageDesc}</p>
                 </div>
                 <div className="page-actions">
                   {activeNavigationGroup.externalAction && (

@@ -47,7 +47,7 @@
     <div id="sidebar-overlay" class="sidebar-overlay"></div>
 
     <!-- 登录蒙层 -->
-    <div id="auth-overlay" class="auth-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="auth-title" aria-describedby="auth-description">
+    <div id="auth-overlay" class="auth-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="auth-title">
       <div class="auth-shell">
         <aside class="auth-brand-panel" aria-label="MQTT API 控制台概览">
           <div class="auth-brand-lockup">
@@ -70,7 +70,6 @@
               <h2>物联网管理中台</h2>
             </div>
           </div>
-          <p class="auth-brand-copy">统一管理设备遥测、继电器控制、API 准入与运行配置。</p>
           <div class="auth-signal-list">
             <div class="auth-signal-item">
               <span class="auth-signal-dot online"></span>
@@ -118,7 +117,6 @@
               <h1 id="auth-title">登录控制台</h1>
             </div>
           </div>
-          <p id="auth-description" class="auth-description">验证管理员身份，进入设备与接口管理工作台。</p>
           <form id="login-form" class="auth-form">
             <label class="auth-label">
               <span>用户名</span>
@@ -225,7 +223,6 @@
         <div>
           <p class="eyebrow" id="current-pane-eyebrow" style="display: none;">Smart Dashboard</p>
           <h1 id="current-pane-title">设备监控</h1>
-          <p class="muted" id="current-pane-desc">实时监控多个设备传感器快照、在线状态与继电器控制。</p>
         </div>
         <div class="topbar-actions">
           <a id="platform-console-link" class="button button-secondary pearl-console-switch hidden" href="/console" title="返回统一控制台" aria-label="返回统一控制台">
@@ -309,7 +306,6 @@
                 <div class="panel-head">
                   <div>
                     <h2>实时状态列表</h2>
-                    <p>动态渲染所有配置的设备状态、温湿度数据与继电器开关。</p>
                   </div>
                 </div>
                 <div id="devices-container" class="devices-grid">
@@ -330,7 +326,6 @@
                 <div class="panel-head" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; flex-wrap: wrap; gap: 12px;">
                   <div>
                     <h2>多设备映射向导</h2>
-                    <p class="muted" style="margin: 0;">通过向导增加或删除物理设备，并定义温湿度与继电器的 MQTT 订阅/发布主题。</p>
                   </div>
                   <button class="button button-primary" id="add-device-btn" type="button" style="font-size: 0.85rem; padding: 8px 16px; border-radius: 8px;">+ 新增设备</button>
                 </div>
@@ -436,7 +431,6 @@
                 <div class="panel-head">
                   <div>
                     <h2>活跃主题自动嗅探发现</h2>
-                    <p class="muted">自动捕获 Broker 中存在的、但当前系统未配置的活跃主题消息。可直接一键导入为设备映射。</p>
                   </div>
                   <span id="discovery-count-badge" class="badge badge-primary">0 个新主题</span>
                 </div>
@@ -469,14 +463,13 @@
         <div class="automation-toolbar">
           <div>
             <h2>规则与场景</h2>
-            <p class="muted">按设备状态自动执行继电器动作，或一键运行多设备场景。</p>
           </div>
           <button id="automation-refresh" class="button button-secondary" type="button" title="刷新自动化数据">刷新</button>
         </div>
 
         <section class="automation-section">
           <div class="automation-section-head">
-            <div><h3>场景</h3><p class="muted">把多个继电器动作组合为一个手动任务。</p></div>
+            <div><h3>场景</h3></div>
           </div>
           <form id="scene-form" class="automation-form">
             <label class="automation-field automation-field-wide"><span>场景名称</span><input name="name" maxlength="80" placeholder="例如：离家模式" required /></label>
@@ -550,7 +543,6 @@
             <div class="panel-head history-toolbar" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px; width: 100%;">
               <div>
                 <h2 id="history-section-title">趋势与导出中心</h2>
-                <p class="muted" style="margin: 0;">筛选并分析 MongoDB 中已同步的所有历史采样数据。</p>
               </div>
               <div class="history-toolbar-controls" style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
                 <select id="history-device-selector" class="toolbar-select" style="background: rgba(255,255,255,0.02); border: 1px solid var(--border-card); border-radius: 8px; padding: 8px 16px; color: var(--text-main); font-family: inherit; font-size: 0.88rem; outline:none; cursor:pointer;">
@@ -613,7 +605,6 @@
           <div class="panel-head">
             <div>
               <h2>日志审计时间轴</h2>
-              <p>记录最新的物理上报、设备控制交互与网络重连捕获流。</p>
             </div>
             <button id="clear-events-btn" class="button button-secondary" type="button" style="font-size: 0.78rem; padding: 6px 12px; border-radius: 6px;">清空日志</button>
           </div>
@@ -648,7 +639,6 @@
                 <div class="panel-head">
                   <div>
                     <h2>API 密钥授权 (API Keys)</h2>
-                    <p class="muted" style="margin: 0;">生成并维护供外部系统（如微信小程序）免 Cookie 安全长连 API 与下发指令的凭证。</p>
                   </div>
                 </div>
           <div class="table-wrap responsive-table" style="margin-bottom: 20px;">
@@ -1004,7 +994,6 @@ fetch("http://localhost:22102/api/devices/esp8266_living/history?range=24h", {
               <div id="system-subtab-connection" class="subtab-content">
                 <div class="subtab-header" style="margin-bottom: 20px;">
                   <h3 style="margin: 0 0 6px 0; font-size: 1.15rem; color: var(--text-main);">MQTT Broker 设置</h3>
-                  <p class="muted" style="margin: 0; font-size: 0.82rem;">配置本地服务连接 MQTT Broker 代理服务器所需的地址、端口及安全凭据。</p>
                 </div>
                 
                 <div class="config-card-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 20px; width: 100%;">
@@ -1084,7 +1073,6 @@ fetch("http://localhost:22102/api/devices/esp8266_living/history?range=24h", {
               <div id="system-subtab-diagnostics" class="subtab-content hidden" style="width: 100%;">
                 <div class="subtab-header" style="margin-bottom: 20px;">
                   <h3 style="margin: 0 0 6px 0; font-size: 1.15rem; color: var(--text-main);">系统诊断中心</h3>
-                  <p class="muted" style="margin: 0; font-size: 0.82rem;">捕获网关底层的连接参数、订阅主题活跃度以及服务配置快照。</p>
                 </div>
 
                 <div class="dashboard-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 20px; width: 100%;">
@@ -1093,7 +1081,6 @@ fetch("http://localhost:22102/api/devices/esp8266_living/history?range=24h", {
                     <div class="panel-head">
                       <div>
                         <h2>连接状态</h2>
-                        <p>Broker、订阅和最近消息。</p>
                       </div>
                       <span id="connection-state" class="badge badge-muted">-</span>
                     </div>
@@ -1125,7 +1112,6 @@ fetch("http://localhost:22102/api/devices/esp8266_living/history?range=24h", {
                     <div class="panel-head">
                       <div>
                         <h2>部署与配置信息</h2>
-                        <p>容器内路径和系统参数。</p>
                       </div>
                       <span class="badge badge-muted">MongoDB + Docker</span>
                     </div>
@@ -1157,7 +1143,6 @@ fetch("http://localhost:22102/api/devices/esp8266_living/history?range=24h", {
                     <div class="panel-head">
                       <div>
                         <h2>Topic 活跃度</h2>
-                        <p>每个订阅主题的消息数和最近载荷。</p>
                       </div>
                       <button id="copy-topics-button" class="button button-secondary" type="button">复制主题</button>
                     </div>
@@ -1184,7 +1169,6 @@ fetch("http://localhost:22102/api/devices/esp8266_living/history?range=24h", {
                     <div class="panel-head">
                       <div>
                         <h2>实时快照</h2>
-                        <p>最近一次 `/api/info` 返回 of JSON 结构。</p>
                       </div>
                       <button id="copy-info-button" class="button button-secondary" type="button">复制 JSON</button>
                     </div>
@@ -1198,7 +1182,6 @@ fetch("http://localhost:22102/api/devices/esp8266_living/history?range=24h", {
               <div id="system-subtab-maintenance" class="subtab-content hidden" style="width: 100%;">
                 <div class="subtab-header" style="margin-bottom: 20px;">
                   <h3 style="margin: 0 0 6px 0; font-size: 1.15rem; color: var(--text-main);">系统运行与数据维护</h3>
-                  <p class="muted" style="margin: 0; font-size: 0.82rem;">配置物联网网关在线判定门限、数据刷新频率及 MongoDB 历史数据清理策略。</p>
                 </div>
 
                 <div class="config-card-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 20px; width: 100%;">

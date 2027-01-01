@@ -164,10 +164,6 @@
     letter-spacing: -0.028em;
   }
 
-  .page-desc {
-    font-size: 12px;
-  }
-
   .hero-grid,
   .home-grid,
   .apps-layout {
@@ -590,10 +586,6 @@
 
   .page-head {
     margin-bottom: 10px;
-  }
-
-  .page-desc {
-    display: none;
   }
 
   .chart-frame svg {

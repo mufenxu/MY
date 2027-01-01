@@ -1430,12 +1430,6 @@
   letter-spacing: -0.015em;
 }
 
-.app-card-desc {
-  color: var(--ink-muted);
-  font-size: var(--type-caption);
-  line-height: 1.55;
-}
-
 .capability-row {
   display: flex;
   flex-wrap: wrap;
@@ -1470,13 +1464,6 @@
   color: var(--ink);
   font-size: var(--type-caption);
   font-weight: 600;
-}
-
-.management-link small {
-  display: block;
-  margin-top: 1px;
-  color: var(--ink-soft);
-  font-size: var(--type-caption);
 }
 
 .management-link svg {

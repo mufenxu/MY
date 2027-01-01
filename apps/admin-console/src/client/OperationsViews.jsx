@@ -288,7 +288,6 @@ function TrendMonitoringPanel({ services }) {
       <section className="panel">
         <div className="panel-head">
           <div className="panel-title"><Gauge size={15} />性能趋势</div>
-          <span className="panel-meta">真实响应时间序列</span>
         </div>
         <div className="panel-body">
           {loading && samples.length === 0 ? <LoadingBlock label="正在读取历史样本" /> : <MonitoringChart groups={groups} />}
@@ -1492,7 +1491,7 @@ export function BackupOffsitePanel({ session, localBackups = [], backupJob = nul
           <div className="offsite-config" ref={backupOffsiteConfigRef}>
             <div className="config-subsection">
               <div className="section-bar">
-                <div><h3>每日计划</h3><span>自动执行本地全量备份</span></div>
+                <div><h3>每日计划</h3></div>
                 <FileClock size={16} aria-hidden="true" />
               </div>
               <div className="offsite-schedule">
@@ -1528,7 +1527,7 @@ export function BackupOffsitePanel({ session, localBackups = [], backupJob = nul
 
             <div className="config-subsection">
               <div className="section-bar">
-                <div><h3>S3 兼容目标</h3><span>备份完成后自动同步到异地</span></div>
+                <div><h3>S3 兼容目标</h3></div>
                 <DatabaseBackup size={16} aria-hidden="true" />
               </div>
               <div className="config-grid">

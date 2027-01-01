@@ -37,6 +37,17 @@ export function registerNotificationRoutes(app, {
     }));
   });
 
+  router.put('/api/notifications/api-access/legacy-key', requireConsoleRequest, requireRole('super_admin'), async (req, res) => {
+    const result = await notificationManagement.setLegacyKeyAccess(req.body || {}, req.consoleUser.username);
+    await recordAudit(req, {
+      action: 'notification.legacy_key_updated',
+      targetType: 'notification_api_access',
+      targetId: 'legacy-key',
+      details: { enabled: result.legacyKeyEnabled },
+    });
+    return res.json(result);
+  });
+
   router.post('/api/notifications/api-clients', requireConsoleRequest, requireRole('super_admin'), async (req, res) => {
     const result = await notificationManagement.createApiClient(req.body || {}, req.consoleUser.username);
     await recordAudit(req, {
@@ -74,6 +85,16 @@ export function registerNotificationRoutes(app, {
     const result = await notificationManagement.revokeApiClient(req.params.id, req.consoleUser.username);
     await recordAudit(req, {
       action: 'notification.api_client_revoked',
+      targetType: 'notification_api_client',
+      targetId: req.params.id,
+    });
+    return res.json(result);
+  });
+
+  router.delete('/api/notifications/api-clients/:id', requireConsoleRequest, requireRole('super_admin'), async (req, res) => {
+    const result = await notificationManagement.deleteApiClient(req.params.id, req.consoleUser.username);
+    await recordAudit(req, {
+      action: 'notification.api_client_deleted',
       targetType: 'notification_api_client',
       targetId: req.params.id,
     });

@@ -4855,7 +4855,6 @@ body.unauthenticated #history-modal {
 
 .mobile-logo,
 .mobile-logo span,
-#current-pane-desc,
 .relay-info,
 .relay-info span,
 .relay-info small {
@@ -4863,7 +4862,6 @@ body.unauthenticated #history-modal {
 }
 
 .mobile-logo span,
-#current-pane-desc,
 .muted {
   overflow-wrap: anywhere;
 }

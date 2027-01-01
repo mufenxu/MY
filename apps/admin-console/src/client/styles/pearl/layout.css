@@ -605,15 +605,6 @@
   text-wrap: balance;
 }
 
-.page-desc {
-  max-width: 660px;
-  margin-top: 6px;
-  color: var(--ink-muted);
-  font-size: 12.5px;
-  line-height: 1.55;
-  text-wrap: pretty;
-}
-
 .page-actions {
   display: flex;
   flex-wrap: wrap;

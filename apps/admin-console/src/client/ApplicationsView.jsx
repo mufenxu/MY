@@ -29,8 +29,6 @@ export function ApplicationTile({ service, onLaunch }) {
         <StatusTag state={service.state} />
       </header>
 
-      <p className="app-card-desc">{service.description}</p>
-
       <div className="capability-row">
         {service.capabilities.slice(0, 4).map((capability) => <span className="tag" key={capability}>{capability}</span>)}
       </div>
@@ -46,7 +44,6 @@ export function ApplicationTile({ service, onLaunch }) {
             >
               <span>
                 <strong>{area.label}</strong>
-                <small>{area.description}</small>
               </span>
               <ChevronRight size={14} aria-hidden="true" />
             </a>

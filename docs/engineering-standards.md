@@ -172,6 +172,7 @@ CI（[ci.yml](../.github/workflows/ci.yml)）在 `main` 推送与 PR 上运行�
 
 **保持技术栈多样是有意的现状，不要试图统一框架。** 但以下几点是强制约定：
 
+- **界面文案**：项目内页面、卡片和弹窗默认只保留明确的标题，不添加重复标题含义或泛泛介绍功能的副标题、解释小字（如“打开综合、考试、校园与设备服务”）。保留会影响操作判断的状态、单位、必要操作提示、权限边界与风险说明。
 - **无 TypeScript**：四个应用都没有 `tsconfig.json`。不要未经决策就引入 TS。
 - **共享能力必须来自 `packages/`**：`core-admin`、`exam-admin` 通过 `@my-platform/platform-browser-runtime` 获取 SSO、`fetchWithTimeout`、体验上报等；`admin-console` 的服务端通过 `@my-platform/platform-auth` 的 `issueServiceRequest` 签名。**不要在应用内复制这些实现。**
 - **`check` 三件套**：前端应用的 `check` 必须是 `npm run lint && npm test && npm run build`。

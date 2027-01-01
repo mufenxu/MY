@@ -156,7 +156,6 @@ const AuditLogs = () => {
                         <FileSearchOutlined />
                         修改记录
                     </h2>
-                    <p className="panel-meta">这里记录最近的修改，只有需要排查问题时再查看。</p>
                 </div>
 
                 {isMobile ? mobileList : (

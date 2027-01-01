@@ -625,7 +625,6 @@ const Settings = () => {
                                 <SettingOutlined />
                                 常用操作
                             </h2>
-                            <p className="panel-meta">这里放最常用的入口，其他设置需要时再打开。</p>
                         </div>
                         <div className="panel-body">
                             <div className="settings-inline">
@@ -783,7 +782,6 @@ const Settings = () => {
             <div className="page-head">
                 <div>
                     <h1>系统设置</h1>
-                    <p>常用设置排在前面，连接信息和数据恢复平时不用修改。</p>
                 </div>
             </div>
 

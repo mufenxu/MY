@@ -219,7 +219,6 @@ function Editor({ editor, close, data, save, admin, templates, busy, error, devi
   const chosen = templates.find((t) => t.key === form.templateKey);
   const record = kind === 'detail' ? data.records.find((row) => row.id === form.id) || form : null;
   const EditorIcon = kind === 'channel' ? icons[form.id] : ({ contact: UserRound, group: Users, rule: Settings2, test: Send, detail: FileText })[kind];
-  const description = ({ channel: '配置通知接收与投递方式', contact: '管理账号信息与渠道绑定', group: '将接收人组织为通知接收组', rule: '配置事件的发送渠道与提醒策略', test: '选择接收人、发送渠道与通知内容', detail: '查看消息的投递结果与处理时间线' })[kind];
   const submit = async (event) => {
     event.preventDefault();
     if (kind === 'rule') { editor.apply(form); close(); return; }
@@ -229,7 +228,7 @@ function Editor({ editor, close, data, save, admin, templates, busy, error, devi
     }
   };
   return <dialog className="nc-sheet editor-sheet" ref={mount} onCancel={close} aria-label={title}>
-    <header className="editor-sheet-head"><span className="editor-sheet-icon"><EditorIcon size={22} aria-hidden="true" /></span><div className="editor-sheet-heading"><h2>{title}</h2><p>{description}</p></div><button type="button" aria-label="关闭" className="icon-action editor-sheet-close" onClick={close}><X size={18} /></button></header>
+    <header className="editor-sheet-head"><span className="editor-sheet-icon"><EditorIcon size={22} aria-hidden="true" /></span><div className="editor-sheet-heading"><h2>{title}</h2></div><button type="button" aria-label="关闭" className="icon-action editor-sheet-close" onClick={close}><X size={18} /></button></header>
     <form className="editor-sheet-form" onSubmit={submit}>
       <div className="editor-sheet-body nc-stack">
       {kind === 'channel' && <>

@@ -119,7 +119,6 @@ function ApplicationEditor({ application, busy, error, onClose, onSave }) {
           <span className="editor-sheet-icon"><AppWindow size={22} aria-hidden="true" /></span>
           <div className="editor-sheet-heading">
             <h2>{application ? '编辑外部应用' : '接入外部应用'}</h2>
-            <p className="modal-sub">{direct ? '填写网址即可在 App 内直接打开，不需要平台账号密码' : '配置项目自己的 OIDC 启动和回调地址'}</p>
           </div>
           <button className="icon-action editor-sheet-close" type="button" aria-label="关闭弹窗" disabled={busy} onClick={onClose}><X size={18} aria-hidden="true" /></button>
         </header>

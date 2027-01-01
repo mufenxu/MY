@@ -292,7 +292,6 @@ const Users = () => {
             <div className="page-head">
                 <div>
                     <h1>用户</h1>
-                    <p>管理平台账号、角色和可用状态。</p>
                 </div>
             </div>
 

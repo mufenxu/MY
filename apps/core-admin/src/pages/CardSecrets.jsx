@@ -532,7 +532,7 @@ const CardSecrets = () => {
             <div className="page-head">
                 <div>
                     <h1>卡密</h1>
-                    <p>一张卡对应若干次下单额度，用户核销后自动入账。明文只在生成和导出时出现。</p>
+                    <p>明文只在生成和导出时出现。</p>
                 </div>
             </div>
 

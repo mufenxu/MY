@@ -1158,7 +1158,6 @@
                 <div class="ai-analysis-head">
                     <div>
                         <div class="ai-analysis-title">第 {{ aiAnalysisDialog.questionIndex + 1 }} 题 AI 解析</div>
-                        <div class="ai-analysis-subtitle">读取数据库中已保存的补充解析，可一键采纳为正式题库解析。</div>
                     </div>
                     <el-tag :type="aiAnalysisDialog.record ? 'success' : 'info'" effect="plain">
                         {{ aiAnalysisDialog.record ? '已生成' : '未生成' }}

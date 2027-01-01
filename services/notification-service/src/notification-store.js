@@ -558,7 +558,13 @@ function createMemoryNotificationStore({ encryptionKey, retentionDays = 30, now 
       return { client: serializeApiClient(client, [key]), token: credential.token };
     },
     async listApiClients() {
-      return apiClients.map((client) => serializeApiClient(client, apiKeys.filter((key) => key.clientId === client.id)));
+      return apiClients.filter((client) => !client.deletedAt).map((client) => serializeApiClient(client, apiKeys.filter((key) => key.clientId === client.id)));
+    },
+    async deleteApiClient(id, { actor }) {
+      const client = apiClients.find((row) => row.id === id && row.status === 'revoked' && !row.deletedAt);
+      if (!client) return false;
+      Object.assign(client, { deletedAt: now(), deletedBy: actor });
+      return true;
     },
     async updateApiClient(id, input) {
       const client = apiClients.find((row) => row.id === id);
@@ -1492,10 +1498,17 @@ async function createMongoNotificationStore({
     },
     async listApiClients() {
       const [clientRows, keyRows] = await Promise.all([
-        apiClients.find({}, { projection: { _id: 0 } }).sort({ createdAt: -1 }).toArray(),
+        apiClients.find({ deletedAt: null }, { projection: { _id: 0 } }).sort({ createdAt: -1 }).toArray(),
         apiKeys.find({}, { projection: { _id: 0, tokenHash: 0 } }).sort({ createdAt: -1 }).toArray(),
       ]);
       return clientRows.map((clientRow) => serializeApiClient(clientRow, keyRows.filter((key) => key.clientId === clientRow.id)));
+    },
+    async deleteApiClient(id, { actor }) {
+      const result = await apiClients.updateOne(
+        { id, status: 'revoked', deletedAt: null },
+        { $set: { deletedAt: new Date(), deletedBy: actor } },
+      );
+      return result.matchedCount > 0;
     },
     async updateApiClient(id, input) {
       const current = await apiClients.findOne({ id, status: { $ne: 'revoked' } }, { projection: { _id: 0 } });

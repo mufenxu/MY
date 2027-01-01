@@ -9,13 +9,20 @@ import {
   Clipboard,
   Code2,
   Edit3,
+  FileCheck2,
   Gauge,
   KeyRound,
   LoaderCircle,
+  ListTodo,
+  Plus,
   RefreshCw,
   Save,
   ScrollText,
+  Send,
   ShieldCheck,
+  Smartphone,
+  Trash2,
+  Users,
   X,
   XCircle,
 } from 'lucide-react';
@@ -31,6 +38,14 @@ const SCOPE_DETAILS = {
   'notifications:broadcast': ['批量与全员', '允许部门、标签、多用户和 @all 目标。'],
 };
 
+const SCOPE_ICONS = {
+  'notifications:app:send': Smartphone,
+  'notifications:send': Send,
+  'notifications:enqueue': ListTodo,
+  'notifications:status:read': FileCheck2,
+  'notifications:broadcast': Users,
+};
+
 const EMPTY_ACCESS = {
   overview: { activeClients: 0, activeKeys: 0, totalRequests: 0, successRate: null, p95DurationMs: null },
   clients: [],
@@ -39,6 +54,8 @@ const EMPTY_ACCESS = {
   apiBasePath: '/api/notify',
   openApiPath: '/api/notify/openapi.json',
   legacyKeyConfigured: false,
+  legacyKeyEnabled: false,
+  settingsVersion: 0,
 };
 
 const formatDateTime = (value) => formatSharedDateTime(value, { fallback: '--', full: true });
@@ -242,12 +259,28 @@ export default function NotificationApiAccess({ session, onError, onMessage }) {
     onError('');
     onMessage('');
     try {
-      const result = await requestJson(`/api/notifications/api-clients/${encodeURIComponent(pending.client.id)}/${pending.type}`, {
-        method: 'POST',
-        body: JSON.stringify(pending.type === 'rotate' ? { overlapMinutes: 1440 } : {}),
-      });
+      let result;
+      if (pending.type === 'legacy') {
+        result = await requestJson('/api/notifications/api-access/legacy-key', {
+          method: 'PUT',
+          body: JSON.stringify({ enabled: pending.enabled, version: pending.version }),
+        });
+      } else {
+        const clientPath = `/api/notifications/api-clients/${encodeURIComponent(pending.client.id)}`;
+        result = await requestJson(pending.type === 'delete' ? clientPath : `${clientPath}/${pending.type}`, {
+          method: pending.type === 'delete' ? 'DELETE' : 'POST',
+          body: JSON.stringify(pending.type === 'rotate' ? { overlapMinutes: 1440 } : {}),
+        });
+      }
       if (result.token) setSecret(result);
-      onMessage(pending.type === 'rotate' ? '新密钥已生成，旧密钥将在 24 小时后失效' : 'API 应用及其全部密钥已吊销');
+      const messages = {
+        rotate: '新密钥已生成，旧密钥将在 24 小时后失效',
+        revoke: 'API 应用及其全部密钥已吊销',
+        delete: 'API 应用已删除，历史调用日志保留',
+        legacy: result.legacyKeyEnabled ? '旧全局密钥接入已启用' : '旧全局密钥接入已关闭',
+      };
+      onMessage(messages[pending.type]);
+      if (pending.type === 'delete' && form.id === pending.client.id) setForm(blankForm());
       setPending(null);
       await loadAccess({ quiet: true });
     } catch (error) {
@@ -262,6 +295,14 @@ export default function NotificationApiAccess({ session, onError, onMessage }) {
 
   const overview = access.overview;
   const totalRequestPages = Math.max(1, Math.ceil((access.requests.total || 0) / (access.requests.pageSize || 20)));
+  const confirmation = {
+    rotate: { title: '轮换 API 密钥', description: '将生成一个新密钥，当前密钥保留 24 小时用于平滑迁移。', label: '生成新密钥', tone: 'primary' },
+    revoke: { title: '吊销 API 应用', description: '该应用的全部密钥会立即失效，此操作不可恢复。', label: '确认吊销', tone: 'danger' },
+    delete: { title: '删除 API 应用', description: '将此已吊销应用移出列表，历史调用日志保留。此操作不可恢复。', label: '确认删除', tone: 'danger' },
+    legacy: pending?.enabled
+      ? { title: '启用旧密钥接入', description: '旧全局密钥将可直接调用通知 API，建议优先使用独立应用密钥。', label: '确认启用', tone: 'danger' }
+      : { title: '关闭旧密钥接入', description: '使用旧全局密钥直接调用通知 API 的外部应用将无法继续调用，请先完成迁移。独立应用密钥和服务间签名调用不受影响。', label: '确认关闭', tone: 'danger' },
+  }[pending?.type];
   return (
     <div className="view-stack">
       <div className="toolbar">
@@ -314,9 +355,15 @@ export default function NotificationApiAccess({ session, onError, onMessage }) {
           <section className="panel panel-flush">
             <div className="panel-head">
               <div className="panel-title"><KeyRound size={15} aria-hidden="true" />API 应用</div>
-              <span className="panel-meta">{access.clients.length} 个访问主体</span>
+              <div className="inline-actions">
+                <span className="panel-meta">{access.clients.length} 个访问主体</span>
+                {access.legacyKeyConfigured && <>
+                  <span className="panel-meta">旧密钥接入{access.legacyKeyEnabled ? '已启用' : '已关闭'}</span>
+                  {canManage && <button className="btn btn-secondary btn-sm" type="button" disabled={submitting || refreshing} onClick={() => setPending({ type: 'legacy', enabled: !access.legacyKeyEnabled, version: access.settingsVersion })}>{access.legacyKeyEnabled ? '关闭旧密钥接入' : '启用旧密钥接入'}</button>}
+                </>}
+              </div>
             </div>
-            {access.legacyKeyConfigured && (
+            {access.legacyKeyEnabled && (
               <div className="panel-note">
                 <ShieldCheck size={14} aria-hidden="true" />
                 <span><strong>兼容密钥仍在生效</strong> · 旧的全局密钥可继续使用，建议逐步迁移到独立应用密钥。</span>
@@ -344,9 +391,13 @@ export default function NotificationApiAccess({ session, onError, onMessage }) {
                       {client.scopes.map((scope) => <span className="code-chip" key={scope}>{SCOPE_DETAILS[scope]?.[0] || scope}</span>)}
                     </span>
                     <span className="row-actions">
-                      <button className="icon-action" type="button" title="编辑 API 应用" aria-label={`编辑 ${client.name}`} disabled={!canManage || state.className !== 'active'} onClick={() => editClient(client)}><Edit3 size={15} /></button>
-                      <button className="icon-action" type="button" title="轮换密钥" aria-label={`轮换 ${client.name} 的密钥`} disabled={!canManage || state.className !== 'active'} onClick={() => setPending({ type: 'rotate', client })}><RefreshCw size={15} /></button>
-                      <button className="icon-action danger" type="button" title="吊销应用" aria-label={`吊销 ${client.name}`} disabled={!canManage || state.className !== 'active'} onClick={() => setPending({ type: 'revoke', client })}><Ban size={15} /></button>
+                      {client.status === 'revoked' ? (
+                        <button className="icon-action danger" type="button" title="删除已吊销应用" aria-label={`删除 ${client.name}`} disabled={!canManage || submitting} onClick={() => setPending({ type: 'delete', client })}><Trash2 size={15} /></button>
+                      ) : <>
+                        <button className="icon-action" type="button" title="编辑 API 应用" aria-label={`编辑 ${client.name}`} disabled={!canManage || submitting || state.className !== 'active'} onClick={() => editClient(client)}><Edit3 size={15} /></button>
+                        <button className="icon-action" type="button" title="轮换密钥" aria-label={`轮换 ${client.name} 的密钥`} disabled={!canManage || submitting || state.className !== 'active'} onClick={() => setPending({ type: 'rotate', client })}><RefreshCw size={15} /></button>
+                        <button className="icon-action danger" type="button" title="吊销应用" aria-label={`吊销 ${client.name}`} disabled={!canManage || submitting} onClick={() => setPending({ type: 'revoke', client })}><Ban size={15} /></button>
+                      </>}
                     </span>
                   </div>
                 );
@@ -368,15 +419,24 @@ export default function NotificationApiAccess({ session, onError, onMessage }) {
                   <label className="config-field"><span>应用到期日</span><input type="date" value={form.expiresAt} disabled={!canManage} onChange={(event) => setForm({ ...form, expiresAt: event.target.value })} /></label>
                 </div>
                 <fieldset className="scope-fieldset" disabled={!canManage}>
-                  <legend>权限范围</legend>
-                  <div className="scope-grid">
-                    {access.supportedScopes.map((scope) => (
-                      <label className={`scope-option ${scope === 'notifications:broadcast' ? 'is-sensitive' : ''}`} key={scope}>
-                        <input type="checkbox" checked={form.scopes.includes(scope)} onChange={() => toggleScope(scope)} />
-                        <span className="cell-stack"><strong>{SCOPE_DETAILS[scope]?.[0] || scope}</strong><small>{SCOPE_DETAILS[scope]?.[1] || scope}</small></span>
-                      </label>
-                    ))}
+                  <legend>权限范围<span className="scope-selection-count" aria-live="polite">已选 {form.scopes.length} / {access.supportedScopes.length}</span></legend>
+                  <div className="scope-orbit-grid">
+                    {access.supportedScopes.map((scope) => {
+                      const Icon = SCOPE_ICONS[scope] || ShieldCheck;
+                      const selected = form.scopes.includes(scope);
+                      const [name, description] = SCOPE_DETAILS[scope] || [scope, scope];
+                      return (
+                        <label className="scope-orbit" key={scope}>
+                          <input className="scope-orbit-input" type="checkbox" checked={selected} aria-label={name + '：' + description} onChange={() => toggleScope(scope)} />
+                          <span className="scope-orbit-disc" aria-hidden="true"><Icon size={25} /><span className="scope-orbit-mark">{selected ? <Check size={13} /> : <Plus size={13} />}</span></span>
+                          <strong>{name}</strong>
+                          <small aria-hidden="true">{selected ? '已授权' : '未授权'}</small>
+                        </label>
+                      );
+                    })}
                   </div>
+                  <div className="scope-orbit-descriptions">{access.supportedScopes.map((scope) => <p key={scope}><strong>{SCOPE_DETAILS[scope]?.[0] || scope}</strong>{SCOPE_DETAILS[scope]?.[1] || scope}</p>)}</div>
+                  <div className="scope-selection-summary"><span>当前授权</span><span>{form.scopes.map((scope) => SCOPE_DETAILS[scope]?.[0] || scope).join('、') || '尚未选择权限'}</span></div>
                 </fieldset>
                 {!canManage && <p className="field-hint">仅超级管理员可以创建或修改 API 应用。</p>}
                 <div className="inline-actions is-end">
@@ -490,11 +550,11 @@ export default function NotificationApiAccess({ session, onError, onMessage }) {
       <SecretDialog secret={secret} onClose={() => setSecret(null)} onCopy={(token) => copyText(token, 'API 密钥')} />
       <ConfirmDialog
         open={Boolean(pending)}
-        title={pending?.type === 'revoke' ? '吊销 API 应用' : '轮换 API 密钥'}
-        description={pending?.type === 'revoke' ? '该应用的全部密钥会立即失效，此操作不可恢复。' : '将生成一个新密钥，当前密钥保留 24 小时用于平滑迁移。'}
+        title={confirmation?.title}
+        description={confirmation?.description}
         detail={pending?.client?.name}
-        confirmLabel={pending?.type === 'revoke' ? '确认吊销' : '生成新密钥'}
-        tone={pending?.type === 'revoke' ? 'danger' : 'primary'}
+        confirmLabel={confirmation?.label}
+        tone={confirmation?.tone}
         busy={submitting}
         onCancel={() => !submitting && setPending(null)}
         onConfirm={confirmLifecycle}

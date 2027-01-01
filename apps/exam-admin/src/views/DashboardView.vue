@@ -242,7 +242,6 @@
                                 <div class="dashboard-side-head">
                                     <div>
                                         <div class="section-title">最近动态</div>
-                                        <div class="section-subtitle">考试、用户和反馈的最新变化</div>
                                     </div>
                                     <el-button size="small" text icon="Refresh" :loading="dashboardRecent.loading" @click="loadDashboardRecent">刷新</el-button>
                                 </div>

@@ -173,7 +173,7 @@ const Dashboard = () => {
             <section className="panel hero">
                 <div className="hero-copy">
                     <h1>我的管理台</h1>
-                    <p>{today}，常用操作都在这里。</p>
+                    <p>{today}</p>
                 </div>
                 <div className="quick-actions">
                     {quickActions.map((action) => (
