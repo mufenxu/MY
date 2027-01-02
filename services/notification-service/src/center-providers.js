@@ -4,6 +4,7 @@ const https = require('node:https');
 const tls = require('node:tls');
 const ipaddr = require('ipaddr.js');
 const nodemailer = require('nodemailer');
+const { renderNotificationEmail } = require('./email-template');
 
 async function publicAddress(host) {
   const addresses = await dns.lookup(host, { all: true });
@@ -26,11 +27,11 @@ async function smtpClient(settings) {
   });
 }
 
-async function email(settings, to, subject, text) {
+async function email(settings, to, input, categoryInfo) {
   if (!to) throw new Error('未绑定邮箱');
   const client = await smtpClient(settings);
   const from = settings.fromName ? { name: settings.fromName, address: settings.user } : settings.user;
-  const result = await client.sendMail({ from, to, subject, text });
+  const result = await client.sendMail({ from, to, ...renderNotificationEmail(input, categoryInfo) });
   if (!result.accepted.length) throw new Error('邮件未受理');
 }
 

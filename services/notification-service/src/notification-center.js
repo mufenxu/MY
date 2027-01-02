@@ -245,7 +245,7 @@ function createNotificationCenter({ store, config, deliver, deliverCmcc, wxPushe
       return { status: 'accepted', deliveryId: out.delivery?.id };
     } else if (channel === 'email') {
       if (!contact?.email) invalid('未绑定邮箱。');
-      await email(options || {}, contact.email, content.title, contentToText(content));
+      await email(options || {}, contact.email, input, catalog[input.category]);
     } else if (channel === 'webhook') {
       await webhook(options?.endpoint, { id: record.id, category: input.category, user, content });
     }
