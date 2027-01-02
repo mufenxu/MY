@@ -244,7 +244,7 @@ function Editor({ editor, close, data, save, admin, templates, busy, error, devi
         {form.id === 'cmcc' && <>{field('apiKey', '接入密钥', 'password', { placeholder: 'ak_ 或 app_ 开头' })}{field('recipient', '默认手机号', 'tel', { pattern: '1[0-9]{10}' })}<small>默认号码用于原有业务发送。通知中心按接收人档案中的手机号投递。</small>
           {toggle('receiveEnabled', '保持网关连接以接收上行消息')}{toggle('replyEnabled', '按指令规则自动回复上行消息')}</>}
         {form.id === 'app' && <label className="config-field"><span>Firebase 服务账号 JSON <small>选填</small></span><textarea rows={4} spellCheck={false} placeholder="粘贴服务账号 JSON，启用 FCM 主动推送" value={form.accountText || ''} onChange={(e) => update('accountText', e.target.value)} /></label>}
-        {form.id === 'email' && <>{field('host', 'SMTP 服务器', 'text', { required: form.enabled })}{select('port', '加密端口', [{ value: 465, label: '465 · TLS' }, { value: 587, label: '587 · STARTTLS' }], 465)}{field('user', '发信邮箱', 'email')}{field('password', '更新授权码', 'password')}</>}
+        {form.id === 'email' && <>{field('host', 'SMTP 服务器', 'text', { required: form.enabled })}{select('port', '加密端口', [{ value: 465, label: '465 · TLS' }, { value: 587, label: '587 · STARTTLS' }], 465)}{field('user', '发信邮箱', 'email')}{field('fromName', '发件人名称', 'text', { maxLength: 80, placeholder: '选填，例如：MY 通知' })}{field('password', '更新授权码', 'password')}</>}
         {form.id === 'webhook' && field('endpoint', '更新 HTTPS 公网回调地址', 'password')}
         {form.managed && <>{toggle('reset', '清除后台凭据并恢复默认配置')}
           {form.reset && <small>保存后将清除本渠道的后台凭据。没有部署默认值时，请先关闭渠道。App 将恢复轮询。</small>}</>}

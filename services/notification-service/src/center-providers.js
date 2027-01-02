@@ -29,7 +29,8 @@ async function smtpClient(settings) {
 async function email(settings, to, subject, text) {
   if (!to) throw new Error('未绑定邮箱');
   const client = await smtpClient(settings);
-  const result = await client.sendMail({ from: settings.user, to, subject, text });
+  const from = settings.fromName ? { name: settings.fromName, address: settings.user } : settings.user;
+  const result = await client.sendMail({ from, to, subject, text });
   if (!result.accepted.length) throw new Error('邮件未受理');
 }
 

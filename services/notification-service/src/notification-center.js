@@ -72,6 +72,7 @@ const channelSchema = z.object({
   id: channel, enabled: z.boolean(), attempts: z.number().int().min(1).max(8),
   interval: z.number().int().min(5).max(3600), host: z.string().trim().max(200).optional(),
   port: z.union([z.literal(465), z.literal(587)]).default(465), user: z.string().email().optional(),
+  fromName: z.string().trim().max(80).optional(),
   password: z.string().max(512).optional(), endpoint: z.string().url().startsWith('https://').max(2048).optional(),
   corpId: name.optional(), agentId: z.number().int().positive().safe().optional(), secret: z.string().trim().min(1).max(512).optional(),
   apiKey: z.string().trim().max(512).optional(), recipient: z.string().trim().optional(), appToken: z.string().trim().max(512).optional(),
@@ -98,7 +99,7 @@ function createNotificationCenter({ store, config, deliver, deliverCmcc, wxPushe
     if (id === 'wxpusher' && wxPusher?.enabled) missing.length = 0;
     return { id, configured: !missing.length, missing, managed, enabled: value.enabled !== false, locked: disabled(id),
       attempts: value.attempts ?? 4, interval: value.interval ?? 30, pushConfigured: Boolean(value.account),
-      ...(id === 'email' && { host: value.host, port: value.port }),
+      ...(id === 'email' && { host: value.host, port: value.port, fromName: value.fromName || '' }),
       ...(id === 'wecom' && { agentId: value.agentId, defaultAgentId: config.wecom?.agentId }),
       ...(id === 'cmcc' && { receiveEnabled: Boolean(effective.receiveEnabled), replyEnabled: Boolean(effective.replyEnabled) }),
       binding: bindings[id] };
@@ -132,7 +133,10 @@ function createNotificationCenter({ store, config, deliver, deliverCmcc, wxPushe
       if (input.reset !== true) {
         for (const key of Object.keys(fields[id])) if (params[key] !== undefined) value[key] = params[key];
         if (id === 'app' && params.account) value.account = params.account;
-        if (id === 'email') value.port = params.port;
+        if (id === 'email') {
+          value.port = params.port;
+          if (params.fromName !== undefined) value.fromName = params.fromName;
+        }
         if (id === 'cmcc') {
           if (params.receiveEnabled !== undefined) value.receiveEnabled = params.receiveEnabled;
           if (params.replyEnabled !== undefined) value.replyEnabled = params.replyEnabled;
