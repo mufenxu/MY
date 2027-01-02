@@ -35,6 +35,7 @@ MY/
 |   |-- platform-auth/          平台内部身份签发与 SSO/HMAC 验签（CJS + ESM 双入口）
 |   |-- platform-browser-runtime/ 浏览器侧共享运行时（SSO、超时请求、体验上报）
 |   |-- api-contract/           接口契约配置：错误码注册表
+|   |-- notification-email/     MY 品牌通知邮件模板与内嵌品牌资源
 |   `-- pearl-tokens/           珍珠玻璃设计令牌：CSS 变量、通用组件样式与 JS 色板
 |-- automation/ct8-automation/  独立仓库自动化任务的部署模板
 |-- config/                     无密钥的服务注册表、拓扑契约与环境变量契约

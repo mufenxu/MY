@@ -28,6 +28,7 @@ ENV NODE_ENV=production \
 WORKDIR /app
 COPY --chown=node:node packages/platform-auth/ ./packages/platform-auth/
 COPY --chown=node:node packages/api-contract/ ./packages/api-contract/
+COPY --chown=node:node packages/notification-email/ ./packages/notification-email/
 COPY --chown=node:node services/core-api/ ./services/core-api/
 COPY --from=api-deps --chown=node:node /build/services/core-api/node_modules ./services/core-api/node_modules
 COPY --from=admin-build --chown=node:node /build/apps/core-admin/dist ./apps/core-admin/dist

@@ -27,6 +27,7 @@ MY/
 |   |-- platform-auth/          # shared platform SSO and signed service-request helpers
 |   |-- platform-browser-runtime/ # shared browser runtime: SSO, timeout fetch, telemetry
 |   |-- api-contract/           # API contract config: error-code registry
+|   |-- notification-email/     # shared MY notification email template and brand assets
 |   `-- pearl-tokens/           # pearl-glass design tokens: CSS variables, component styles, JS palette
 |-- automation/ct8-automation/  # deployment templates for external automation
 |-- config/                     # service registry, canonical topology, and env-variable contract (no secrets)

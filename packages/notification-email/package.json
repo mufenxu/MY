@@ -1,0 +1,13 @@
+{
+  "name": "@my-platform/notification-email",
+  "version": "0.1.0",
+  "private": true,
+  "description": "MY 品牌通知邮件模板与内嵌品牌资源",
+  "main": "index.cjs",
+  "scripts": {
+    "check": "node --check index.cjs && node -e \"require('./index.cjs')\""
+  },
+  "engines": {
+    "node": ">=20.19.0"
+  }
+}

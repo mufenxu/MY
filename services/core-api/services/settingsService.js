@@ -1,4 +1,5 @@
 const nodemailer = require('nodemailer');
+const { renderNotificationEmail } = require('../../../packages/notification-email');
 const bcrypt = require('bcryptjs');
 const User = require('../models/User');
 const RefreshToken = require('../models/RefreshToken');
@@ -100,7 +101,7 @@ exports.testNotify = async (config, testChannel) => {
         if (!isWecomEnabled(config)) throw new AppError('WeCom disabled or incomplete', 400);
 
         const nowTime = new Date().toLocaleString('zh-CN', { hour12: false });
-        const text = `✨ 星轨轻具坊 · 系统通知
+        const text = `MY 统一平台 · 系统通知
 【配置联通测试报告】
 
 恭喜！企业微信通知通道已成功打通。
@@ -108,9 +109,9 @@ exports.testNotify = async (config, testChannel) => {
 
 ▶ 发送时间：${nowTime}
 ▶ 接收网关：WeCom 通道
-▶ 状态评级：🟢 正常 (Healthy)
+▶ 状态：正常
 
-💡 星轨提醒：此通道将为您实时推送关键
+MY 提醒：此通道将为您实时推送关键
 业务的动态监控信息，期待为您提供优质服务！`;
         const response = await sendWecomText(config, text, {}, 8000);
 
@@ -125,10 +126,17 @@ exports.testNotify = async (config, testChannel) => {
     const to = (config.toList || '').split(',').map(x => x.trim()).filter(Boolean);
 
     await transporter.sendMail({
-        from: config.smtpUser,
+        from: { name: 'MY 统一平台', address: config.smtpUser },
         to: to.join(','),
-        subject: 'Test Email',
-        text: 'This is a test email.'
+        ...renderNotificationEmail({
+            category: 'system.test',
+            priority: 'normal',
+            content: {
+                kind: 'text',
+                title: '邮件渠道测试',
+                summary: '这是一条 MY 统一平台测试消息。收到此邮件表示邮件渠道已成功连接。',
+            },
+        }),
     });
 
     return { success: true };

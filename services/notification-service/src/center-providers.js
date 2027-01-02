@@ -4,7 +4,7 @@ const https = require('node:https');
 const tls = require('node:tls');
 const ipaddr = require('ipaddr.js');
 const nodemailer = require('nodemailer');
-const { renderNotificationEmail } = require('./email-template');
+const { renderNotificationEmail } = require('../../../packages/notification-email');
 
 async function publicAddress(host) {
   const addresses = await dns.lookup(host, { all: true });

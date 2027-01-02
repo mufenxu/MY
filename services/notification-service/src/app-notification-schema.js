@@ -1,4 +1,5 @@
 const { z } = require('zod');
+const { contentToText } = require('../../../packages/notification-email');
 
 const httpsUrl = z.string().trim().url().refine((value) => value.startsWith('https://'), 'URL must use HTTPS');
 
@@ -88,18 +89,6 @@ const appPreferenceSchema = z.object({
   }).default({ enabled: false, startHour: 22, endHour: 7 }),
   timezoneOffsetMinutes: z.number().int().min(-840).max(840).default(480),
 });
-
-function contentToText(content, maxLength = 4096) {
-  const parts = [content.title, content.summary];
-  for (const block of content.blocks || []) {
-    if (block.type === 'text') parts.push(block.text);
-    if (block.type === 'markdown') parts.push(block.markdown);
-    if (block.type === 'keyValue') parts.push(...block.items.map((item) => `${item.key}: ${item.value}`));
-    if (block.type === 'list') parts.push(...block.items.map((item) => `${item.title} ${item.description}`.trim()));
-    if (block.type === 'progress') parts.push(`${block.label} ${block.value}%`.trim());
-  }
-  return parts.filter(Boolean).join('\n').slice(0, maxLength);
-}
 
 function toWeComMessage(input) {
   const isMarkdown = input.content.kind === 'markdown';

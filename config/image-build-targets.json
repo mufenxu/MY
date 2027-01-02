@@ -58,6 +58,10 @@
       "targets": ["platform", "notification", "campus", "iot"]
     },
     {
+      "paths": ["packages/notification-email/**"],
+      "targets": ["platform", "notification"]
+    },
+    {
       "paths": ["packages/platform-browser-runtime/**"],
       "targets": ["platform"]
     },

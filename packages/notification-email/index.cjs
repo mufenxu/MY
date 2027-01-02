@@ -1,11 +1,22 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const { contentToText } = require('./app-notification-schema');
 
 const logoCid = 'my-brand-logo@my-platform';
 const logo = fs.readFileSync(path.join(__dirname, 'assets', 'brand-logo.png'));
 const font = '-apple-system,BlinkMacSystemFont,Segoe UI,Microsoft YaHei,sans-serif';
 const paragraphStyle = 'margin:0;color:#637083;font-size:14px;line-height:1.9;overflow-wrap:anywhere;';
+
+function contentToText(content, maxLength = 4096) {
+  const parts = [content.title, content.summary];
+  for (const block of content.blocks || []) {
+    if (block.type === 'text') parts.push(block.text);
+    if (block.type === 'markdown') parts.push(block.markdown);
+    if (block.type === 'keyValue') parts.push(...block.items.map((item) => `${item.key}: ${item.value}`));
+    if (block.type === 'list') parts.push(...block.items.map((item) => `${item.title} ${item.description}`.trim()));
+    if (block.type === 'progress') parts.push(`${block.label} ${block.value}%`.trim());
+  }
+  return parts.filter(Boolean).join('\n').slice(0, maxLength);
+}
 
 function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, (character) => ({
@@ -123,4 +134,4 @@ ${links.some((action) => action.url.startsWith('mycontrol:')) ? '<tr><td align="
   return { subject: content.title, text, html, attachments: [{ filename: 'my-logo.png', content: logo, cid: logoCid, contentType: 'image/png', contentDisposition: 'inline' }] };
 }
 
-module.exports = { renderNotificationEmail };
+module.exports = { renderNotificationEmail, contentToText };

@@ -11,9 +11,7 @@ const {
     decryptResourceSecrets
 } = require('../utils/resourceSecrets');
 const {
-    escapeHtml,
     safeReminderItem,
-    buildItemsHtml,
     buildWecomText,
     buildAppNotificationPayload,
     createReminderDeliveryKey,
@@ -23,6 +21,7 @@ const {
 } = require('../services/dueReminder');
 const { userResourceSchema } = require('../schemas/resourceSchemas');
 const ResourceConfig = require('../models/ResourceConfig');
+const { renderNotificationEmail } = require('../../../packages/notification-email');
 
 test('resource passwords and nested secrets are encrypted, masked and recoverable', () => {
     const stored = prepareResourceList([{
@@ -122,16 +121,19 @@ test('reminder rendering drops credentials and escapes all dynamic HTML', () => 
     assert.equal(Object.hasOwn(safe, 'email'), false);
     assert.equal(safe.siteUrl, '');
 
-    const html = buildItemsHtml([raw], '<script>alert(2)</script>');
+    const payload = buildAppNotificationPayload({
+        recipientId: 'admin', ownerId: 'owner-1', servers: [safe], domains: [], includeWecom: false, cfg: {},
+    });
+    const { html } = renderNotificationEmail(payload, ['个人工作台', '服务器与域名到期']);
     assert.doesNotMatch(html, /<img src=x/);
     assert.doesNotMatch(html, /<script>alert/);
     assert.doesNotMatch(html, /private-(?:user|password)/);
     assert.match(html, /&lt;img/);
-    assert.match(html, /&lt;script&gt;/);
+    assert.match(html, /MY 统一平台/);
+    assert.doesNotMatch(html, /星轨/);
 
     const text = buildWecomText([safe], []);
     assert.doesNotMatch(text, /private-(?:user|password)/);
-    assert.equal(escapeHtml('"<&'), '&quot;&lt;&amp;');
 });
 
 test('manual resource reminders use a fresh delivery key while scheduled runs stay daily', () => {

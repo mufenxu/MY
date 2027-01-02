@@ -3,13 +3,13 @@
   作用：每天固定时间检查资源到期信息（servers/domains），
        根据通知配置的提前天数与收件人配置，发送提醒邮件/企业微信通知。
 
-  运行环境：Node.js 16+
-  依赖：nodemailer, dayjs (已在 package.json 中)
+  邮件内容统一使用 MY 品牌模板。
 */
 
 const crypto = require('node:crypto');
 const nodemailer = require('nodemailer');
 const dayjs = require('dayjs');
+const { renderNotificationEmail } = require('../../../packages/notification-email');
 const {
     buildWecomPayload,
     getRecipients,
@@ -54,15 +54,6 @@ function parseAdvanceDays(input, fallback = 7) {
     const num = Number(match[0]);
     if (Number.isNaN(num)) return fallback;
     return Math.round(num);
-}
-
-function escapeHtml(value) {
-    return String(value ?? '')
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;');
 }
 
 function plainText(value, fallback = '') {
@@ -152,7 +143,7 @@ function buildWecomText(servers, domains) {
     else if (urgent > 0) riskLevel = '🟠 警告 (Warning)';
 
     const lines = [
-        '✨ 星轨轻具坊 · 系统预警',
+        'MY 统一平台 · 资源到期提醒',
         '【资源到期监控报告】',
         '',
         '系统监控到您的部分核心资源状态告急，',
@@ -182,7 +173,7 @@ function buildWecomText(servers, domains) {
 
     lines.push(
         '',
-        '💡 星轨提醒：为避免服务中断和数据丢失，',
+        '续期提醒：为避免服务中断和数据丢失，',
         '请务必尽快登录相关服务商后台完成续费操作。'
     );
 
@@ -294,113 +285,6 @@ function buildAppNotificationPayload({ recipientId, ownerId, servers, domains, i
     return payload;
 }
 
-function buildItemsHtml(items, title) {
-    if (!items.length) return '';
-
-    const itemsHtml = items.map(item => {
-        const name = escapeHtml(item.name || item.host || '未命名');
-        const expiresAt = escapeHtml(item.expiresAt || '-');
-        const registrar = escapeHtml(item.registrar || '-');
-        const siteUrl = safeHttpUrl(item.siteUrl);
-        const escapedSiteUrl = escapeHtml(siteUrl);
-
-        let daysLeft = '-';
-        let statusColor = '#6b7280';
-        if (item.expiresAt) {
-            const today = dayjs().startOf('day');
-            const expireDate = dayjs(item.expiresAt);
-            const diff = expireDate.diff(today, 'day');
-            daysLeft = diff >= 0 ? `${diff}天` : `已过期${Math.abs(diff)}天`;
-
-            if (diff < 0) statusColor = '#dc2626';
-            else if (diff <= 7) statusColor = '#ea580c';
-            else if (diff <= 30) statusColor = '#d97706';
-            else statusColor = '#059669';
-        }
-
-        return `
-      <div style="background:#ffffff;border:1px solid #e5e7eb;border-radius:8px;margin:12px 0;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,0.1)">
-        <div style="background:#f9fafb;padding:12px 16px;border-bottom:1px solid #e5e7eb">
-          <h4 style="margin:0;color:#111827;font-size:16px;font-weight:600">${name}</h4>
-          <div style="margin-top:4px;color:${statusColor};font-weight:600;font-size:14px">
-            到期时间：${expiresAt} ${daysLeft !== '-' ? `(剩余${daysLeft})` : ''}
-          </div>
-        </div>
-        <div style="padding:16px">
-          <table style="width:100%;border-collapse:collapse">
-            ${registrar !== '-' ? `
-            <tr>
-              <td style="padding:6px 0;color:#6b7280;font-weight:500;width:80px">注册商：</td>
-              <td style="padding:6px 0;color:#111827">${registrar}</td>
-            </tr>` : ''}
-            ${siteUrl ? `
-            <tr>
-              <td style="padding:6px 0;color:#6b7280;font-weight:500">管理网址：</td>
-              <td style="padding:6px 0">
-                <a href="${escapedSiteUrl}" style="color:#2563eb;text-decoration:none" target="_blank" rel="noopener noreferrer">${escapedSiteUrl}</a>
-              </td>
-            </tr>` : ''}
-          </table>
-        </div>
-      </div>`
-    }).join('')
-
-    return `
-    <div style="margin:24px 0">
-      <h3 style="margin:0 0 16px;color:#111827;font-size:18px;font-weight:600;border-bottom:2px solid #3b82f6;padding-bottom:8px">
-        📋 ${escapeHtml(title)}到期提醒
-      </h3>
-      ${itemsHtml}
-    </div>`
-}
-
-function htmlEmail(servers, domains) {
-    const currentTime = dayjs().format('YYYY年MM月DD日 HH:mm');
-
-    return `
-  <!DOCTYPE html>
-  <html>
-  <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>资源到期提醒</title>
-  </head>
-  <body style="margin:0;padding:0;background-color:#f3f4f6">
-    <div style="max-width:600px;margin:0 auto;background-color:#ffffff;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif">
-      <div style="background:linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%);color:#ffffff;padding:24px;text-align:center">
-        <h1 style="margin:0;font-size:24px;font-weight:700">🔔 资源到期提醒</h1>
-        <p style="margin:8px 0 0;font-size:14px;opacity:0.9">Resource Expiration Notification</p>
-      </div>
-      <div style="padding:24px">
-        <div style="background:#fef3c7;border:1px solid #f59e0b;border-radius:8px;padding:16px;margin-bottom:24px">
-          <p style="margin:0;color:#92400e;font-weight:600">⚠️ 重要提醒</p>
-          <p style="margin:8px 0 0;color:#92400e">以下资源即将到期或已过期，请及时处理续费事宜，避免服务中断。</p>
-        </div>
-        ${buildItemsHtml(servers, '服务器')}
-        ${buildItemsHtml(domains, '域名')}
-        <div style="background:#f0f9ff;border:1px solid #0ea5e9;border-radius:8px;padding:16px;margin-top:24px">
-          <h4 style="margin:0 0 12px;color:#0c4a6e;font-size:16px">💡 处理建议</h4>
-          <ul style="margin:0;padding-left:20px;color:#0c4a6e">
-            <li style="margin:4px 0">请使用上述登录信息访问注册商管理后台</li>
-            <li style="margin:4px 0">及时为即将到期的资源进行续费</li>
-            <li style="margin:4px 0">建议开启自动续费功能，避免遗忘</li>
-            <li style="margin:4px 0">如有疑问，请联系相应注册商客服</li>
-          </ul>
-        </div>
-      </div>
-      <div style="background:#f9fafb;border-top:1px solid #e5e7eb;padding:20px;text-align:center">
-        <p style="margin:0;color:#6b7280;font-size:12px">
-          📧 此邮件由资源管理系统自动发送 | 发送时间：${currentTime}
-        </p>
-        <p style="margin:8px 0 0;color:#6b7280;font-size:12px">
-          请勿直接回复此邮件 | 如需帮助请联系系统管理员
-        </p>
-      </div>
-    </div>
-  </body>
-  </html>`
-}
-
 /**
  * 执行到期检查任务
  */
@@ -489,32 +373,6 @@ async function checkAndNotify(force = false) {
 
         const allDueServers = [...dueByOwner.values()].flatMap((group) => group.servers);
         const allDueDomains = [...dueByOwner.values()].flatMap((group) => group.domains);
-        const totalCount = allDueServers.length + allDueDomains.length;
-        const expiredCount = [...allDueServers, ...allDueDomains].filter((item) => {
-            if (!item.expiresAt) return false;
-            const today = dayjs().startOf('day');
-            const expireDate = dayjs(item.expiresAt);
-            return expireDate.diff(today, 'day') < 0;
-        }).length;
-
-        let subject = '🔔 资源到期提醒';
-        if (expiredCount > 0) {
-            subject = `⚠️ 紧急：${expiredCount}个资源已过期，${totalCount - expiredCount}个即将到期`;
-        } else if (totalCount > 0) {
-            const urgentCount = [...allDueServers, ...allDueDomains].filter((item) => {
-                if (!item.expiresAt) return false;
-                const today = dayjs().startOf('day');
-                const expireDate = dayjs(item.expiresAt);
-                return expireDate.diff(today, 'day') <= 7;
-            }).length;
-
-            if (urgentCount > 0) {
-                subject = `🔔 重要：${urgentCount}个资源7天内到期，${totalCount - urgentCount}个30天内到期`;
-            } else {
-                subject = `📋 提醒：${totalCount}个资源即将到期`;
-            }
-        }
-
         const result = {
             sent: false,
             servers: allDueServers.length,
@@ -612,13 +470,20 @@ async function checkAndNotify(force = false) {
                     .split(',')
                     .map((x) => x.trim())
                     .filter(Boolean);
-                const html = htmlEmail(configuredOwnerDue.servers, configuredOwnerDue.domains);
+                const notification = buildAppNotificationPayload({
+                    recipientId: deliveryOwnerId,
+                    ownerId: deliveryOwnerId,
+                    servers: configuredOwnerDue.servers,
+                    domains: configuredOwnerDue.domains,
+                    includeWecom: false,
+                    cfg,
+                    deliveryKey,
+                });
 
                 await transporter.sendMail({
-                    from: cfg.smtpUser,
+                    from: { name: 'MY 统一平台', address: cfg.smtpUser },
                     to: to.join(','),
-                    subject,
-                    html,
+                    ...renderNotificationEmail(notification, ['个人工作台', '服务器与域名到期']),
                 });
 
                 result.channels.email = { success: true };
@@ -642,9 +507,7 @@ async function checkAndNotify(force = false) {
 module.exports = {
     checkAndNotify,
     // Export pure render helpers for regression tests.
-    escapeHtml,
     safeReminderItem,
-    buildItemsHtml,
     buildWecomText,
     buildWecomPayload,
     isWecomEnabled,
