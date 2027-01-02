@@ -69,7 +69,6 @@ import cn.pxyb.mycontrol.ui.components.display.AppSwitchRow
 import cn.pxyb.mycontrol.ui.components.feedback.AppEmptyState
 import cn.pxyb.mycontrol.ui.components.feedback.AppErrorState
 import cn.pxyb.mycontrol.ui.components.feedback.AppFeedbackBanner
-import cn.pxyb.mycontrol.ui.components.feedback.AppLoadingState
 import cn.pxyb.mycontrol.ui.components.feedback.rememberFeedbackShownAt
 import cn.pxyb.mycontrol.ui.components.interaction.pressFeedback
 import cn.pxyb.mycontrol.ui.components.layout.AppPanel
@@ -78,6 +77,8 @@ import cn.pxyb.mycontrol.ui.components.navigation.EngineeringQuickSwitcher
 import cn.pxyb.mycontrol.ui.components.navigation.EngineeringSection
 import cn.pxyb.mycontrol.ui.theme.AppHaptics
 import cn.pxyb.mycontrol.ui.theme.ColorTokens
+import cn.pxyb.mycontrol.ui.theme.MotionTokens
+import cn.pxyb.mycontrol.ui.theme.isReduceMotionEnabled
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -139,6 +140,7 @@ internal fun RegistryImagesScreen(
     // 提示挂在列表项上，页面级记住出现时间，滚动回收重建后按同一时间点继续倒计时。
     val messageShownAt = rememberFeedbackShownAt(state.message)
     val catalog = state.catalog
+    val reduceMotion = isReduceMotionEnabled()
     val deletable = canManage && catalog?.canDelete == true
     val selectedCount = state.selected.size
     val columns = adaptiveGridColumnCount(
@@ -166,7 +168,13 @@ internal fun RegistryImagesScreen(
         }
         if (state.loading || (catalog == null && state.error == null)) {
             item(key = "registry-loading", contentType = "loading") {
-                AppLoadingState("正在读取镜像版本…")
+                RegistryLoadingState(
+                    modifier = Modifier.animateItem(
+                        fadeInSpec = null,
+                        placementSpec = null,
+                        fadeOutSpec = if (reduceMotion) null else MotionTokens.exitTween(),
+                    ),
+                )
             }
             return@AppSubPage
         }
@@ -194,7 +202,15 @@ internal fun RegistryImagesScreen(
         }
 
         item(key = "registry-summary", contentType = "card") {
-            RegistrySummaryPanel(catalog = catalog, canManage = canManage)
+            Box(
+                modifier = Modifier.animateItem(
+                    fadeInSpec = if (reduceMotion) null else MotionTokens.standardTween(),
+                    placementSpec = null,
+                    fadeOutSpec = null,
+                ),
+            ) {
+                RegistrySummaryPanel(catalog = catalog, canManage = canManage)
+            }
         }
 
         if (!canManage || !catalog.canDelete) {

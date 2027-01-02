@@ -616,63 +616,40 @@ fun OperationsScreen(
 
                 val networkItems: LazyListScope.() -> Unit = {
                     item(key = "checks-title", contentType = "section") {
-                        AppSectionHeader(title = "检查与连通性", subtitle = "通知、DNS 与 API 状态")
-                    }
-                    item(key = "checks", contentType = "card") {
-                        AppPanel {
-                            Column {
-                                AppStatusRow(
-                                    icon = Icons.Outlined.NotificationsActive,
-                                    statusColor = if (state.unreadAlerts == 0) ColorTokens.Green.foreground else ColorTokens.Red.foreground,
-                                    iconBackground = if (state.unreadAlerts == 0) ColorTokens.Green.container else ColorTokens.Red.container,
-                                    title = "通知中心",
-                                    subtitle = if (state.unreadAlerts == 0) "当前没有未读提醒" else "${state.unreadAlerts} 条未读提醒需要查看",
-                                    onClick = onOpenNotifications,
-                                    statusText = "查看",
-                                )
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
-                                AppStatusRow(
-                                    icon = Icons.Outlined.Wifi,
-                                    statusColor = ColorTokens.Blue.foreground,
-                                    iconBackground = ColorTokens.Sky.container,
-                                    title = "远程服务器连通性",
-                                    subtitle = state.networkHealth.message
-                                        ?: state.networkHealth.gatewayUrl.ifBlank { "测量 DNS 解析与 API 响应延迟" },
-                                    busy = state.networkHealth.status == "measuring",
+                        AppSectionHeader(
+                            title = "检查与连通性",
+                            trailing = {
+                                AppTextAction(
+                                    text = when {
+                                        state.networkHealth.status == "measuring" -> "检查中…"
+                                        state.networkHealth.checkedAtMillis == null -> "开始检查"
+                                        else -> "重新检查"
+                                    },
+                                    enabled = state.networkHealth.status != "measuring",
                                     onClick = onMeasureNetwork,
-                                    statusText = networkStatusLabel(state.networkHealth.status),
                                 )
-                                if (state.networkHealth.checks.isNotEmpty()) {
-                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
-                                    Column(
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        state.networkHealth.checks.forEach { check ->
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            ) {
-                                                Icon(
-                                                    imageVector = if (check.ok) Icons.Outlined.CheckCircle else Icons.Outlined.ErrorOutline,
-                                                    contentDescription = null,
-                                                    tint = if (check.ok) ColorTokens.Green.foreground else ColorTokens.Red.foreground,
-                                                    modifier = Modifier.size(16.dp),
-                                                )
-                                                Text(check.label, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
-                                                Text(
-                                                    check.detail,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
+                            },
+                        )
+                    }
+                    item(key = "checks-notifications", contentType = "card") {
+                        AppPanel {
+                            AppStatusRow(
+                                icon = Icons.Outlined.NotificationsActive,
+                                statusColor = if (state.unreadAlerts == 0) ColorTokens.Green.foreground else ColorTokens.Red.foreground,
+                                iconBackground = if (state.unreadAlerts == 0) ColorTokens.Green.container else ColorTokens.Red.container,
+                                title = "通知中心",
+                                subtitle = if (state.unreadAlerts == 0) "当前没有未读提醒" else "${state.unreadAlerts} 条未读提醒需要查看",
+                                onClick = onOpenNotifications,
+                                statusText = "查看",
+                            )
+                        }
+                    }
+                    item(key = "checks-overview", contentType = "card") {
+                        OperationsNetworkOverview(state.networkHealth)
+                    }
+                    if (state.networkHealth.checks.isNotEmpty()) {
+                        item(key = "checks", contentType = "card") {
+                            OperationsNetworkChecks(state.networkHealth)
                         }
                     }
                 }
@@ -902,12 +879,4 @@ private fun resourceExpiryLabel(days: Int): String = when {
     days < 0 -> "已过期 ${-days} 天"
     days == 0 -> "今天到期"
     else -> "$days 天后到期"
-}
-
-private fun networkStatusLabel(status: String): String = when (status) {
-    "healthy" -> "畅通"
-    "warning" -> "稍慢"
-    "error" -> "异常"
-    "measuring" -> "测速中"
-    else -> "未测速"
 }

@@ -33,6 +33,7 @@ object MotionTokens {
 
     const val DurationShimmer = 1100
     const val DurationStatusRotation = 4000
+    const val DurationStatusPulse = 2400
 
     /** 快速缓动曲线 */
     val FastEasing: Easing = FastOutSlowInEasing
